@@ -108,7 +108,7 @@ test("each instrument's file is there, under the hash of what is in it", () => {
 // ---- the House, on a stand-in for the browser
 
 function browser() {
-    const log = {fetched: [], contexts: [], played: 0, gains: []}, listeners = {}, timers = [];
+    const log = {fetched: [], contexts: [], sources: [], starts: [], played: 0}, listeners = {}, timers = [];
     const param = () => ({value: 0, setValueAtTime() {}, linearRampToValueAtTime() {}, setTargetAtTime(v) { this.value = v; }});
     const node = extra => ({connect: to => to, disconnect() {}, ...extra});
     class Context {
@@ -118,7 +118,12 @@ function browser() {
         createConvolver() { return node(); }
         createOscillator() { return node({frequency: param(), start() {}}); }
         createBuffer(channels, size) { const d = new Float32Array(size); return {getChannelData: () => d}; }
-        createBufferSource() { log.played++; return node({playbackRate: param(), start() {}, stop() {}}); }
+        createBufferSource() {
+            const ctx = this, source = node({playbackRate: param(), start(t) { log.starts.push(t - ctx.currentTime); }, stop() { source.stops = (source.stops || 0) + 1; }});
+            log.played++;
+            log.sources.push(source);
+            return source;
+        }
         async decodeAudioData() { return {}; }
         async resume() { if (log.tapped) this.state = "running"; }
         async suspend() { this.state = "suspended"; }
@@ -131,6 +136,7 @@ function browser() {
         fetch: async file => {
             log.fetched.push(file);
             if (log.offline) throw new Error("offline");
+            if (log.hold) await log.hold;
             const d = fs.readFileSync(path.join(MUSIC, path.basename(file)));
             return {ok: true, arrayBuffer: async () => d.buffer.slice(d.byteOffset, d.byteOffset + d.byteLength)};
         },
@@ -176,12 +182,13 @@ test("the house fetches the fiddle when the player is near, plays when it is hea
     b.tick();
     assert.ok(b.log.played > 0, "music");
 
-    await b.hide(true);
-    b.tick();
+    const before = b.log.sources.length;
+    await b.hide(true);   // and no tick while it is hidden
     assert.equal(house.band.on, null, "silent while the page is out of sight");
+    assert.ok(b.log.sources.every(s => s.stops === 2), "what was handed over is taken back");
     await b.hide(false);
     b.tick();
-    assert.ok(house.band.on, "and on again after");
+    assert.ok(house.band.on && b.log.sources.length > before, "and on again after");
 
     house.follow({...NEAR, players: []});
     b.tick();
@@ -201,7 +208,58 @@ test("the house fetches the fiddle when the player is near, plays when it is hea
     assert.ok(house.band.on, "and it can all start again");
 });
 
-test("an instrument that did not come is tried again on the next approach", async t => {
+test("somebody who comes in the middle hears the tune at its place, and a long stall leaves notes out", async t => {
+    busyNow(t);
+    const b = browser();
+    t.after(() => b.end());
+    b.log.tapped = true;
+    const house = new band.House();
+    house.follow({...NEAR, clear: 1});
+    await b.settle();
+    b.tick();
+    const plan = house.band.on.plan;
+    assert.ok(Math.abs(house.band.now().at - 10) < 0.01, "ten seconds in, by the clock");
+    const due = all(plan, FIDDLE).filter(n => n.t >= 9.97 && n.t < 13).length;
+    assert.equal(house.player.sounding.size >= due, true);
+    assert.ok(b.log.starts.every(s => s >= 0 && s < 3.1));
+
+    // The page stands still for eight seconds: more than was handed over.
+    b.log.starts.length = 0;
+    b.log.contexts[0].currentTime += 8;
+    b.tick();
+    assert.ok(house.player.missed > 0);
+    const atOnce = b.log.starts.filter(s => s < 0.02).length;
+    assert.ok(atOnce <= 4, `${atOnce} notes at once`);
+
+    // And until long after the end of the tune: nothing of it is played any more.
+    b.log.starts.length = 0;
+    b.log.contexts[0].currentTime += 1000;
+    house.band.tick();
+    assert.equal(house.band.on, null);
+    assert.equal(b.log.starts.length, 0);
+});
+
+test("a load that ends after the drop does nothing", async t => {
+    busyNow(t);
+    const b = browser();
+    t.after(() => b.end());
+    const warn = t.mock.method(console, "warn", () => {});
+    const house = new band.House();
+    let go;
+    b.log.hold = new Promise(r => { go = r; });
+    house.follow({...NEAR, players: ["fiddle", "drum"]});
+    const old = house.player;
+    house.follow({...NEAR, players: []});
+    b.later();
+    go();
+    await b.settle();
+    assert.deepEqual(old.instruments, {});
+    assert.equal(b.log.fetched.length, 1, "the drum is not fetched for a player that is gone");
+    assert.equal(house.player, null);
+    assert.equal(warn.mock.callCount(), 0);
+});
+
+test("an instrument that did not come is tried again, on the next approach or after a while", async t => {
     busyNow(t);
     const b = browser();
     t.after(() => b.end());
@@ -219,4 +277,15 @@ test("an instrument that did not come is tried again on the next approach", asyn
     b.tick();
     assert.equal(b.log.fetched.length, 2);
     assert.ok(house.band.on);
+
+    // Somebody who stays where he is.
+    house.follow({...NEAR, players: []});
+    b.later();
+    b.log.offline = true;
+    house.follow({...NEAR, clear: 1});
+    await b.settle();
+    b.log.offline = false;
+    b.later();
+    await b.settle();
+    assert.ok(house.player.instruments.fiddle);
 });

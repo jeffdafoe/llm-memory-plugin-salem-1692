@@ -97,15 +97,16 @@ class Font:
                 _, _, _, loop_start, loop_end, rate, root, cents = self.samples[z[SAMPLE]][:8]
                 if z.get(ROOT_KEY, -1) >= 0:
                     root = z[ROOT_KEY]
-                total = lambda g: z.get(g, 0) + p.get(g, 0)
+                # What the preset says is added to the instrument's own value.
+                total = lambda g, unset=0: z.get(g, unset) + p.get(g, 0)
                 looped = z.get(SAMPLE_MODES, 0) & 1 and loop_end > loop_start
                 out.append({
                     "s": z[SAMPLE], "k": key, "v": velocity,
                     "root": round(root - total(COARSE_TUNE) - (total(FINE_TUNE) + cents) / 100, 3),
                     # The format's attenuation counts for 0.4 of what it says, as every player reads it.
                     "db": round(-total(ATTENUATION) * 0.04, 2),
-                    "a": round(seconds(z.get(ATTACK, -12000)), 4), "d": round(seconds(z.get(DECAY, -12000)), 3),
-                    "sus": round(10 ** (-z.get(SUSTAIN, 0) / 200), 4), "r": round(seconds(z.get(RELEASE, -12000)), 3),
+                    "a": round(seconds(total(ATTACK, -12000)), 4), "d": round(seconds(total(DECAY, -12000)), 3),
+                    "sus": round(10 ** (-total(SUSTAIN) / 200), 4), "r": round(seconds(total(RELEASE, -12000)), 3),
                     "loop": [round(loop_start / rate, 6), round(loop_end / rate, 6)] if looped else None,
                 })
         return out
@@ -137,11 +138,12 @@ def main():
     args = argparse.ArgumentParser(description="Pack the Tavern's instruments.")
     args.add_argument("font")
     font = Font(args.parse_args().font)
+    # All of them first, so that a SoundFont that cannot be read changes nothing.
+    packed = {name: pack(font, sounds) for name, sounds in INSTRUMENTS.items()}
     files = {}
     for old in MUSIC.glob("*.bin"):
         old.unlink()
-    for name, sounds in INSTRUMENTS.items():
-        data = pack(font, sounds)
+    for name, data in packed.items():
         files[name] = f"{name}.{hashlib.sha256(data).hexdigest()[:16]}.bin"
         (MUSIC / files[name]).write_bytes(data)
         print(f"{files[name]}  {len(data) / 1024:.0f} KB")

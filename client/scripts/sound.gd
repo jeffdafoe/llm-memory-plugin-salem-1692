@@ -154,15 +154,20 @@ const MUSIC_DB := -9.0
 ## Least time between two messages to the page: on a walk past the Tavern the level
 ## changes with every frame, and the page glides from one to the next.
 const MUSIC_SEND_SECONDS := 0.1
-## Fetches the script, once; after a failure the next approach tries again.
+## Fetches the script, once. After a failure it tries again every 30 seconds while
+## somebody plays near the player.
 const MUSIC_LOAD_JS := """
-if (!window.salemMusic && !document.getElementById("salem-music")) {
+(function load() {
+    if (window.salemMusic || document.getElementById("salem-music")) return;
     const script = document.createElement("script");
     script.id = "salem-music";
     script.src = "%s";
-    script.onerror = () => script.remove();
+    script.onerror = () => {
+        script.remove();
+        setTimeout(() => { if (window.salemMusicNow.players.length) load(); }, 30000);
+    };
     document.head.appendChild(script);
-}""" % MUSIC_SCRIPT
+})();""" % MUSIC_SCRIPT
 
 const SETTINGS_PATH := "user://sound.cfg"
 const DEFAULT_VOLUME := 0.8

@@ -21,9 +21,9 @@
     // One file for each instrument, fetched when somebody plays it. Written by
     // tools/tavern-music/pack.py.
     const FILES = {
-        fiddle: "fiddle.d8ea4e6e314721ba.bin",
+        fiddle: "fiddle.f8e6698767ac3d89.bin",
         recorder: "recorder.02e5ab13963b25d1.bin",
-        lute: "lute.018ff5c961335b7b.bin",
+        lute: "lute.3f0889651687a16e.bin",
         drum: "drum.f5ca36086fd0dbf1.bin",
     };
     // Where this file came from; the instruments lie beside it.
@@ -460,8 +460,9 @@
             this.instruments = {};   // name -> {zones, buffers}, once loaded
             this.loading = {};       // name -> promise
             this.sounding = new Set();
-            this.late = 0;
-            this.most = 0;
+            this.late = 0;           // for the tests: notes begun late, left out,
+            this.missed = 0;
+            this.most = 0;           // and the most sounds at once
             const gain = (v = 1) => { const n = ctx.createGain(); n.gain.value = v; return n; };
             const lowpass = f => { const n = ctx.createBiquadFilter(); n.type = "lowpass"; n.frequency.value = f; n.Q.value = -3; return n; };
             // instrument -> bus -> as it is in the room -> master
@@ -518,6 +519,7 @@
             const answer = await fetch(HERE + FILES[name]);
             if (!answer.ok) throw new Error(FILES[name] + ": HTTP " + answer.status);
             const {zones, samples} = unpack(await answer.arrayBuffer());
+            if (this.ctx.state === "closed") return;   // the music was dropped meanwhile
             const buffers = {};
             await Promise.all(Object.entries(samples).map(async ([id, ogg]) => { buffers[id] = await this.ctx.decodeAudioData(ogg); }));
             this.instruments[name] = {zones, buffers};
@@ -600,6 +602,7 @@
     // the music is does not wait for this, only who plays.
     const AHEAD = 3;
     const PLANNED = 7;     // seconds worked out before they are due
+    const TOO_LATE = 0.05; // a note later than this is left out
 
     class Band {
         /** here: {instrument: true} for those who play. */
@@ -629,17 +632,22 @@
             queue.sort((x, y) => x.t - y.t);
         }
 
-        /** Call often. Only a gap longer than AHEAD can make the music late. */
+        /** Call often. Only a gap longer than AHEAD can hurt the music: then the notes that
+         *  were due in it are left out, and it goes on at its place. */
         tick() {
             const on = this.on;
             if (!on) return;
             const at = this.player.ctx.currentTime - on.t0;
+            if (at > on.plan.seconds) {
+                this.on = null;
+                return;
+            }
             while (on.next < on.plan.strains.length && this.startsAt(on.next) < at + PLANNED) this.write(on.next++, at - 0.03);
             while (on.queue.length && on.queue[0].t < at + AHEAD) {
                 const n = on.queue.shift();
-                this.player.play(n, on.t0 + n.t);
+                if (n.t < at - TOO_LATE) this.player.missed++;
+                else this.player.play(n, on.t0 + n.t);
             }
-            if (at > on.plan.seconds) this.on = null;
         }
 
         /** Someone came or went: the rest of this strain is worked out again for those here. */
@@ -667,6 +675,8 @@
     const TICK_MS = 80;
     // A walk past the Tavern and back does not load it all again.
     const DROP_AFTER_MS = 180000;
+    // After an instrument did not come.
+    const RETRY_MS = 30000;
 
     /** The game's side of it. */
     class House {
@@ -732,22 +742,37 @@
 
         async fetchInstruments() {
             const player = this.player;
+            let failed = false;
             for (const name of this.names) {
                 try {
                     await player.load(name);
                 } catch (error) {
                     // Without its sounds an instrument is silent; the game goes on.
                     if (player === this.player) console.warn("tavern music: " + name + ": " + error);
+                    failed = true;
                 }
+                if (player !== this.player) return;   // dropped meanwhile
             }
+            // Somebody who sits in the room makes no new approach, so it tries by itself too.
+            clearTimeout(this.retrying);
+            if (failed && this.names.length) this.retrying = setTimeout(() => this.fetchInstruments(), RETRY_MS);
         }
 
         /** Play, unless the page is out of sight: then the game stands still, and nothing
          *  would tell the music that the fiddler has stopped. */
         wake() {
             if (!this.ctx) return;
-            if (document.hidden) this.ctx.suspend();
-            else if (this.ctx.state !== "running") this.ctx.resume().catch(() => {});
+            if (document.hidden) {
+                // Now, because a hidden page may get no tick before it is shown again.
+                this.quiet();
+                this.ctx.suspend();
+            } else if (this.ctx.state !== "running") this.ctx.resume().catch(() => {});
+        }
+
+        quiet() {
+            if (!this.band.on) return;
+            this.band.stop();
+            this.player.hush();
         }
 
         tick() {
@@ -755,11 +780,8 @@
             const audible = this.levels[0] + this.levels[1] > 0 || performance.now() < this.quietAt;
             // The audio clock stands still while the browser holds the sound back, so the
             // music is picked up afresh at its place afterwards.
-            if (!audible || this.ctx.state !== "running") {
-                if (this.band.on) {
-                    this.band.stop();
-                    this.player.hush();
-                }
+            if (!audible || document.hidden || this.ctx.state !== "running") {
+                this.quiet();
                 return;
             }
             if (!this.band.on) {
@@ -776,6 +798,7 @@
         /** Give back the memory and the audio thread. This file stays, idle. */
         drop() {
             clearInterval(this.timer);
+            clearTimeout(this.retrying);
             this.dropping = 0;
             this.ctx.close();
             this.ctx = this.player = this.band = null;
