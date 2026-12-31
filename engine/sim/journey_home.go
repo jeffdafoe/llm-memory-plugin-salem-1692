@@ -150,7 +150,8 @@ func (w *World) homeHears(from, kind string, b JourneyBody, now time.Time, step 
 		// He is not there, so he can be here at once.
 		j.refused++
 		log.Printf("sim/journey: %s does not let %s in: %.40q", t.VillageName, a.DisplayName, b.Reason)
-		w.journeyEnded(a, JourneyEnd{How: EndRefused, Reason: knownRefusal(b.Reason)}, now)
+		kept, over := w.keep(a, a.Away.Kept, now) // a village from a backup can have had him, and turn him away now
+		w.journeyEnded(a, JourneyEnd{How: EndRefused, Reason: knownRefusal(b.Reason), Lost: over, Kept: kept}, now)
 		if days := j.began24[a.ID]; len(days) > 0 && t.Carries == 0 { // he has what he took, so this was no journey
 			j.began24[a.ID] = days[:len(days)-1]
 		}

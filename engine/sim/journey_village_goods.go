@@ -64,7 +64,9 @@ type VillageGood struct {
 const (
 	maxGoodName  = 40 // letters of a name, as for a person
 	maxGoodWords = 5  // "small jar of salted cherries". A name is no sentence
-	maxGoodKey   = 32 // letters of a key, as the column has it
+	// maxVillageWords is for a village that nobody has told us of but the one that sends the good.
+	maxVillageWords = 3
+	maxGoodKey      = 32 // letters of a key, as the column has it
 
 	// CapabilityMap marks a map of a village.
 	CapabilityMap = "map"
@@ -173,6 +175,11 @@ func (g *VillageGood) identity() (village string, key ItemKind, ok bool) {
 	return village, g.Key, true
 }
 
+// wordsOf cuts a name at its spaces and hyphens.
+func wordsOf(name string) []string {
+	return strings.FieldsFunc(name, func(r rune) bool { return r == ' ' || r == '-' })
+}
+
 var errGoodName = errors.New("a name that cannot stand in a prompt")
 
 // goodName reads a name of a good that another village has sent: letters, spaces, hyphen and
@@ -180,7 +187,8 @@ var errGoodName = errors.New("a name that cannot stand in a prompt")
 func goodName(s string) (string, error) {
 	words := strings.FieldsFunc(s, func(r rune) bool { return r == ' ' }) // any other space is refused below
 	s = strings.ToLower(norm.NFC.String(strings.Join(words, " ")))
-	if len(words) > maxGoodWords || !playerNameSpelled(s) || strings.ContainsAny(s, "0123456789.") || utf8.RuneCountInString(s) > maxGoodName || IsCoinToken(s) || isLaborToken(s) {
+	money := func(word string) bool { return IsCoinToken(word) || isLaborToken(word) }
+	if slices.ContainsFunc(wordsOf(s), money) || len(words) > maxGoodWords || !playerNameSpelled(s) || strings.ContainsAny(s, "0123456789.") || utf8.RuneCountInString(s) > maxGoodName {
 		return "", errGoodName
 	}
 	return s, nil
@@ -341,10 +349,7 @@ func (l *lesson) learn(from string, g *VillageGood) error {
 			def.Name = learnedKey(village, name, key, try)
 		}
 	}
-	if def, ok = l.called(def, name); !ok {
-		return fmt.Errorf("another good is called %q", def.DisplayLabel)
-	}
-	l.goods = append(l.goods, def)
+	l.add(def, name)
 	return nil
 }
 
@@ -356,19 +361,55 @@ func (w *World) whyStrange(from string, g *VillageGood) string {
 	return "it could not be stored"
 }
 
-// called names a good after its village. When another good has that name already, this one is of
-// "the other Beverly": a village that was set up again has its old name and is another one.
-func (l *lesson) called(def ItemKindDef, village string) (ItemKindDef, bool) {
-	for _, name := range []string{village, "the other " + village} {
+// add names a good after its village and puts it on the list. When another good has that name
+// already, this one is of "the other Beverly", or of "Beverly III": a village that was set up again
+// has its old name and is another one, and one village can give two goods one name.
+//
+// What the village itself says of its good goes before what others have told of it. Else a third
+// village could take all the names of its goods.
+func (l *lesson) add(def ItemKindDef, village string) {
+	called := func(name string) (clash ItemKind) {
 		origin := *def.Origin
 		origin.VillageName = name
 		def.Origin = &origin
 		def = def.NamedAfterVillage()
-		if NamedLike(l.kindsWithThem(), def, false) == "" {
-			return def, true
+		return NamedLike(l.kindsWithThem(), def, false)
+	}
+	if def.Origin.ToldBy == def.Origin.Village {
+		for clash := called(village); clash != ""; clash = called(village) {
+			other := l.kindsWithThem()[clash]
+			if !other.Learned() || other.Origin.ToldBy == other.Origin.Village {
+				break
+			}
+			l.goods = append(l.goods, def) // so that the other one finds the name taken
+			l.add(*other, village)
 		}
 	}
-	return def, false
+	for try := 1; called(villageAgain(village, try)) != ""; try++ {
+	}
+	l.goods = append(l.goods, def)
+}
+
+// villageAgain is what a village is called at the first try, the second and so on.
+func villageAgain(village string, try int) string {
+	switch try {
+	case 1:
+		return village
+	case 2:
+		return "the other " + village
+	}
+	return village + " " + strings.Repeat("X", try/10) + []string{"", "I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX"}[try%10]
+}
+
+// isVillageAgain reports whether called is village as add has it. There are never more tries than
+// goods of others.
+func isVillageAgain(called, village string) bool {
+	for try := 1; try <= DefaultForeignGoodsMax; try++ {
+		if called == villageAgain(village, try) {
+			return true
+		}
+	}
+	return false
 }
 
 // nameOfOrigin is the name of a village whose good somebody has brought. For one that we do not
@@ -380,6 +421,9 @@ func (w *World) nameOfOrigin(id, said string) (string, error) {
 	name, err := ParseVillageName(said)
 	if err != nil {
 		return "", err
+	}
+	if len(wordsOf(name)) > maxVillageWords {
+		return "", fmt.Errorf("a village called %q", name)
 	}
 	same := func(other string) bool { return villagename.Key(other) == villagename.Key(name) }
 	taken := same(VillageNameOr(w.Settings.VillageName)) || w.isRealVillage(name)
@@ -440,7 +484,9 @@ func (w *World) toLearn(from, kind string, b JourneyBody, now time.Time) *GoodsT
 	case journeyCarries:
 		away := byTrip(w.AwayActors, from)
 		for _, g := range b.Goods {
-			if a := away[g.Trip]; a != nil && g.Carries > a.Away.Trip.Carries {
+			a := away[g.Trip]
+			delete(away, g.Trip) // each once, as homeHearsGoods
+			if a != nil && g.Carries > a.Away.Trip.Carries {
 				take(g.Pack)
 			}
 		}
@@ -680,11 +726,8 @@ func (w *World) tendVillageGoods(now time.Time, step *JourneyStep) {
 			continue
 		}
 		name := w.villageNamed(def.Origin.Village)
-		if name == "" || name == def.Origin.VillageName || "the other "+name == def.Origin.VillageName {
-			continue
-		}
-		if renamed, ok := l.called(*def, name); ok {
-			l.goods = append(l.goods, renamed)
+		if name != "" && !isVillageAgain(def.Origin.VillageName, name) {
+			l.add(*def, name)
 		}
 	}
 	if len(l.goods) > 0 {

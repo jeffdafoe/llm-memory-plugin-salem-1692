@@ -343,6 +343,19 @@ var villageGoodRows = []struct {
 			j.t.Errorf("he is %s, kept %q", j.atHome(), j.kept())
 		}
 	}},
+	{"the limit is full, and a Beverly from a backup turns him away", func(j *journeyTest) {
+		backup := j.beverly.backup()
+		j.salem.w.Settings.ForeignGoodsPerVillage = 0
+		j.comes()
+		j.buysPies(2)
+		j.settle()
+		j.beverly.restore(backup, quarter)
+		j.beverly.w.Settings.GuestsMaxPresent = 0
+		j.settle()
+		if j.atHome() != "home" || j.kept() != "2 eel_pie" {
+			j.t.Errorf("he is %s, kept %q", j.atHome(), j.kept())
+		}
+	}},
 	{"the entry cannot be stored", func(j *journeyTest) {
 		j.salem.noCatalog = true
 		j.comes()
