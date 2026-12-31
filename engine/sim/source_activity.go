@@ -1048,20 +1048,12 @@ func shouldRepeatRefresh(actor *Actor, obj *VillageObject) bool {
 }
 
 // shouldDrinkOn reports whether somebody who just drank at a well takes another
-// drink (LLM-1694): the well still gives, and they are still thirsty. Every drink
-// eases the need, so it ends by itself; a walk ends it sooner (commands_move.go).
+// drink (LLM-1694): the well still gives (objectHasInStockBurstRowFor, false at a
+// broken one), and they are still thirsty. Every drink eases the thirst, so it ends
+// by itself; a walk ends it sooner (commands_move.go). Another need that the place
+// eases does not keep them there.
 func shouldDrinkOn(actor *Actor, obj *VillageObject) bool {
-	if actor == nil || !obj.IsWell() || obj.Damaged() {
-		return false
-	}
-	for _, r := range obj.Refreshes {
-		if npcAutoAppliesRefreshRow(r) && r.HasStock() && actor.Needs[r.Attribute] > 0 {
-			if _, known := FindNeed(r.Attribute); known {
-				return true
-			}
-		}
-	}
-	return false
+	return actor != nil && obj.IsWell() && actor.Needs["thirst"] > 0 && objectHasInStockBurstRowFor(obj, "thirst")
 }
 
 // completeDueSourceActivities lands every activity whose Until has passed as of

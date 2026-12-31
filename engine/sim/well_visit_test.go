@@ -81,6 +81,23 @@ func TestWellVisitOfALittleThirstIsOneDrink(t *testing.T) {
 	})
 }
 
+// Only the thirst keeps somebody at a well, not another need that the place eases.
+func TestWellVisitIsForThirstAlone(t *testing.T) {
+	w, cancel := buildDamageWorld(t)
+	defer cancel()
+	mustSend(t, w, func(world *sim.World) {
+		well := world.VillageObjects["well-a"]
+		well.Refreshes = append(well.Refreshes, &sim.ObjectRefresh{Attribute: "tiredness", Amount: -1})
+		world.Actors["anne"].Needs = map[sim.NeedKey]int{"tiredness": 20}
+	})
+	landDrinks(t, w, wellVisit(t, w, "anne", 8).Add(sim.WellDrinkDuration))
+	mustSend(t, w, func(world *sim.World) {
+		if a := world.Actors["anne"]; a.SourceActivity != nil || a.Needs["thirst"] != 0 || a.Needs["tiredness"] != 19 {
+			t.Errorf("needs = %v, activity = %+v; want thirst 0, tiredness 19 and none", a.Needs, a.SourceActivity)
+		}
+	})
+}
+
 // Gone from the well before a drink lands: what was drunk stays, no more is taken.
 func TestWellVisitEndsWhenTheDrinkerLeaves(t *testing.T) {
 	w, cancel := buildDamageWorld(t)
