@@ -159,6 +159,8 @@ func takeTownWood(w *World, actorID ActorID, now time.Time) (TakenWood, error) {
 		return TakenWood{}, errors.New("the town's woodpile is bare.")
 	}
 
+	tellHomeFire(w, home, rules, now) // as it is before the load, so that the clients hear of the change
+
 	// First what is there for the houses, then the wood for the fire in the Meeting House.
 	fromShare := min(taken.Bundles, town.SetAside)
 	town.SetAside -= fromShare

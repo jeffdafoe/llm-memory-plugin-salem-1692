@@ -292,6 +292,13 @@ func TestAdjustCold_AHomeWithoutFire(t *testing.T) {
 	if got := a.Needs[ColdNeedKey]; got != red+1 {
 		t.Errorf("colder than the house: %d after four minutes, want %d", got, red+1)
 	}
+	// The very minute that brings a sleeper down to that cold counts as sleeping in it.
+	w, a = night(0, red)
+	a.ColdCarryX100 = -50
+	minutes(w, 1)
+	if got := a.Needs[ColdNeedKey]; got != red-1 || !a.SleptCold {
+		t.Errorf("down to the house's cold: %d, slept cold %v", got, a.SleptCold)
+	}
 	// With wood enough the fire burns through the night.
 	w, a = night(121*aDay, 14)
 	minutes(w, 10)

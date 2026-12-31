@@ -311,7 +311,8 @@ func AdjustCold(elapsedMinutes int) Command {
 					}
 				}
 
-				if homeCold && actorAsleepAt(a, now) && coldTier(w, a) != NeedSilent {
+				// Asked again: the step may have brought them down to where that cold holds.
+				if _, home := coldHomeRate(w, a, now); home && actorAsleepAt(a, now) && coldTier(w, a) != NeedSilent {
 					a.SleptCold = true
 				} else if coldTier(w, a) == NeedSilent {
 					a.SleptCold = false
@@ -370,6 +371,11 @@ const ColdTickerInterval = time.Minute
 func RunColdTicker(ctx context.Context, w *World) {
 	t := time.NewTicker(ColdTickerInterval)
 	defer t.Stop()
+	// A look at the homes' fires before the first minute is over: what the clients are told of
+	// a change is measured against it (tellHomeFire).
+	if _, err := w.SendContext(ctx, TendHomeWood(0)); err != nil && ctx.Err() == nil {
+		log.Printf("sim/cold: first look at the home fires failed: %v", err)
+	}
 	for {
 		select {
 		case <-ctx.Done():

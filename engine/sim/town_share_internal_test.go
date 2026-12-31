@@ -124,6 +124,24 @@ func TestTakeTownWood_TheLastOfIt(t *testing.T) {
 	}
 }
 
+// A load that lights the fire again is told to the clients at once, also before the first sweep
+// after a start, when the world has told nobody that it was out.
+func TestTakeTownWood_TellsOfTheFire(t *testing.T) {
+	w, a := atThePile(t, 0, 20, 0)
+	var told []bool
+	w.Subscribe(SubscriberFunc(func(_ *World, e Event) {
+		if c, ok := e.(*HomeFireChanged); ok {
+			told = append(told, c.Out)
+		}
+	}))
+	if _, err := takeTownWood(w, a.ID, wolfMoon); err != nil {
+		t.Fatal(err)
+	}
+	if len(told) == 0 || told[len(told)-1] || w.VillageObjects["ellis"].HomeFireOut {
+		t.Errorf("told %v", told)
+	}
+}
+
 func TestTakeTownWood_Refusals(t *testing.T) {
 	for _, tc := range []struct {
 		name, want string
