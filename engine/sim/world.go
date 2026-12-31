@@ -1131,6 +1131,12 @@ type WorldSettings struct {
 	// without one; the experiential after-the-fact beat is a separate ticket).
 	LaborProduceBoostPct int
 
+	// SpeedInputsByWorkload (LLM-1673) has a maker spend a held speed input only when a
+	// buyer waits or his shelves run low (SpeedInputWorkload). False, the zero
+	// value of a hand-built world, spends it on every batch; the pg loader's default is
+	// true. Setting speed_inputs_by_workload.
+	SpeedInputsByWorkload bool
+
 	// MerchantCoinFloor is the working-capital floor (LLM-294): a keeper whose purse
 	// dips below this AND is sitting on unsold sellable stock is steered to conserve
 	// coin (hold off buying, sell down its shelves) rather than restock. Unlike the
@@ -3054,6 +3060,7 @@ func (w *World) buildPublishedSnapshot() *Snapshot {
 		FarmUpkeepCoinsPerShovel:      w.Settings.FarmUpkeepCoinsPerShovel,
 		EstateRateFloor:               w.Settings.EstateRateFloor,
 		LaborProduceBoostPct:          w.Settings.LaborProduceBoostPct,
+		SpeedInputsByWorkload:         w.Settings.SpeedInputsByWorkload,
 		PublicWorksBounty:             w.Settings.PublicWorksBounty,
 		PublicWorksChestReserve:       w.Settings.PublicWorksChestReserve,
 		PublicWorksRepairSeconds:      w.Settings.PublicWorksRepairSeconds,

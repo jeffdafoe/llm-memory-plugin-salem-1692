@@ -635,6 +635,7 @@ func buildSettings(values map[string]string) sim.WorldSettings {
 
 	// Labor produce boost (LLM-224). Unset seeds the default; an explicit 0 sticks
 	// and disables the boost (the off-switch, like farm_upkeep_coins_per_shovel).
+	s.SpeedInputsByWorkload = parseBoolSetting(values, "speed_inputs_by_workload", true)
 	s.LaborProduceBoostPct = parseIntSetting(values, "labor_produce_boost_pct", sim.DefaultLaborProduceBoostPct)
 
 	// Merchant working-capital floor (LLM-294). Unset seeds the default; an explicit 0

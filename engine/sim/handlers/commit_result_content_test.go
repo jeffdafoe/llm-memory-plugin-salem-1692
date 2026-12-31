@@ -538,6 +538,15 @@ func TestCommitResultContent_ProduceBatchStart(t *testing.T) {
 		t.Errorf("produce batch start (tool wear):\n got %q\nwant %q", got, want)
 	}
 
+	// A held speed input the batch did not take (LLM-1673) is named, so the maker does
+	// not read the longer time as a mistake.
+	got = commitResultContent(&vc, sim.ProductionStartResult{Item: "shovel", Noun: "shovels", BatchQty: 1, DurationSeconds: 14400,
+		InputsUsed: "a flask of water", InputsSpared: "bar iron"})
+	want = "[ok] You start a batch of shovels — 1 when it's done, about 4 hours of work at your post. You use a flask of water. You keep your bar iron for other work." + closer
+	if got != want {
+		t.Errorf("produce batch start (spared input):\n got %q\nwant %q", got, want)
+	}
+
 	if got := commitResultContent(&vc, struct{ X int }{X: 1}); got != "[ok]" {
 		t.Errorf("wrong result type = %q, want generic [ok]", got)
 	}

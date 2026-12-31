@@ -230,3 +230,42 @@ func TestSpeedInputComposesWithLabor(t *testing.T) {
 		}
 	})
 }
+
+// TestSpeedInputByWorkload — LLM-1673, the rule through StartProductionCycle: with
+// speed_inputs_by_workload on, a held bar stays in the stores while the smith has time
+// enough, and goes into the batch when a buyer has paid for the shovel. The result names
+// the bar he kept.
+func TestSpeedInputByWorkload(t *testing.T) {
+	start := func(t *testing.T, owed bool) (sim.ProductionStartResult, map[sim.ItemKind]int) {
+		t.Helper()
+		w, cancel := buildShovelSmithWorld(t, map[sim.ItemKind]int{"iron": 1}, "")
+		defer cancel()
+		if _, err := w.Send(sim.Command{Fn: func(world *sim.World) (any, error) {
+			opens, closes := 420, 960
+			smith := world.Actors["ezekiel"]
+			smith.ScheduleStartMin, smith.ScheduleEndMin = &opens, &closes
+			world.Settings.SpeedInputsByWorkload = true
+			if owed {
+				world.Orders = map[sim.OrderID]*sim.Order{1: {ID: 1, SellerID: "ezekiel", BuyerID: "helper", Item: "shovel", Qty: 1,
+					ConsumerIDs: []sim.ActorID{"helper"}, State: sim.OrderStateReady}}
+			}
+			return nil, nil
+		}}); err != nil {
+			t.Fatalf("set up: %v", err)
+		}
+		res, err := w.Send(sim.StartProductionCycle("ezekiel", "shovel", "", false))
+		if err != nil {
+			t.Fatalf("StartProductionCycle: %v", err)
+		}
+		return res.(sim.ProductionStartResult), smithShovelInventory(t, w)
+	}
+
+	got, inv := start(t, false)
+	if got.DurationSeconds != 14400 || inv["iron"] != 1 || got.InputsSpared != "bar iron" || got.InputsUsed != "" {
+		t.Errorf("time enough: %d s, %d iron left, spared %q, used %q; want 14400, 1, bar iron, none", got.DurationSeconds, inv["iron"], got.InputsSpared, got.InputsUsed)
+	}
+	got, inv = start(t, true)
+	if got.DurationSeconds != 7200 || inv["iron"] != 0 || got.InputsSpared != "" {
+		t.Errorf("a buyer waits: %d s, %d iron left, spared %q; want 7200, 0, none", got.DurationSeconds, inv["iron"], got.InputsSpared)
+	}
+}

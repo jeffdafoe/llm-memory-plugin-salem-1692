@@ -34,6 +34,11 @@ type ProductionStartResult struct {
 	InputsUsed      string
 	ToolWear        string
 
+	// InputsSpared names the held speed inputs that this batch did not take: he has
+	// time enough, or other goods need them more (LLM-1673). Empty when there are none. Said in the
+	// tool result: he sees the bar in his pack, and the time he is given is without it.
+	InputsSpared string
+
 	// Spoke reports that the optional `say` rode this call and reached the room
 	// (LLM-468). The harness reads it to end the tick: an utterance is terminal
 	// wherever it happens, which is the same invariant that makes the `speak`
@@ -135,6 +140,13 @@ func StartProductionCycle(id ActorID, itemName, say string, hasNewNews bool) Com
 				// impossibility, not a model-facing state.
 				return nil, fmt.Errorf("StartProductionCycle: zero cycle duration for makeable %q", kind)
 			}
+			// Decided on the stores as they stand, before the required inputs come out:
+			// that is what the prompt he acts on was built from.
+			workload := speedInputWorkload(w, a, time.Now().UTC())
+			spends := make(map[ItemKind]bool, len(recipe.SpeedInputs))
+			for _, si := range recipe.SpeedInputs {
+				spends[si.Item] = workload.Spends(kind, si)
+			}
 			// Consume the inputs up front (delete-on-zero inventory invariant).
 			// craftableNow already confirmed they're all on hand. The narration
 			// phrase resolves catalog counting nouns ("3 pails of milk"), not raw
@@ -143,6 +155,7 @@ func StartProductionCycle(id ActorID, itemName, say string, hasNewNews bool) Com
 			// consumed: it wears 1 use per execution instead, and its clause
 			// rides the result separately so the model reads wear, not spend.
 			var used []string
+			var spared []string
 			var wornTools []string
 			taken := []ItemKindQty{} // not nil: nil would say "not known" (ProductionActivity.Inputs)
 			for _, in := range recipe.Inputs {
@@ -161,7 +174,8 @@ func StartProductionCycle(id ActorID, itemName, say string, hasNewNews bool) Com
 				taken = append(taken, ItemKindQty{Kind: in.Item, Qty: in.Qty})
 			}
 			// Speed boosters (LLM-511): an elective, START-committed rate cut. If the
-			// actor holds Qty of a speed input, consume it here — like a required
+			// actor holds Qty of a speed input and his workload calls for the time it
+			// saves (SpeedInputWorkload, LLM-1673), consume it here — like a required
 			// input, delete-on-zero, no refund — and shorten this cycle's base-rate
 			// work by the rate factor (rate_pct 200 halves it). Committed at start
 			// because the speedup spans the whole cycle: pairing the spend with the
@@ -173,10 +187,10 @@ func StartProductionCycle(id ActorID, itemName, say string, hasNewNews bool) Com
 			// free. Holding none leaves the duration at base rate: never a gate (the
 			// liveness rule, same as BoostInput). Multiple held speed inputs compound.
 			for _, si := range recipe.SpeedInputs {
-				if si.Qty <= 0 || si.RatePct <= 100 {
-					continue
-				}
-				if a.Inventory[si.Item] < si.Qty {
+				if !spends[si.Item] {
+					if si.Qty > 0 && si.RatePct > 100 && a.Inventory[si.Item] >= si.Qty {
+						spared = append(spared, sparedInputNoun(w, si.Item))
+					}
 					continue
 				}
 				a.Inventory[si.Item] -= si.Qty
@@ -223,6 +237,7 @@ func StartProductionCycle(id ActorID, itemName, say string, hasNewNews bool) Com
 				BatchQty:        batchQty,
 				DurationSeconds: duration,
 				InputsUsed:      joinWithAnd(used),
+				InputsSpared:    joinWithAnd(spared),
 				ToolWear:        strings.Join(wornTools, " "),
 				Spoke:           spoke,
 			}, nil
@@ -403,6 +418,14 @@ func HumanizeWorkDuration(seconds int64) string {
 	default:
 		return lead
 	}
+}
+
+// sparedInputNoun is the bulk name of a speed input left in the stores ("bar iron").
+func sparedInputNoun(w *World, kind ItemKind) string {
+	if def := w.ItemKinds[kind]; def != nil && def.DisplayLabel != "" {
+		return def.DisplayLabel
+	}
+	return string(kind)
 }
 
 // SpeededCycleSeconds is a cycle's work once a speed input (LLM-511) is spent on it: the
