@@ -60,6 +60,22 @@ test("only those who are here play, and what they play is on their instrument", 
     }
 });
 
+test("a fiddle alone has a low note under the tune in every bar, and it does not rub", () => {
+    for (let seed = 1; seed <= 220; seed++) {
+        const plan = band.perform(seed, -1, {which: seed % band.TUNES.length, key: 0, ornaments: 0}), g = plan.tune.group;
+        plan.strains.forEach((s, j) => {
+            const notes = band.arrange(plan, j, FIDDLE).notes, bars = plan.tune.strains[s.part].bars - (s.last ? 1 : 0);
+            for (let bar = 0; bar < bars; bar++) {
+                const t = band.LEAD_IN + (s.at + bar * 2 * g + 0.4) * plan.eighth;
+                const on = notes.filter(n => n.t <= t && n.t + n.len > t).map(n => n.k).sort((a, b) => a - b);
+                const where = `${plan.tune.name}, strain ${s.part + 1}, bar ${bar + 1}: ${on}`;
+                assert.ok(on.length >= 2 && on[0] <= 64, where);
+                assert.ok(![1, 11].includes((on[1] - on[0]) % 12), where);
+            }
+        });
+    }
+});
+
 test("the notes that sound together on a beat agree", () => {
     // Two parts a semitone apart, which sounds wrong. Between the beats it passes by.
     let beats = 0;

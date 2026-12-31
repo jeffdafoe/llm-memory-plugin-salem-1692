@@ -31,8 +31,9 @@
 
     // ------------------------------------------------------------ the tune book
     // Melody in ABC, a common way to write tunes as text: capitals are the octave from
-    // middle C, small letters the one above; a number is a length in eighths, / half of
-    // one; a>b makes a longer by half and b shorter; ^ sharpens, _ flattens, = neither.
+    // middle C, small letters the one above, a comma the one below; a number is a length
+    // in eighths, / half of one; a>b makes a longer by half and b shorter; ^ sharpens, _
+    // flattens, = neither. low: what a fiddle alone plays under the tune.
     // sharps, flats: the key signature. pick: the notes before the first bar. chords: two
     // to a bar, one for each beat group; group: the eighths in it. eighth: seconds. Each
     // strain is played twice in a round; rounds: how many there may be.
@@ -40,46 +41,46 @@
     // first three follow the transcriptions of the edition of 1651 at ceolas.org and in
     // John Chambers' collection (trillian.mit.edu/~jc/music/book/Playford).
     const TUNES = [
-        {name: "The Black Nag", sharps: "", group: 3, eighth: 0.1852, rounds: [2, 3], strains: [
+        {name: "The Black Nag", low: "E", sharps: "", group: 3, eighth: 0.1852, rounds: [2, 3], strains: [
             {pick: "E", tune: "AGA BAB|cBc Bcd|edc BcB|A3 A2", chords: "Am G|Am G|Am E|Am Am"},
             {pick: "A", tune: "BGE BGE|BGE Bcd|ecA ecA|efe edc|BGE BGE|BGE Bcd|edc BcB|A3 A2",
              chords: "Em Em|Em G|Am Am|C Am|Em Em|Em G|Am E|Am Am"}]},
-        {name: "Jamaica", sharps: "F", group: 4, eighth: 0.1705, rounds: [2, 3], strains: [
+        {name: "Jamaica", low: "D", sharps: "F", group: 4, eighth: 0.1705, rounds: [2, 3], strains: [
             {pick: "", tune: "G2 B2 B2 cd|e2 d2 e4|d2 B2 B2 AG|A4 G4", chords: "G G|C C|G G|D G"},
             {pick: "", tune: "g2 g2 f2 ed|e2 e2 d2 B2|g2 g2 fg a2|e4 d4|g2 g2 f2 ed|e2 e2 d2 B2|cd e2 d2 cB|A4 G4",
              chords: "G D|C G|G D|C D|G D|C G|C G|D G"}]},
-        {name: "Childgrove", sharps: "F", group: 4, eighth: 0.1786, rounds: [2], strains: [
+        {name: "Childgrove", low: "B,", sharps: "F", group: 4, eighth: 0.1786, rounds: [2], strains: [
             {pick: "B2", tune: "B2e2 e2f2|g4 f2e2|a3g f2e2|f3g fedc|B2e2 e2f2|g4 f2b2|a3g fgf2|e6",
              chords: "Em Em|Em Em|D D|Bm Bm|Em Em|Em Bm|Am B|Em Em"},
             {pick: "ga", tune: "b2g2 g2b2|a2f2 f2a2|g2e2 efge|f2^d2 B2ga|b2g2 g2b2|a3g fgaf|g2fe fgf2|e6",
              chords: "G G|D D|Em Em|B B|G G|D D|Em B|Em Em"}]},
-        {name: "Stingo", flats: "B", group: 3, eighth: 0.182, rounds: [2, 3], strains: [
+        {name: "Stingo", low: "D", flats: "B", group: 3, eighth: 0.182, rounds: [2, 3], strains: [
             {pick: "", tune: "G2G d2B|cA2 F2F|G2G d2B|G3 B3", chords: "Gm Gm|F F|Gm Gm|Gm Bb"},
             {pick: "", tune: "B2B B2A/B/|c2c c2c|d2d g2g|d3 f3|B2B B2A/B/|c2c c>d_e|d>cB cA2|G3 B3",
              chords: "Bb Bb|F F|Gm Gm|Bb Bb|Bb Bb|F Cm|Gm F|Gm Gm"}]},
-        {name: "Drive the Cold Winter Away", flats: "B", group: 3, eighth: 0.198, rounds: [2, 3], strains: [
+        {name: "Drive the Cold Winter Away", low: "A,", flats: "B", group: 3, eighth: 0.198, rounds: [2, 3], strains: [
             {pick: "D", tune: "F>ED A2d|c>BA f2F|G2A B>cB|A5", chords: "Dm Dm|F F|Gm Gm|A A"},
             {pick: "d", tune: "c>BA c2c|B>AG B2B|A>GF E2D|f5d|c>BA c2c|B>AG B2B|A>GF E>DE|D5",
              chords: "F F|Gm Gm|Dm A|F F|F F|Gm Gm|Dm A|Dm Dm"}]},
-        {name: "Daphne", flats: "B", group: 3, eighth: 0.2, rounds: [2], strains: [
+        {name: "Daphne", low: "A,", flats: "B", group: 3, eighth: 0.2, rounds: [2], strains: [
             {pick: "", tune: "F2G A2d|c>de d2A/B/|cAF GEC|DFE D3", chords: "F Dm|C Dm|F C|Dm Dm"},
             {pick: "", tune: "f2f e2e|d>ed cA2|c>BA G2F|FE2 F3|ccd cAF|cd/e/f gec|A>GF E2D|ddc dAA|c>BA GDF|E>FE D3",
              chords: "F C|Dm F|F C|C F|F F|F C|Dm A|Dm Dm|F Gm|A Dm"}]},
-        {name: "Parson's Farewell", flats: "B", group: 4, eighth: 0.16, rounds: [2, 3], strains: [
+        {name: "Parson's Farewell", low: "A,", flats: "B", group: 4, eighth: 0.16, rounds: [2, 3], strains: [
             {pick: "", tune: "f2d2 d2ef|g2c2 c3c|def2 e2d2|^c2A2 A4", chords: "Dm Dm|C C|Dm C|A A"},
             {pick: "a2", tune: "f4 f2a2|f4 f2a2|fga2 fga2|g2e2 e4|efg2 efg2|f2d2 defg|a2gf ede2|d6",
              chords: "F F|F F|F F|C C|C C|Dm Dm|F A|Dm Dm"}]},
-        {name: "Nonesuch", sharps: "", group: 4, eighth: 0.155, rounds: [3, 4], strains: [
+        {name: "Nonesuch", low: "A,", sharps: "", group: 4, eighth: 0.155, rounds: [3, 4], strains: [
             {pick: "a2", tune: "a2f2 g2a2|f2ef d2a2|a2f2 g2a2|f4 f2", chords: "Dm C|Dm Dm|F C|F F"},
             {pick: "e2", tune: "e2c2 d2e2|f2ef d2e2|e2c2 d2e2|f4 d2", chords: "C G|Dm Dm|C G|Dm Dm"}]},
-        {name: "Goddesses", flats: "B", group: 4, eighth: 0.165, rounds: [3, 4], strains: [
+        {name: "Goddesses", low: "D", flats: "B", group: 4, eighth: 0.165, rounds: [3, 4], strains: [
             {pick: "", tune: "G2G2 B2AG|A2A2 c2BA|G2G2 B2AG|d2d2 d4", chords: "Gm Gm|F F|Gm Gm|D D"},
             {pick: "", tune: "f2d2 B3d|c2A2 F3A|B2G2 F3A|G2G2 G4", chords: "Bb Bb|F F|Gm F|Gm Gm"}]},
-        {name: "Heart's Ease", flats: "B", group: 3, eighth: 0.202, rounds: [2, 3], strains: [
+        {name: "Heart's Ease", low: "D", flats: "B", group: 3, eighth: 0.202, rounds: [2, 3], strains: [
             {pick: "G", tune: "G>AB A2G|^F2G A2D|G2A B2c|d5", chords: "Gm D|D D|Gm Gm|D D"},
             {pick: "d", tune: "ABc c>dc|f2c c2A|B2A B2c|d5d|c2B A>Bc|B2A dAB|A2G ^F>EF|G5",
              chords: "F F|F F|Bb Bb|Bb Bb|F F|Gm D|D D|Gm Gm"}]},
-        {name: "Grimstock", sharps: "F", group: 3, eighth: 0.186, rounds: [2, 3], strains: [
+        {name: "Grimstock", low: "D", sharps: "F", group: 3, eighth: 0.186, rounds: [2, 3], strains: [
             {pick: "", tune: "g2f g2d|e>fg f2d|B>cd e2d|cdB A2G|g2f g2d|e>fg f2d|B>cd e2d|c>BA G3",
              chords: "G G|C D|G C|Am D|G G|C D|G C|Am G"},
             {pick: "", tune: "GGA BGA|BGA BGA|GGA BGA|BGA G3", chords: "G G|Em Em|G G|G G"}]},
@@ -92,14 +93,14 @@
     function parse(text, {sharps = "", flats = ""}) {
         const notes = [];
         let at = 0, longer = false;
-        for (const [, mark, letter, count, half, dotted] of text.matchAll(/([\^_=]?)([A-Ga-gz])(\d*)(\/?)(>?)/g)) {
+        for (const [, mark, letter, below, count, half, dotted] of text.matchAll(/([\^_=]?)([A-Ga-gz])(,?)(\d*)(\/?)(>?)/g)) {
             const up = letter.toUpperCase();
             let n = Number(count || 1) * (half ? 0.5 : 1);
             if (longer) n *= 0.5;
             longer = dotted !== "";
             if (longer) n *= 1.5;
             if (letter !== "z") {
-                let k = 60 + STEP[up] + (letter === up ? 0 : 12);
+                let k = 60 + STEP[up] + (letter === up ? 0 : 12) - (below ? 12 : 0);
                 if (mark === "^" || (!mark && sharps.includes(up))) k++;
                 if (mark === "_" || (!mark && flats.includes(up))) k--;
                 notes.push({e: at, n, k});
@@ -112,6 +113,7 @@
     for (const t of TUNES) {
         t.scale = Object.entries(STEP).map(([l, s]) => (s + (t.sharps || "").includes(l) - (t.flats || "").includes(l) + 12) % 12);
         t.top = 0;
+        t.lowKey = parse(t.low, t).notes[0].k;
         for (const s of t.strains) {
             const pick = parse(s.pick, t), body = parse(s.tune, t);
             s.bars = s.tune.split("|").length;
@@ -152,7 +154,7 @@
 
     /** One performance: the tune, its speed and key, and how it is built up. It does
       *  not depend on who is in the room, so its length never changes under way.
-      *  wish sets some of it by hand: {which, speed, key, passes, ornaments, changes}. */
+      *  wish sets some of it by hand: {which, speed, key, passes, ornaments, changes, low (dB)}. */
     function perform(seed, notTune = -1, wish = {}) {
         const r = chance(seed, "plan");
         let which = Math.floor(r.next() * (notTune < 0 ? TUNES.length : TUNES.length - 1));
@@ -161,8 +163,8 @@
         const tune = TUNES[which], bar = tune.group * 2;
         // Every choice is drawn also when it is wished for, so that the rest stays the same.
         const drawn = {passes: r.pick(tune.rounds), speed: r.in(0.95, 1.06), key: r.pick([-2, 0, 0, 2])};
-        const {passes, speed, key, ornaments, changes} = {...drawn, ornaments: 1, changes: 1, ...wish};
-        const plan = {seed, which, tune, passes, speed, key, ornaments, changes, eighth: tune.eighth / speed, strains: []};
+        const {passes, speed, key, ornaments, changes, low} = {...drawn, ornaments: 1, changes: 1, low: 0, ...wish};
+        const plan = {seed, which, tune, passes, speed, key, ornaments, changes, low, eighth: tune.eighth / speed, strains: []};
         let at = INTRO_BARS * bar, last = "", same = 0;
         for (let pass = 0; pass < passes; pass++) {
             for (let i = 0; i < 4; i++) {
@@ -230,9 +232,10 @@
         if (here.lute && lead !== "lute") lute = e < 0.3 && s.pass === 0 ? "none" : e < 0.62 ? (way < 0.65 ? "broken" : "strum") : (way < 0.8 ? "strum" : "broken");
         let drum = "none";
         if (here.drum) drum = e < 0.36 && s.pass > 0 ? "none" : e < 0.5 ? "light" : e > 0.85 ? "busy" : "steady";
-        // A fiddle on its own keeps a low string sounding.
-        const drone = lead === "fiddle" && under === "none" && lute === "none" && beat < 0.7;
-        return {lead, other, under, lute, drum, drone, orn: plan.ornaments * (0.05 + 0.25 * e + (s.second ? 0.08 : 0))};
+        // A fiddle on its own always has a low string under the tune: most often one note on
+        // the beat, now and then a long one that goes with the chords.
+        const low = lead !== "fiddle" || under !== "none" || lute !== "none" ? "none" : beat < 0.7 ? "beat" : "chords";
+        return {lead, other, under, lute, drum, low, orn: plan.ornaments * (0.05 + 0.25 * e + (s.second ? 0.08 : 0))};
     }
 
     /** Where each one plays the tune. The recorder sounds an octave up, unless the tune
@@ -359,9 +362,14 @@
                 if (plucked && beat % g === 0 && x.e >= 0) put(part, x.e + s.at, 2, strings(chord(x.e)).bass, loud - 4, {hold: 1});
                 last = x.k;
             }
-            if (role.drone) for (let e = 0; e < stop; e += g) {
-                const c = chord(e), low = [57, 59, 62, 64].find(k => has(c.tones, k) && k < 65);
-                if (low) put(part, s.at + e, g, low, loud - 26, {hold: 0.95});
+            // A jig has its low note once in a bar, for a whole beat; a reel on each beat, short.
+            const step = role.low === "chords" ? g : g === 3 ? 6 : 4, n = role.low === "beat" && g === 4 ? 2 : g;
+            for (let e = 0; e < stop && role.low !== "none"; e += step) {
+                const tones = chord(e).tones, sung = notes.filter(x => x.e < e + n && x.e + x.n > e && (x.e <= e || x.n >= 2));
+                const rubs = k => sung.some(x => [1, 11].includes((x.k - k + 24) % 12));
+                // The tune's own low note, unless it rubs against the tune there.
+                const k = [...(role.low === "beat" ? [tune.lowKey] : []), ...[57, 59, 62, 64, 58, 60].filter(q => has(tones, q))].find(q => !rubs(q));
+                if (k) put(part, s.at + e, n, k, role.low === "beat" ? loud - 32 : loud - 26, {hold: 0.95, db: plan.low});
             }
         }
 
