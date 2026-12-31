@@ -307,6 +307,15 @@ func TestAYearOfLayingIn(t *testing.T) {
 			w.Environment.TownChest += 120
 		}
 		rules := homeWoodRules(w, at)
+		if at.Month() == time.December && at.Day() == 1 {
+			// Nobody is told to buy for less than a load, so that much can lack, and the bundle
+			// of the last evening.
+			for _, id := range buyers {
+				if lacks := rules.For(house(id)).Lacks(woodOf(w, id)); lacks > houseLoadLeast {
+					t.Errorf("on December 1 %s lacks %d bundles of a whole winter", id, lacks)
+				}
+			}
+		}
 		for _, id := range buyers {
 			if n := min(rules.For(house(id)).HouseBehind(woodOf(w, id)), houseLoadLeast); n > 0 {
 				if jotham.Goods.Count("firewood") < n {
@@ -337,14 +346,6 @@ func TestAYearOfLayingIn(t *testing.T) {
 				}
 				w.Environment.TownShare.Loads[StructureID(id)] = at
 				addHomeWood(w, id, n, at)
-			}
-		}
-		if at.Month() == time.December && at.Day() == 1 {
-			// Nobody is told to buy for less than a load, so that much can lack.
-			for _, id := range buyers {
-				if lacks := rules.For(house(id)).Lacks(woodOf(w, id)); lacks >= houseLoadLeast {
-					t.Errorf("on December 1 %s lacks %d bundles of a whole winter", id, lacks)
-				}
 			}
 		}
 		tendHomeWood(w, 13*60, at)

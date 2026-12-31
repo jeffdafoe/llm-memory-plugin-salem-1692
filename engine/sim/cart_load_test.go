@@ -754,6 +754,12 @@ func TestCartLoad_ForHisHouseFromHisOwnShop(t *testing.T) {
 			if byCart && (len(orders) != 1 || orders[0].CartFee != sim.CartLoadFee || inPack != 0) || !byCart && (len(orders) != 0 || inPack != 12) {
 				t.Errorf("orders %+v and %d in his pack, want by the cart: %v", orders, inPack, byCart)
 			}
+			if byCart && len(orders) == 1 {
+				mustSend(t, w, func(*sim.World) {}) // a snapshot with the order in it
+				if place, toHouse := sim.LoadsOfSnapshot(w.Published()).BoundFor(&orders[0]); place != "house" || !toHouse {
+					t.Errorf("the cart takes it to %q, his house: %v", place, toHouse)
+				}
+			}
 		})
 	}
 }
