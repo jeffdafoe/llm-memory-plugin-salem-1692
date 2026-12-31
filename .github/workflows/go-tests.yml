@@ -69,7 +69,23 @@ jobs:
                   # Track the toolchain declared in go.mod rather than pinning a
                   # second copy of the version here that can drift from it.
                   go-version-file: engine/go.mod
+                  # On a pull request, the next step has all that this cache has.
+                  cache: ${{ github.event_name != 'pull_request' }}
                   cache-dependency-path: engine/go.sum
+
+            - name: Get the compiled code of main
+              # From the job "Compiled code". Go compiles again only what this change
+              # reaches. After a change in the package sim that is nearly everything.
+              if: github.event_name == 'pull_request'
+              uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+              with:
+                  path: |
+                      ~/.cache/go-build
+                      ~/go/pkg/mod
+                  key: go-compiled-${{ runner.os }}-${{ hashFiles('engine/go.mod', 'engine/go.sum') }}-${{ hashFiles('engine/**/*.go') }}
+                  restore-keys: |
+                      go-compiled-${{ runner.os }}-${{ hashFiles('engine/go.mod', 'engine/go.sum') }}-
+                      go-compiled-${{ runner.os }}-
 
             - name: Check formatting
               # `gofmt -l` lists offenders but still exits 0, so the exit status
@@ -119,7 +135,23 @@ jobs:
                   # Track the toolchain declared in go.mod rather than pinning a
                   # second copy of the version here that can drift from it.
                   go-version-file: engine/go.mod
+                  # On a pull request, the next step has all that this cache has.
+                  cache: ${{ github.event_name != 'pull_request' }}
                   cache-dependency-path: engine/go.sum
+
+            - name: Get the compiled code of main
+              # From the job "Compiled code". Go compiles again only what this change
+              # reaches. After a change in the package sim that is nearly everything.
+              if: github.event_name == 'pull_request'
+              uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+              with:
+                  path: |
+                      ~/.cache/go-build
+                      ~/go/pkg/mod
+                  key: go-compiled-${{ runner.os }}-${{ hashFiles('engine/go.mod', 'engine/go.sum') }}-${{ hashFiles('engine/**/*.go') }}
+                  restore-keys: |
+                      go-compiled-${{ runner.os }}-${{ hashFiles('engine/go.mod', 'engine/go.sum') }}-
+                      go-compiled-${{ runner.os }}-
 
             - name: Cache embedded-postgres binaries
               # On first use the integration tier downloads the PostgreSQL
@@ -170,6 +202,56 @@ jobs:
               run: |
                   echo "checks: $CHECKS, tests: $PARTS"
                   [ "$CHECKS" = success ] && [ "$PARTS" = success ]
+
+    # Compiles everything on main, for the pull requests. Nobody waits for it. It starts from
+    # the cache of setup-go, which has only the modules that we use, and never from an
+    # older one of its own: that would grow with each push.
+    compiled:
+        name: Compiled code
+        if: github.event_name == 'push'
+        runs-on: ubuntu-latest
+        timeout-minutes: 15
+        steps:
+            - name: Checkout repository
+              uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+              with:
+                  persist-credentials: false
+
+            - name: Is it there already?
+              # A push that changes no Go code has nothing to save.
+              id: saved
+              uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+              with:
+                  path: |
+                      ~/.cache/go-build
+                      ~/go/pkg/mod
+                  key: go-compiled-${{ runner.os }}-${{ hashFiles('engine/go.mod', 'engine/go.sum') }}-${{ hashFiles('engine/**/*.go') }}
+                  lookup-only: true
+
+            - name: Set up Go
+              if: steps.saved.outputs.cache-hit != 'true'
+              uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+              with:
+                  go-version-file: engine/go.mod
+                  cache-dependency-path: engine/go.sum
+
+            - name: Compile the engine, its tests and the tools
+              if: steps.saved.outputs.cache-hit != 'true'
+              # -exec true builds each test program, and runs the program "true" in its place.
+              run: |
+                  go build ./...
+                  go vet ./...
+                  go build -o /dev/null golang.org/x/vuln/cmd/govulncheck
+                  go test -vet=off -exec true ./...
+
+            - name: Save it
+              if: steps.saved.outputs.cache-hit != 'true'
+              uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+              with:
+                  path: |
+                      ~/.cache/go-build
+                      ~/go/pkg/mod
+                  key: go-compiled-${{ runner.os }}-${{ hashFiles('engine/go.mod', 'engine/go.sum') }}-${{ hashFiles('engine/**/*.go') }}
 
     # Only for the nightly run: nobody watches it, so a red one opens an issue.
     report-nightly:
