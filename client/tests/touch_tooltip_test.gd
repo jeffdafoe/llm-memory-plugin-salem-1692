@@ -68,6 +68,8 @@ var roaming_fish := Fish.new()
 var placed_npcs := {}
 func compute_object_hit_rect(_child: Node2D, _sprite: Node2D) -> Rect2:
     return Rect2(100, 100, 200, 200)
+func is_dark(_at: Vector2) -> bool:
+    return false
 """
 const ON_HOUSE := Vector2(150, 150)
 

@@ -403,6 +403,8 @@ func _find_object_at(screen_pos: Vector2) -> Node2D:
 func _find_object_at_world(world_pos: Vector2) -> Node2D:
     var best_node: Node2D = null
     var best_dist: float = INF
+    if world.is_dark(world_pos):
+        return null # LLM-1693
 
     # Skip actor containers — they live under World/Objects too (NPCs and
     # PCs share the same parent), but actor_tooltip.gd handles their

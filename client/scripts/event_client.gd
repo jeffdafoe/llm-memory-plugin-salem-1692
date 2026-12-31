@@ -669,7 +669,13 @@ func _on_object_deleted(data: Dictionary) -> void:
     world.placed_objects.erase(obj_id)
     if LookSpots.is_sign(node):
         world.object_sign_changed.emit(str(obj_id))
+    _building_changed(node)
     node.queue_free()
+
+## Whether the player sees it, and the ground where it stood, is worked out anew (LLM-1693).
+func _building_changed(node: Node2D) -> void:
+    if world.seen_ground != null and bool(node.get_meta("has_interior", false)):
+        world.seen_ground.buildings_changed()
 
 ## Many at once: the parts of a field (LLM-1635), the pieces of a fence (LLM-1662). Each is as
 ## in GET /objects, and nobody has drawn it beforehand.
@@ -712,6 +718,7 @@ func _on_object_moved(data: Dictionary) -> void:
     node.visible = true
     # A stall's inside retakes its sort point from the new tile (LLM-1118).
     world.sync_back_layer(node)
+    _building_changed(node)
 
 func _on_object_owner_changed(data: Dictionary) -> void:
     if world == null:
@@ -755,6 +762,7 @@ func _on_object_promoted_to_structure(data: Dictionary) -> void:
     if not world.placed_objects.has(obj_id):
         return
     world.placed_objects[obj_id].set_meta("has_interior", true)
+    _building_changed(world.placed_objects[obj_id])
 
 # Debounce terrain reloads — painting triggers frequent saves
 var _terrain_reload_timer: float = 0.0
