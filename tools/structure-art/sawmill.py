@@ -22,7 +22,7 @@ The sheets, all shown at render_scale 1:
   sawmill-sash.png   the saw in its sash
   sawmill-glow.png   the light of its lantern at night (window_light.gd)
   sawmill-logs.png, sawmill-boards.png, sawmill-firewood.png   the yard's stacks: full,
-                     nearly sold out, nothing left
+                     nearly sold out, nothing left, half sold (sawmill_half.py)
 
 client/scripts/saw_work.gd puts them together: the log moves along the rails, and past
 the blade it is drawn sawn. An art pixel is a world pixel. The view: u runs along the
@@ -49,6 +49,7 @@ import house_kit as I   # noqa: E402
 import mill as M        # noqa: E402  (the wheel)
 import wood as Wd       # noqa: E402
 import workshop as Wk   # noqa: E402
+import sawmill_half as Half  # noqa: E402
 import cider_mill as C  # noqa: E402  (trimmed, snap, grounded, calm_roof: how a painting becomes a sprite)
 
 CLIENT = os.path.join(HERE, "..", "..", "client")
@@ -371,16 +372,20 @@ def glow(day, lit):
 STACKS = {"logs": 160, "boards": 156, "firewood": 150}
 
 
-STOCK = ("", "-low", "-empty")      # a frame for each: full, nearly sold out, nothing
+# A frame for each: full, nearly sold out, nothing, half. Half came later (LLM-1669) and
+# stands last, so that a client and a village of different versions still agree on the rest.
+STOCK = ("", "-low", "-empty", "-half")
 
 
 def stack(name, stock=""):
-    return lying(painting(name), painting(name + stock), STACKS[name])
+    full = painting(name)
+    art = Half.HALF[name](full, painting(name + "-low")) if stock == "-half" else painting(name + stock)
+    return lying(full, art, STACKS[name])
 
 
 def lying(full, raw, w):
     """A pile on the ground, w px wide, with its shadow (woodpiles.py uses it too)."""
-    # The three were painted in one place: all are cut to the full one's box.
+    # They were painted in one place: all are cut to the full one's box.
     box = full.getchannel("A").point(lambda v: 255 * (v > 110)).getbbox()
     raw = raw.crop(box)
     h = round(raw.height * w / raw.width)
