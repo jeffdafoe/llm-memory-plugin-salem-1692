@@ -83,16 +83,25 @@ func (s *Server) handleAdminSettings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	res, err := s.world.SendContext(r.Context(), adminCommand(user.Username, func(world *sim.World) (any, error) {
+		// Only those whom the setting names hear of it, as in pc/me: another admin is a player too,
+		// and is not to read of a game that is not open to them yet.
+		hidden := func(key string) bool {
+			return key == sim.NightWatchPlayersSettingKey && !sim.MayPlayNightWatch(world.Settings.NightWatchPlayers, user.Username)
+		}
 		out := SettingsDTO{}
 		for _, section := range sim.SettingSections {
-			keys := make([]string, len(section.Settings))
-			for i, about := range section.Settings {
-				keys[i] = about.Key
+			keys := make([]string, 0, len(section.Settings))
+			for _, about := range section.Settings {
+				if !hidden(about.Key) {
+					keys = append(keys, about.Key)
+				}
 			}
 			out.Sections = append(out.Sections, SettingSectionDTO{Name: section.Name, About: section.About, Keys: keys})
 		}
 		for _, spec := range sim.SettingSpecs() {
-			out.Settings = append(out.Settings, s.settingDTO(&world.Settings, spec))
+			if !hidden(spec.Key) {
+				out.Settings = append(out.Settings, s.settingDTO(&world.Settings, spec))
+			}
 		}
 		return out, nil
 	}))
