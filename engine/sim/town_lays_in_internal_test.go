@@ -215,8 +215,9 @@ func TestTownLaysIn(t *testing.T) {
 		{"the Scotts are behind: they can buy", wolfMoon, func(w *World) { putWood(w, "scott", 0) }, 0, 0},
 		{"July, the Colbys come first", july, func(w *World) { putWood(w, "colby", 0) }, 10, 10},
 		{"the yard has little: the others need it", july, func(w *World) { w.Actors["jotham"].Goods.Set("firewood", 12) }, 0, 0},
-		{"the yard has a little more", july, func(w *World) { w.Actors["jotham"].Goods.Set("firewood", 16) }, 4, 0},
-		{"the chest is low", july, func(w *World) { w.Environment.TownChest = 50 + 250 + 2 + 2*3 }, 3, 0},
+		{"the yard has a little more", july, func(w *World) { w.Actors["jotham"].Goods.Set("firewood", 17) }, 5, 0},
+		{"four to spare are not worth the way", july, func(w *World) { w.Actors["jotham"].Goods.Set("firewood", 16) }, 0, 0},
+		{"the chest is low", july, func(w *World) { w.Environment.TownChest = 50 + 250 + 2 + 2*5 }, 5, 0},
 		{"off", july, func(w *World) { w.Settings.HomeWoodEnabled = false }, 0, 0},
 	} {
 		w := houseStreet(t)

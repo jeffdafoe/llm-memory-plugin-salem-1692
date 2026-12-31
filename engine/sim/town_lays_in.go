@@ -21,6 +21,8 @@ import (
 const (
 	// townLaysInMost is the most that it buys for them at one loading.
 	townLaysInMost = 20
+	// townLaysInLeast is the least that is worth the driver's fee and the way.
+	townLaysInLeast = 5
 	// townLeavesAtYard is how many bundles it leaves there for those who buy for themselves.
 	townLeavesAtYard = 12
 	// townKeepsCoins is what stays in the chest, on top of the reserve for the town's repairs.
@@ -52,7 +54,7 @@ func (r HomeWoodRules) Lacks(wood int) int {
 
 // townLaysIn is what the town buys for the houses with up to most bundles; share is for its pile.
 func townLaysIn(w *World, rules HomeWoodRules, most int, now time.Time) (houses map[StructureID]int, share int) {
-	if !rules.On || most <= 0 {
+	if !rules.On || most < townLaysInLeast {
 		return nil, 0
 	}
 	month, day := VillageMonthDay(w, now)
