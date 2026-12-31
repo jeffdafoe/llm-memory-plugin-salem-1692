@@ -31,12 +31,19 @@ fail() {
 # after that. A test that WSL never started is tried again; one that started
 # never is. go test shows the message about it only with -v or after a failure.
 start_in_wsl() {
-    local started="$GO_TEST_WSL_RUN/started.$$" try pid status
+    local started="$GO_TEST_WSL_RUN/started.$$" try pid status waiting
+    trap 'give_lock_back' EXIT
+    trap 'exit 130' INT TERM HUP
     for try in 1 2 3; do
+        waiting=$SECONDS
         until mkdir "$GO_TEST_WSL_RUN/lock" 2>/dev/null; do
             [ -d "$GO_TEST_WSL_RUN" ] || fail "the run has ended"
+            # Whoever has the lock may have been killed. It is not taken away,
+            # because a start that hangs looks the same from here.
+            [ $((SECONDS - waiting)) -lt 600 ] || fail "waited 10 minutes to start ${1##*[\\/]}"
             sleep 0.1
         done
+        has_lock=yes
         # -e, not a plain command: a shell in between would read the | and $ of
         # a -run pattern.
         wsl.exe -e bash "$GO_TEST_WSL_SCRIPT" --in-wsl "$(cygpath -w "$started")" "$@" &
@@ -44,7 +51,7 @@ start_in_wsl() {
         while [ ! -e "$started" ] && kill -0 "$pid" 2>/dev/null; do
             sleep 0.1
         done
-        rmdir "$GO_TEST_WSL_RUN/lock"
+        give_lock_back
         status=0
         wait "$pid" || status=$?
         [ ! -e "$started" ] || exit "$status"
@@ -53,11 +60,20 @@ start_in_wsl() {
     fail "WSL did not start ${1##*[\\/]}"
 }
 
+has_lock=""
+give_lock_back() {
+    [ -z "$has_lock" ] || rmdir "$GO_TEST_WSL_RUN/lock" 2>/dev/null || true
+    has_lock=""
+}
+
 # The part inside WSL: --in-wsl <file to make> <test program> <its arguments>.
 run_in_wsl() {
-    local program arg args=() status=0
-    : >"$(wslpath -a "$1")" || fail "could not write $1"
+    local started program arg args=() status=0
+    started="$(wslpath -a "$1")" || fail "no WSL path for $1"
     shift
+    # noclobber: only one start can make the file, so a start that was given up
+    # and comes through after all cannot run the test a second time.
+    (set -o noclobber && : >"$started") || fail "this test has started already"
     program="$(wslpath -a "$1")" || fail "no WSL path for $1"
     shift
     for arg in "$@"; do
@@ -69,9 +85,12 @@ run_in_wsl() {
         args+=("$arg")
     done
 
-    # A copy on the WSL disk: a program starts slowly from a Windows drive.
+    # A copy on the WSL disk: a program starts slowly from a Windows drive. The
+    # test's own temporary files go there too, with the data of its PostgreSQL.
     run="$(mktemp -d)" || fail "mktemp failed"
-    trap 'rm -rf -- "${run:?}"' EXIT
+    export TMPDIR="$run/tmp"
+    trap clean_up EXIT
+    mkdir "$TMPDIR"
     cp -- "$program" "$run/${program##*/}"
     chmod +x "$run/${program##*/}"
 
@@ -85,13 +104,27 @@ run_in_wsl() {
     # In the background, so that a signal reaches the trap while the test runs.
     "$run/${program##*/}" "${args[@]}" &
     child=$!
-    trap 'kill "$child" 2>/dev/null || true' INT TERM HUP
+    trap 'exit 143' INT TERM HUP
     wait "$child" || status=$?
-    # A signal ends the first wait early; the test may still be stopping.
-    while kill -0 "$child" 2>/dev/null; do
-        wait "$child" || status=$?
-    done
+    child=""
     exit "$status"
+}
+
+# Ends what is left of the test, and removes its files. A test program that was
+# stopped, or ran into its -timeout, does not stop its PostgreSQL itself.
+child=""
+clean_up() {
+    trap '' INT TERM HUP
+    local tenths
+    [ -z "$child" ] || kill "$child" 2>/dev/null || true
+    # Every process of this run has the folder in its command line, except
+    # PostgreSQL's own children, which end with their parent. 10 seconds to stop.
+    for ((tenths = 0; tenths < 100; tenths++)); do
+        pgrep -f -- "${run:?}/" >/dev/null || break
+        sleep 0.1
+    done
+    pkill -KILL -f -- "${run:?}/" || true
+    rm -rf -- "${run:?}"
 }
 
 case "${1:-}" in
@@ -140,4 +173,4 @@ trap 'rm -rf -- "${GO_TEST_WSL_RUN:?}"' EXIT
 cd "$here/../engine"
 # The full path of this bash: a plain "bash" can be the one of WSL on Windows.
 # -count=1 turns the test cache off; a -count in "$@" replaces it.
-"$go" test -count=1 -exec "'$(cygpath -m "$BASH")' '$script' --start" "$@"
+"$go" test -count=1 -exec "\"$(cygpath -m "$BASH")\" \"$script\" --start" "$@"
