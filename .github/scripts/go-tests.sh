@@ -4,7 +4,8 @@
 #
 # Usage, from the top of the repository: .github/scripts/go-tests.sh <part>
 #   pg      sim/repo/pg
-#   engine  sim/cmd/engine
+#   engine  sim/cmd/engine without TestJourneys
+#   journeys  TestJourneys, which has more than 140 cases
 #   rest    every other package, so a new package needs no change here
 #
 # RACE is empty or -race.
@@ -16,6 +17,10 @@ cd "$(dirname "${BASH_SOURCE[0]}")/../../engine"
 # with -race. It is 10 minutes under the job's own limit (timeout-minutes in
 # go-tests.yml), which gives Go time to print stack traces for a test that hangs.
 limit=20m
+
+# Go's garbage collector then works less often and uses more memory, of which the
+# runner has enough: it was a fifth of the time of the engine tests.
+export GOGC=400
 
 # build <package>
 #
@@ -95,13 +100,17 @@ case "${1:-}" in
         ;;
     engine)
         build ./sim/cmd/engine
-        # TestJourneys has more than 140 cases, and each waits for its own databases
-        # most of the time, so many go at once. The other tests start real engines
-        # and have limits in seconds, so there only a few do.
-        start journeys '^TestJourneys$' 12
         grep -vx TestJourneys "$work/tests" >"$work/others"
         mv "$work/others" "$work/tests"
         deal 3 4
+        finish
+        ;;
+    journeys)
+        build ./sim/cmd/engine
+        # TestJourneys has more than 140 cases, and each waits for its own databases
+        # part of the time, so many go at once. The other tests start real engines
+        # and have limits in seconds, so there only a few do.
+        start journeys '^TestJourneys$' 12
         finish
         ;;
     rest)
@@ -112,7 +121,7 @@ case "${1:-}" in
         go test $RACE -vet=off -count=1 -timeout "$limit" $packages
         ;;
     *)
-        echo "usage: go-tests.sh pg | engine | rest" >&2
+        echo "usage: go-tests.sh pg | engine | journeys | rest" >&2
         exit 2
         ;;
 esac

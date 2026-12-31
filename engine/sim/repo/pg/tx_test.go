@@ -1,6 +1,7 @@
 package pg
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"strings"
@@ -76,6 +77,33 @@ func TestRowWrites_Integration(t *testing.T) {
 	}
 	if got := value("b"); got != "none" {
 		t.Errorf("of the save that failed %q stays", got)
+	}
+
+	// A value that cannot be sent is in the second row, and the first one must not get the blame.
+	tx = begin()
+	add(&w, "b", "good")
+	add(&w, "b", make(chan int))
+	if err := w.send(t.Context(), tx); err == nil || strings.Contains(err.Error(), "the row") {
+		t.Errorf("the error is %v", err)
+	}
+	_ = tx.Rollback(t.Context()) // pgx has closed this connection, and the pool opens a new one
+
+	// The engine ends a save that takes too long. The next one works.
+	tx = begin()
+	ended, end := context.WithCancel(t.Context())
+	end()
+	add(&w, "b", "too late")
+	if err := w.send(ended, tx); !errors.Is(err, context.Canceled) {
+		t.Errorf("the error is %v", err)
+	}
+	_ = tx.Rollback(t.Context())
+	tx = begin()
+	add(&w, "b", "next")
+	if err := errors.Join(w.send(t.Context(), tx), tx.Commit(t.Context())); err != nil {
+		t.Fatal(err)
+	}
+	if got := value("b"); got != "next" {
+		t.Errorf("after the saves that failed there is %q", got)
 	}
 }
 

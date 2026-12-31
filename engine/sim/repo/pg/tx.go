@@ -2,6 +2,8 @@ package pg
 
 import (
 	"context"
+	"errors"
+	"fmt"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -113,7 +115,12 @@ func (w *rowWrites) send(ctx context.Context, tx sim.Tx) error {
 	for _, row := range rows {
 		if _, err := results.Exec(); err != nil {
 			_ = results.Close() // it has the same error
-			return row.failed(err)
+			// Only an answer of the database is about this row. When pgx cannot send the batch, for
+			// example because it cannot encode a value of a later row, it says so here too.
+			if pgErr := (*pgconn.PgError)(nil); errors.As(err, &pgErr) {
+				return row.failed(err)
+			}
+			return fmt.Errorf("pg: %d writes sent together: %w", len(rows), err)
 		}
 	}
 	return results.Close()
