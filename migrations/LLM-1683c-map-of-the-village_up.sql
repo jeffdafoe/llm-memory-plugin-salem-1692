@@ -18,6 +18,15 @@
 
 BEGIN;
 
+-- The owner of a village can have added a good with this key. His good, its price and what people
+-- have of it stay as they are. After a run of this file the kind has the capability.
+DO $$
+BEGIN
+    IF EXISTS (SELECT 1 FROM public.item_kind WHERE name = 'map' AND NOT 'map' = ANY(capabilities)) THEN
+        RAISE EXCEPTION 'LLM-1646: this village has a good of its own with the key "map". Give it another key (UPDATE item_kind SET name = ..., and in the restock lines of actor_attribute), and run the migrations again';
+    END IF;
+END $$;
+
 INSERT INTO public.item_kind
     (name, display_label, display_label_singular, display_label_plural, category, sort_order, capabilities, of_village, description)
 VALUES

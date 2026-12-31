@@ -52,4 +52,16 @@ func TestMapMigration_Integration(t *testing.T) {
 	}
 	execAll(t, f, up)
 	has("up again", 1, 3)
+
+	// An owner has a good of his own with this key. It stays as it is, and so does what people have.
+	execAll(t, f, down, `INSERT INTO item_kind (name, display_label, category, capabilities, of_village) VALUES ('map', 'Old map', 'craft', '{portable}', true)`,
+		`INSERT INTO item_recipe (output_item, output_qty, rate_qty, rate_per_hours, inputs, wholesale_price, retail_price) VALUES ('map', 1, 1, 1, '[]', 1, 2)`,
+		`INSERT INTO thing (id, kind, qty, actor_id) SELECT (SELECT max(id) + 1 FROM thing), 'map', 5, `+keeper)
+	if _, err := f.Pool.Exec(t.Context(), up); err == nil {
+		t.Error("the owner's own good has become the map of the village")
+	}
+	has("with an owner's own good", 0, 5)
+	if n := count(t, f, `SELECT count(*) FROM item_kind k JOIN item_recipe r ON r.output_item = k.name WHERE k.name = 'map' AND k.display_label = 'Old map' AND r.retail_price = 2`); n != 1 {
+		t.Error("his good or its price is another one")
+	}
 }

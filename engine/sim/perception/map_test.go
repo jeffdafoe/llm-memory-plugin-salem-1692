@@ -28,18 +28,31 @@ func TestTheKeeperReadsOfTheMap(t *testing.T) {
 			}
 		}
 		text := combinedPrompt(Render(Build(snap, josiah, warrants), DefaultRenderConfig()))
-		for _, line := range strings.Split(text, "\n") {
-			if strings.Contains(strings.ToLower(line), "map") {
-				t.Log(line)
-			}
-		}
 		if strings.Contains(text, "map of salem") || strings.Contains(text, "maps of salem") {
 			t.Error("the village is written small")
 		}
 		return text
 	}
-	if text := read(3, 2); strings.Count(text, "ap of Salem")+strings.Count(text, "aps of Salem") < 3 {
-		t.Errorf("he does not read of his maps, their price and those of the trader:\n%s", text)
+	const carried, price, brought = "You are carrying: maps of Salem (x3).", "- Map of Salem: 4 to 8 coins each.", "2 maps of Salem (the customary price is about 4)"
+	for _, c := range []struct {
+		his, traders int
+		want, never  []string
+	}{
+		{3, 2, []string{carried, price, brought}, nil},
+		{3, 0, []string{carried, price}, []string{brought}},
+		{0, 2, []string{brought}, []string{carried, price}},
+	} {
+		text := read(c.his, c.traders)
+		for _, want := range c.want {
+			if !strings.Contains(text, want) {
+				t.Errorf("he has %d and the trader %d: %q is not in\n%s", c.his, c.traders, want, text)
+			}
+		}
+		for _, never := range c.never {
+			if strings.Contains(text, never) {
+				t.Errorf("he has %d and the trader %d, and he reads %q", c.his, c.traders, never)
+			}
+		}
 	}
 	if text := read(0, 0); strings.Contains(strings.ToLower(text), "map") {
 		t.Errorf("there is no map, and he reads of one:\n%s", text)

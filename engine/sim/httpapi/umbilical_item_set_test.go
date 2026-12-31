@@ -271,3 +271,32 @@ func TestUmbilicalItemSet_WhoseGoodItIs(t *testing.T) {
 		t.Errorf("the name of a learned good: %d", code)
 	}
 }
+
+// LLM-1646: an operator reads "Map of Salem" in the catalog and sends that back. What is stored has
+// no village in it, and what is read is the same again.
+func TestUmbilicalItemSet_OurMap(t *testing.T) {
+	fake := &fakeItemKindWriter{}
+	srv, h := itemSetServer(t, fake)
+	setItemKinds(t, srv.world, map[sim.ItemKind]*sim.ItemKindDef{})
+	set := func(label, one, many string) sim.ItemKindDef {
+		t.Helper()
+		rec := postReq(t, h, "/api/village/umbilical/item/set", "tok",
+			`{"name":"map","display_label":"`+label+`","display_label_singular":"`+one+`","display_label_plural":"`+many+`","category":"gear","capabilities":["portable","map"]}`)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("%d %s", rec.Code, rec.Body)
+		}
+		var def sim.ItemKindDef
+		inWorld(t, srv.world, func(w *sim.World) { def = *w.ItemKinds[sim.VillageMapKind] })
+		return def
+	}
+	def := set("Map", "map", "maps")
+	for range 2 {
+		if fake.def.DisplayLabel != "Map" || fake.def.DisplayLabelSingular != "map" || fake.def.DisplayLabelPlural != "maps" {
+			t.Errorf("stored %q, %q, %q", fake.def.DisplayLabel, fake.def.DisplayLabelSingular, fake.def.DisplayLabelPlural)
+		}
+		if def.DisplayLabel != "Map of Salem" || def.CountNoun(1) != "map of Salem" || def.CountNoun(2) != "maps of Salem" {
+			t.Errorf("the catalog has %q, %q, %q", def.DisplayLabel, def.CountNoun(1), def.CountNoun(2))
+		}
+		def = set(def.DisplayLabel, def.DisplayLabelSingular, def.DisplayLabelPlural)
+	}
+}

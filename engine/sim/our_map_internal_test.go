@@ -129,6 +129,30 @@ func TestOurMapOnTheRoad(t *testing.T) {
 	}
 }
 
+// A guest from Salem reads " of Salem" off the names of his neighbors, and not off the map.
+func TestAGuestReadsTheNameOfAMap(t *testing.T) {
+	kinds := map[ItemKind]*ItemKindDef{"map~beverly": mapOfBeverly()}
+	salems := ourMap().namedAfterUs("Salem")
+	kinds[VillageMapKind] = &salems
+	r := NamesSeenBy(&Snapshot{VillageName: "Ipswich", ItemKinds: kinds, Actors: map[ActorID]*ActorSnapshot{
+		"guest": {DisplayName: "John Ellis of Salem", Kind: KindPC, Guest: &GuestMark{VillageID: ourID, VillageName: "Salem"}},
+		"mark":  {DisplayName: "Mark", Kind: KindNPCStateful},
+	}}, "guest")
+	if got := r.Seen("Silas Ward of Salem"); got != "Silas Ward" {
+		t.Errorf("his neighbor is %q", got)
+	}
+	for _, name := range []string{"Map of Salem", "Map of Beverly", "map of Salem", "maps of Salem"} {
+		if got := r.Seen(name); got != name {
+			t.Errorf("%q is read as %q", name, got)
+		}
+		for _, text := range []string{"You have " + name + ".", `Call pay_with_item (item "` + name + `").`} {
+			if got := r.SeenText(text); got != text {
+				t.Errorf("%q is read as %q", text, got)
+			}
+		}
+	}
+}
+
 // Only our own map can be opened here, and opening it does nothing to it.
 func TestOpenAMap(t *testing.T) {
 	w := &World{
