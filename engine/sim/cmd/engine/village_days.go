@@ -44,8 +44,11 @@ type dayKeeper struct {
 	do   func(context.Context, func(now time.Time) sim.Command) (any, error)
 	send func(to, kind string, body any) error
 	idle func() bool
-	log  visitLog
-	push visitPush
+	// written waits until the writer of the log is done with the rows that the world has given to
+	// it, so that log finds them in the table. It is pg.ActionLogRepo.Written.
+	written func(context.Context) error
+	log     visitLog
+	push    visitPush
 
 	line chan wire.Message // at home
 	mu   sync.Mutex
@@ -56,7 +59,7 @@ type dayKeeper struct {
 	logged time.Time // when pause wrote a line last
 }
 
-func newDayKeeper(world *sim.World, link *villagelink.Link, days visitLog, push visitPush) *dayKeeper {
+func newDayKeeper(world *sim.World, link *villagelink.Link, days visitLog, written func(context.Context) error, push visitPush) *dayKeeper {
 	k := &dayKeeper{
 		do: func(ctx context.Context, cmd func(time.Time) sim.Command) (any, error) {
 			return world.SendContext(ctx, atItsTurn(cmd))
@@ -65,8 +68,8 @@ func newDayKeeper(world *sim.World, link *villagelink.Link, days visitLog, push 
 			_, err := link.Send(to, kind, body)
 			return err
 		},
-		idle: func() bool { return idle(world, link) },
-		log:  days, push: push,
+		idle:    func() bool { return idle(world, link) },
+		written: written, log: days, push: push,
 		line: make(chan wire.Message, daysInLine), waits: map[string]bool{}, rest: map[string]time.Time{},
 	}
 	link.Handle(sim.VisitDayKind, k.hear)
@@ -127,6 +130,14 @@ func (k *dayKeeper) tell(ctx context.Context) {
 		return // the engine stops
 	}
 	days, _ := res.([]sim.DayToTell)
+	if len(days) == 0 {
+		return
+	}
+	// The save came first, but the log has a writer of its own, which can be behind. What it
+	// has not written now would be missing at his home for good.
+	if err := k.written(ctx); err != nil {
+		return // the engine stops
+	}
 	for _, d := range days {
 		events, err := k.log.DayEvents(ctx, d.Guest, d.LogFrom(), d.Until)
 		if err != nil {
