@@ -144,8 +144,8 @@ cache_stale_reason() {
 # its folder added here, or it fails in the copy.
 COPY_FOLDERS=(client infrastructure migrations)
 
-# The copy's own folder: lock, checkout (the path it was made from) and tree/.
-# Empty when the suites run in the checkout itself.
+# The copy's own folder: checkout (the path it was made from) and tree/. Its
+# lock is beside it, <folder>.lock, and stays when the copy is deleted. Empty when the suites run in the checkout itself.
 COPY=""
 
 # One "path<TAB>size<TAB>modification time" line for each file of a tree.
@@ -158,7 +158,10 @@ list_files() {
 }
 
 # Brings the copy up to date: deletes what the checkout no longer has, then
-# copies the files that are new or differ in size or time.
+# copies the files that are new or differ in size or time, the rule of rsync:
+# comparing the contents would read everything through /mnt/c again. A file that
+# is only half copied has a wrong time, so the next run copies it again. Names
+# hold no tab or line break, which Windows does not allow.
 update_copy() {
     local tree="${COPY:?}/tree" folder
     for folder in "${COPY_FOLDERS[@]}"; do
@@ -207,29 +210,35 @@ settle_sidecars() {
 }
 
 # Deletes the copies of checkouts that no longer exist (a removed worktree).
-# Only what this script made: tree/ and the two files beside it.
+# Only what this script made: tree/ and the checkout file beside it.
 delete_old_copies() {
-    local copies="$1" folder
-    for folder in "$copies"/*/; do
-        [ -f "${folder}checkout" ] && [ -f "${folder}lock" ] || continue
-        [ -e "$(cat "${folder}checkout")" ] && continue
-        # -n: a copy that is in use stays.
-        flock -n "${folder}lock" rm -rf -- "${folder:?}tree" || continue
-        rm -f -- "${folder:?}checkout" "${folder:?}lock"
-        rmdir "$folder"
+    local copies="$1" folder source
+    for folder in "$copies"/*; do
+        [ -d "$folder" ] && [ ! -L "$folder" ] && [ ! -L "$folder/tree" ] || continue
+        (
+            # -n: a copy that is in use stays.
+            flock -n 8 || exit 0
+            source="$(cat "$folder/checkout" 2>/dev/null)" || exit 0
+            [ -n "$source" ] && [ ! -e "$source" ] || exit 0
+            rm -rf -- "${folder:?}/tree"
+            rm -f -- "${folder:?}/checkout"
+            rmdir "$folder"
+        ) 8>"$folder.lock"
     done
 }
 
 # Moves a tests run of a checkout on a Windows drive to its copy.
 enter_copy() {
     [[ "$ROOT" == /mnt/[a-z]/* ]] || return 0
-    local copies="${GODOT_WSL_COPIES:-$HOME/.cache/godot-wsl}" id
+    local copies id
+    copies="$(realpath -m -- "${GODOT_WSL_COPIES:-$HOME/.cache/godot-wsl}")" || return
     id="$(basename "$ROOT")-$(printf '%s' "$ROOT" | sha256sum | cut -c1-12)" || return
     COPY="$copies/$id"
     mkdir -p "$COPY" || return
     # One run at a time in a copy: a second one would change the files under
-    # the first one's suites. Descriptor 9 holds the lock until the script ends.
-    exec 9>"$COPY/lock" || return
+    # the first one's suites. Descriptor 9 holds the lock until this script and
+    # every Godot it started have ended, because they inherit it.
+    exec 9>"$COPY.lock" || return
     if ! flock -n 9; then
         echo "godot-wsl: another tests run of this checkout is going, waiting for it"
         flock 9 || return
@@ -245,32 +254,43 @@ declare -A suite_name=() suite_log=()
 run=""
 
 cleanup() {
-    # timeout passes the signal on to its Godot.
-    [ "${#suite_name[@]}" -eq 0 ] || kill "${!suite_name[@]}" 2>/dev/null
+    # timeout passes the signal on to its Godot, and kills it after 10 seconds.
+    if [ "${#suite_name[@]}" -gt 0 ]; then
+        trap '' INT TERM HUP
+        kill "${!suite_name[@]}" 2>/dev/null
+        wait "${!suite_name[@]}" 2>/dev/null
+    fi
     [ -z "$run" ] || rm -rf -- "${run:?}"
 }
 
 # Each suite has a user:// folder of its own, so that suites side by side
-# cannot read each other's files. 9>&- keeps the copy's lock out of Godot.
+# cannot read each other's files.
 start_suite() {
     local name="$1" number="$2"
     mkdir "$run/$number" || exit 2
     (
         export XDG_DATA_HOME="$run/$number"
         exec timeout --kill-after=10s 300 "$GODOT" --headless --path client --script "res://tests/${name}"
-    ) >"$run/$number.log" 2>&1 9>&- &
+    ) >"$run/$number.log" 2>&1 &
     suite_name[$!]="$name"
     suite_log[$!]="$run/$number.log"
 }
 
-# Waits for the next suite to end and reports it.
+# Waits for the next suite to end and reports it. Not with wait -n: it can miss
+# a suite that ended before the call. wait with a process id always has its
+# status.
 finish_suite() {
-    local pid="" status=0 name
-    wait -n -p pid "${!suite_name[@]}" || status=$?
-    if [ -z "$pid" ]; then
-        echo "godot-wsl: lost track of the running suites" >&2
-        exit 2
-    fi
+    local pid="" candidate status=0 name
+    while [ -z "$pid" ]; do
+        for candidate in "${!suite_name[@]}"; do
+            if ! kill -0 "$candidate" 2>/dev/null; then
+                pid="$candidate"
+                break
+            fi
+        done
+        [ -n "$pid" ] || sleep 0.1
+    done
+    wait "$pid" || status=$?
     name="${suite_name[$pid]}"
     log="${suite_log[$pid]}"
     unset "suite_name[$pid]" "suite_log[$pid]"
