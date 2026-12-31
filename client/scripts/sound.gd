@@ -144,13 +144,25 @@ const DEFAULT_REACH_TILES := 16.0
 const TILE_PX := 32.0
 const WORLD_INDOOR_DB := -8.0
 
-## The Tavern's music (LLM-1205): the tunes, one after another, made by
-## tools/tavern-music. Each has a clear file and a muffled one (see Web above),
-## which play together so the two can crossfade. Levels are the game's volume.
-const TUNES := ["tavern_black_nag", "tavern_childgrove", "tavern_jamaica"]
-const TUNE_GAP_SECONDS := 2.0
-const MUSIC_DB := -12.0
-const MUSIC_MUFFLED_DB := -14.0
+## The Tavern's music (LLM-1483) is not played by Godot: the browser plays it live
+## from written tunes, in client/web/music/tavern-band.js, which the page fetches
+## when somebody plays near the player. Sound tells it who plays and how loud it is.
+## So a desktop build has no music.
+const MUSIC_SCRIPT := "music/tavern-band.js"
+## The music's level in the game, before the player's volume.
+const MUSIC_DB := -9.0
+## Least time between two messages to the page: on a walk past the Tavern the level
+## changes with every frame, and the page glides from one to the next.
+const MUSIC_SEND_SECONDS := 0.1
+## Fetches the script, once; after a failure the next approach tries again.
+const MUSIC_LOAD_JS := """
+if (!window.salemMusic && !document.getElementById("salem-music")) {
+    const script = document.createElement("script");
+    script.id = "salem-music";
+    script.src = "%s";
+    script.onerror = () => script.remove();
+    document.head.appendChild(script);
+}""" % MUSIC_SCRIPT
 
 const SETTINGS_PATH := "user://sound.cfg"
 const DEFAULT_VOLUME := 0.8
@@ -177,14 +189,17 @@ var _indoor_target := 0.0
 var indoors := false
 
 
-## How loud the music is, clear and muffled, each 0..1, easing to its target.
-var _music := Vector2.ZERO
-var _music_target := Vector2.ZERO
+## The instruments played near the player, and how loud they are where he is, clear
+## and muffled, each 0..1, to be reached in _music_fade seconds.
+var _music_players: Array = []
+var _music_levels := Vector2.ZERO
 var _music_fade := 1.0
-var _music_clear: AudioStreamPlayer = null
-var _music_muffled: AudioStreamPlayer = null
-## The tune now playing: an index into TUNES, -1 for none.
-var _tune := -1
+var _music_sent := ""       # the last message to the page
+var _music_wait := 0.0      # seconds until the next may go
+## Runs a line of JavaScript in the page. Tests put their own in.
+var run_js := func(js: String) -> void:
+    if OS.has_feature("web"):
+        JavaScriptBridge.eval(js, true)
 
 
 func _ready() -> void:
@@ -196,8 +211,6 @@ func _ready() -> void:
         _voices.append(p)
     _rain = _make_loop(RAIN_FILE)
     _rain_muffled = _make_loop(RAIN_MUFFLED_FILE)
-    _music_clear = _make_player()
-    _music_muffled = _make_player()
     _load_settings()
     _apply_master()
 
@@ -255,11 +268,11 @@ static func distance_db(tiles: float, reach: float) -> float:
 ## quits right after a sound reports it as leaked. Everything up to here still
 ## runs, so tests still cover the table and the file lookups. There the player
 ## is only marked running (_dummy_running), so the loop logic reads the same.
-func _start(p: AudioStreamPlayer, from := 0.0) -> void:
+func _start(p: AudioStreamPlayer) -> void:
     if AudioServer.get_driver_name() == "Dummy":
         _dummy_running[p] = true
         return
-    p.play(from)
+    p.play()
 
 
 func _stop(p: AudioStreamPlayer) -> void:
@@ -295,58 +308,34 @@ func thunder() -> void:
         play(sound_name, THUNDER_INDOOR_DB if indoors else 0.0))
 
 
-## How loud the Tavern's music is where the player is: x clear, y muffled, each
-## 0..1. It reaches the new level over fade seconds.
-func set_music(levels: Vector2, fade: float) -> void:
-    _music_target = levels
+## The Tavern's music for this player: the instruments that are played near him (none:
+## he is too far off, or nobody plays), and how loud they are where he is, x clear and
+## y muffled, each 0..1, reached over fade seconds.
+func set_music(players: Array, levels: Vector2, fade: float) -> void:
+    _music_players = players
+    _music_levels = levels
     _music_fade = fade
 
 
-## Which tune plays at a moment, and how far in, as [index, seconds]; [-1, 0] in
-## the pause after a tune. Everyone's clock gives the same answer, so two players
-## in the Tavern hear the same music.
-static func tune_at(unix_time: float, lengths: Array) -> Array:
-    var total := 0.0
-    for l in lengths:
-        total += float(l) + TUNE_GAP_SECONDS
-    if total <= 0.0:
-        return [-1, 0.0]
-    var at := fposmod(unix_time, total)
-    for i in lengths.size():
-        if at < float(lengths[i]):
-            return [i, at]
-        at -= float(lengths[i]) + TUNE_GAP_SECONDS
-        if at < 0.0:
-            return [-1, 0.0]
-    return [-1, 0.0]
-
-
-func _drive_music(delta: float, unix_time := Time.get_unix_time_from_system()) -> void:
-    _music = _music.move_toward(_music_target, delta / _music_fade)
-    if _music == Vector2.ZERO:
-        _play_tune(-1, 0.0)
+func _drive_music(delta: float) -> void:
+    _music_wait -= delta
+    if _music_wait > 0.0 or (_music_players.is_empty() and _music_sent == ""):
         return
-    var lengths := TUNES.map(func(t: String) -> float:
-        var s := _stream(t + ".ogg")
-        return s.get_length() if s != null else 0.0)
-    var now := tune_at(unix_time, lengths)
-    _play_tune(int(now[0]), float(now[1]))
-    _music_clear.volume_db = MUSIC_DB + linear_to_db(_music.x) if _music.x > 0.0 else -80.0
-    _music_muffled.volume_db = MUSIC_MUFFLED_DB + linear_to_db(_music.y) if _music.y > 0.0 else -80.0
-
-
-## Start tune `index` from `from` seconds in, or stop with -1. No-op while it is
-## already the one playing.
-func _play_tune(index: int, from: float) -> void:
-    if index == _tune:
+    var message := JSON.stringify({
+        "players": _music_players,
+        "clear": snappedf(_music_levels.x, 0.01),
+        "muffled": snappedf(_music_levels.y, 0.01),
+        "fade": _music_fade,
+        "volume": 0.0 if muted else snappedf(volume * db_to_linear(MUSIC_DB), 0.0001),
+    })
+    if message == _music_sent:
         return
-    _tune = index
-    for p: AudioStreamPlayer in [_music_clear, _music_muffled]:
-        _stop(p)
-        if index >= 0:
-            p.stream = _stream(TUNES[index] + ("_muffled" if p == _music_muffled else "") + ".ogg")
-            if p.stream != null:
-                _start(p, from)
+    if not _music_players.is_empty():
+        run_js.call(MUSIC_LOAD_JS)
+    # The script reads salemMusicNow when it comes, if it is not there yet.
+    run_js.call("window.salemMusicNow = %s; window.salemMusic && window.salemMusic.follow(window.salemMusicNow);" % message)
+    _music_sent = message
+    _music_wait = MUSIC_SEND_SECONDS
 
 
 func set_volume(v: float) -> void:

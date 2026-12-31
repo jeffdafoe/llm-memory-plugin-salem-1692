@@ -1,0 +1,9 @@
+The Tavern's music (LLM-1483), played live by tavern-band.js.
+
+The tunes are from John Playford's "The Dancing Master" (London, 1651-1728), long out
+of copyright. The chords and the arrangements are our own.
+
+The instruments (*.bin) are recordings from the SoundFont MuseScore General, packed by
+tools/tavern-music/pack.py: its fiddle, recorder, nylon guitar (the lute), and a tom and
+congas (the drum). MIT licence: Frank Wen, Michael Cowgill, S. Christian Collins. The
+whole licence is in MuseScore_General_License.md.

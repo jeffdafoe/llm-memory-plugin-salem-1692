@@ -831,6 +831,15 @@
         - loading-art.js
         - loading.js
 
+    # The Tavern's music, which the page fetches when somebody plays near the player.
+    # An instrument's name changes with what is in it, so the old ones are deleted.
+    - name: Install the Tavern's music
+      synchronize:
+        src: "{{ project_root }}/client/web/music/"
+        dest: "{{ project_root }}/client/dist/music/"
+        delete: yes
+      delegate_to: "{{ inventory_hostname }}"
+
     # Sync repo tilesets to persistent tilesets directory (no --delete so purchased assets survive)
     - name: Sync free tilesets to persistent location
       synchronize:
