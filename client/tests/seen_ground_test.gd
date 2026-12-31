@@ -25,6 +25,9 @@ const TESTS := [
     "_test_a_building_opens_as_one",
     "_test_a_house_is_there_or_not",
     "_test_narrow_gaps",
+    "_test_patches",
+    "_test_patches_after_a_walk",
+    "_test_the_land_near_the_open_ground",
     "_test_a_house_that_comes_later",
     "_test_the_wide_picture",
     "_test_the_land_in_the_dark",
@@ -82,6 +85,7 @@ func _run_once() -> void:
         _dark.world = _world
         _world.seen_ground = _dark
         _world.add_child(_dark)
+        _dark.patch_size = 1
         _dark.set_land(FIRST, W, H)
         _dark.begin()
         await call(t)
@@ -291,8 +295,8 @@ func _test_a_tile_opens_slowly() -> void:
         last = _dark._shown[i]
     _check("it is open in the end", [last, _dark._opening.size()], [255, 0])
     _check("without a jump", most <= 10, true)
-    _check("the picture has it", _dark._image.get_pixel(30, 20).r, 1.0)
-    _check("and the dark beside it", _dark._image.get_pixel(50, 20).r, 0.0)
+    _check("the picture has it", _dark._wide.get_pixel(10, 6).r, 1.0)
+    _check("and the dark beside it", _dark._wide.get_pixel(17, 6).r, 0.0)
     _done("_test_a_tile_opens_slowly")
 
 
@@ -405,6 +409,93 @@ func _test_narrow_gaps() -> void:
     _done("_test_narrow_gaps")
 
 
+## The patches as in the game. The other tests look at single tiles.
+func _begin_with_patches() -> void:
+    _dark.patch_size = SeenGround.PATCH
+    _dark._make_patches()
+    _dark._begin_again()
+
+
+## A patch opens whole, and no other one with it.
+func _test_patches() -> void:
+    _begin_with_patches()
+    var tiles := 0
+    var largest := 0
+    for patch in _dark._patches:
+        tiles += _dark._patches[patch].size()
+        largest = maxi(largest, _dark._patches[patch].size())
+    _check("each tile is in one patch", tiles, W * H)
+    _check("none is much larger than its size", largest < 700, true)
+    _dark.take_record(_answer(FIRST, W, H, [Vector2i(30, 25)], 1))
+    _dark.tick(0.016)
+    var mine: Array = _dark._patches[_dark._patch_of[_dark._nearest(Vector2i(30, 25))]]
+    _check("one seen tile opens its patch", [_dark._lit.count(1), mine.all(func(i: int) -> bool: return _dark._open[i] == 1)], [mine.size(), true])
+    _check("the rest of it is not seen ground", _dark._seen.count(1), 1)
+    # The land grows to the north and the west: the same tiles are together.
+    var was := {}
+    for i in mine:
+        was[FIRST + Vector2i(i % W, floori(float(i) / W))] = true
+    _dark.set_land(FIRST - Vector2i(7, 5), W + 7, H + 5)
+    _dark.tick(0.016)
+    var kept := true
+    for tile in was:
+        kept = kept and not _dark_at(tile.x, tile.y)
+    _check("it is open on the grown land too", kept, true)
+    _done("_test_patches")
+
+
+## However he has walked, and whatever houses he came by, a reload gives the same.
+func _test_patches_after_a_walk() -> void:
+    _begin_with_patches()
+    var random := RandomNumberGenerator.new()
+    random.seed = 1698
+    var differ := []
+    for walk in 10:
+        for n in 6:
+            _thing("house %d" % n, Vector2i(random.randi_range(-10, 70), random.randi_range(0, 55)), 4, 5)
+        _dark.take_record(_answer(FIRST, W, H, [], random.randi_range(2, 8)))
+        _dark.tick(0.016)
+        var at := Vector2i(random.randi_range(-10, 40), random.randi_range(0, 50))
+        for step in 40:
+            at = (at + Vector2i(random.randi_range(0, 1), random.randi_range(-1, 1))).clamp(FIRST, FIRST + Vector2i(W - 1, H - 1))
+            _dark.look_from(at)
+            _dark.tick(0.016)
+        _dark._show_wide()
+        var walked := [_dark._lit.duplicate(), _dark._open.duplicate(), _dark._glimpse.duplicate()]
+        _check("harness — walk %d leaves some dark" % walk, _dark._open.count(0) > 0, true)
+        _dark._begin_again()
+        _dark.tick(0.016)
+        _dark._show_wide()
+        if [_dark._lit, _dark._open, _dark._glimpse] != walked:
+            differ.append(walk)
+        for n in 6:
+            _world.placed_objects["house %d" % n].free()
+            _world.placed_objects.erase("house %d" % n)
+        _dark.buildings_changed()
+    _check("walks that a reload shows in another way", differ, [])
+    _done("_test_patches_after_a_walk")
+
+
+## The land in the dark gets darker with the distance from the open ground, and it stays dark
+## for whoever asks.
+func _test_the_land_near_the_open_ground() -> void:
+    _dark.take_record(_answer(FIRST, W, H, [Vector2i(FIRST.x, 20)], 1))
+    _dark.tick(1.0)
+    var row := floori(float(20 - FIRST.y) / SeenGround.CELL)
+    var light := []
+    for x in [0, 1, 5, 10, 15, 20, 32]:
+        light.append(_dark._wide.get_pixel(x, row).b8)
+    var falling := light.duplicate()
+    falling.sort()
+    falling.reverse()
+    _check("most beside it, less and less, and none far off", [light[0], light == falling, light[1] > light[3], light[3] > light[5], light[6]], [255, true, true, true, 0])
+    _check("nothing is named there", _dark_at(FIRST.x + 3, 20), true)
+    _dark.forget()
+    _dark.tick(0.016)
+    _check("nobody has seen anything", _dark._wide.get_pixel(0, row).b8, 0)
+    _done("_test_the_land_near_the_open_ground")
+
+
 ## A house that is placed, or that a thing becomes, while he plays: as after a reload.
 func _test_a_house_that_comes_later() -> void:
     var lit := []
@@ -502,7 +593,7 @@ func _test_the_land_in_the_dark() -> void:
     _dark.tick(0.016)
     _check("and there again", _dark.material.get_shader_parameter("land_light"), 0.16)
     var names: Array = DarkShader.get_shader_uniform_list().map(func(one: Dictionary) -> String: return one["name"])
-    for parameter in SeenGround.LAND_PARAMETERS + ["open", "hidden", "wide", "grid", "first", "colour", "tint", "land_light", "glass"]:
+    for parameter in SeenGround.LAND_PARAMETERS + ["hidden", "wide", "grid", "first", "colour", "tint", "land_light", "glass"]:
         _check("the shader has %s" % parameter, names.has(parameter), true)
     _done("_test_the_land_in_the_dark")
 
