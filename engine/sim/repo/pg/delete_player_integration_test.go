@@ -147,8 +147,8 @@ func plantPlayer(t *testing.T, f *integrationFixture) (villager string) {
 // canHoldAPerson are the names of columns that have somebody's id or login.
 var canHoldAPerson = regexp.MustCompile(`(^|_)(actor_ids?|by|peer_id|seen_id|met|worker_id|employer_id|buyer_id|seller_id|listener_id|speaker_id|username)$`)
 
-// noPlayer has other things in it: a model, a day, a stranger whom the engine made.
-var noPlayer = []string{"narration_pool_expansion.generated_by", "pay_ledger.ready_by", "visitor.actor_id"}
+// noPlayer has other things in it: a village, a model, a day, a stranger whom the engine made.
+var noPlayer = []string{"item_kind.told_by", "narration_pool_expansion.generated_by", "pay_ledger.ready_by", "visitor.actor_id"}
 
 func TestDeletePlayer_Integration(t *testing.T) {
 	f := newInstall(t)
