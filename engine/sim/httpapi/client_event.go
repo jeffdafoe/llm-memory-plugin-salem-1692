@@ -54,6 +54,9 @@ var clientEventKinds = map[string]struct{}{
 	// LLM-1630: the game got slow for a player, with the place where they were
 	// (client_slowdown.go).
 	clientEventSlowdown: {},
+	// LLM-1702: how a chymist's tray ended (won, cracked, left) and after how many
+	// tiles, which says if it is too hard or too easy.
+	"tray_game": {},
 }
 
 // ClientEventStore writes and reads client_event rows. *pg.ClientEventsRepo

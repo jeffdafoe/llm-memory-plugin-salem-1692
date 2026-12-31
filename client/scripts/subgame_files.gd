@@ -11,6 +11,7 @@ extends RefCounted
 ## The name of the game, small letters and hyphens, and its art.
 const FOLDERS := {
     "night-watch": "res://assets/night-watch",
+    "tray": "res://assets/tray",
 }
 ## Written by tools/pack_subgames.gd before the export: name -> {file, size}. The name of the
 ## file has a hash of what is in it, so a client only ever gets the art that it was built with.

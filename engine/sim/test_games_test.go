@@ -10,7 +10,7 @@ import (
 func twoTestGames(t *testing.T) {
 	t.Helper()
 	old := testGames
-	testGames = []string{"night-watch", "tray"}
+	testGames = []string{"night-watch", "tray"} // also when one of them is no longer in test
 	t.Cleanup(func() { testGames = old })
 }
 
@@ -85,7 +85,9 @@ func TestTestGamesSetting(t *testing.T) {
 			t.Errorf("after %q it reads %q, want %q", tc.raw, got, tc.want)
 		}
 	}
-	if !slices.Contains(testGames, "night-watch") {
-		t.Error("the client asks for night-watch")
+	for _, asked := range []string{"night-watch", "tray"} {
+		if !slices.Contains(testGames, asked) {
+			t.Errorf("the client asks for %s", asked)
+		}
 	}
 }
