@@ -184,7 +184,7 @@ func (r *ObjectRefresh) IsStore() bool {
 //     village lives on it for a year. 0 when he has no room. Without a line, or with one that
 //     has no cap, a trip is the limit.
 //   - A source without a count gives one.
-func HarvestQty(row *ObjectRefresh, policy *RestockPolicy, owned map[ItemKind]int, load int) int {
+func HarvestQty(row *ObjectRefresh, policy *RestockPolicy, owned Goods, load int) int {
 	switch {
 	case row == nil || !row.HasStock():
 		return 0
@@ -196,7 +196,7 @@ func HarvestQty(row *ObjectRefresh, policy *RestockPolicy, owned map[ItemKind]in
 	room, good := load, ItemKind(strings.TrimSpace(string(row.GatherItem)))
 	for _, line := range policy.ForageEntries() {
 		if ItemKind(strings.TrimSpace(string(line.Item))) == good && line.Cap() > 0 {
-			room = line.Cap() - owned[good]
+			room = line.Cap() - owned.Count(good)
 			break
 		}
 	}

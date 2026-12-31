@@ -2,14 +2,14 @@ package sim
 
 import (
 	"cmp"
+	"encoding/json"
 	"log"
-	"maps"
 	"slices"
 )
 
 // store.go — LLM-1656. A shop's goods stay in the shop when its keeper leaves.
 //
-//	at his post   all that he has is in his pack (Actor.Inventory), and everything that asks
+//	at his post   all that he has is in his pack (Actor.Goods), and everything that asks
 //	              what he has at hand reads it there
 //	he leaves     the goods of his trade go on the shelf (VillageObject.Store)
 //	he is back    all of it goes into his pack again
@@ -33,20 +33,43 @@ const storePurseWorth = 15
 // ObjectStore is what lies on the shelf of a business. Owner is whose goods they are: it is
 // kept here so that they find their way back when the business gets another owner.
 type ObjectStore struct {
+	Owner ActorID
+	Goods Goods
+}
+
+// objectStoreJSON is the form of the column village_object.store.
+type objectStoreJSON struct {
 	Owner ActorID                 `json:"owner"`
 	Goods map[ItemKind]StoredGood `json:"goods"`
+}
+
+// MarshalJSON writes the shelf for its column.
+func (s ObjectStore) MarshalJSON() ([]byte, error) {
+	row := objectStoreJSON{Owner: s.Owner, Goods: s.Goods.Rows()}
+	if row.Goods == nil {
+		row.Goods = map[ItemKind]StoredGood{} // {} and not null
+	}
+	return json.Marshal(row)
+}
+
+// UnmarshalJSON reads what MarshalJSON wrote.
+func (s *ObjectStore) UnmarshalJSON(b []byte) error {
+	var row objectStoreJSON
+	if err := json.Unmarshal(b, &row); err != nil {
+		return err
+	}
+	*s = ObjectStore{Owner: row.Owner}
+	for kind, g := range row.Goods {
+		s.Goods.Restore(kind, g)
+	}
+	return nil
 }
 
 func (s *ObjectStore) clone() *ObjectStore {
 	if s == nil {
 		return nil
 	}
-	out := &ObjectStore{Owner: s.Owner, Goods: maps.Clone(s.Goods)}
-	for kind, g := range out.Goods {
-		g.Spares = slices.Clone(g.Spares)
-		out.Goods[kind] = g
-	}
-	return out
+	return &ObjectStore{Owner: s.Owner, Goods: s.Goods.Clone()}
 }
 
 // storeOf is the business where a's goods stay when he leaves, nil when he has none.
@@ -100,52 +123,37 @@ func shelfOf(w *World, a *Actor) *ObjectStore {
 	return nil
 }
 
-// shelved is the counts of what lies on a's shelf, nil when nothing does.
-func shelved(w *World, a *Actor) map[ItemKind]int { return shelfOf(w, a).Counts() }
-
 // Counts is how many of each good is in the store, nil when nothing is.
 func (s *ObjectStore) Counts() map[ItemKind]int {
-	if s == nil || len(s.Goods) == 0 {
+	if s == nil {
 		return nil
 	}
-	out := make(map[ItemKind]int, len(s.Goods))
-	for kind, g := range s.Goods {
-		out[kind] = g.Qty
-	}
-	return out
+	return s.Goods.Counts()
 }
 
 // Stored is how many of kind lie on a's shelf.
 func Stored(w *World, a *Actor, kind ItemKind) int {
 	if s := shelfOf(w, a); s != nil {
-		return s.Goods[kind].Qty
+		return s.Goods.Count(kind)
 	}
 	return 0
 }
 
 // OwnedQty is how many of kind a has in all, in his pack and on his shelf.
 func OwnedQty(w *World, a *Actor, kind ItemKind) int {
-	return a.Inventory[kind] + Stored(w, a, kind)
+	return a.Goods.Count(kind) + Stored(w, a, kind)
 }
 
-// Owned is all the goods that a has. It is his pack itself when nothing is on a shelf, so
-// the caller must not write into it.
-func Owned(w *World, a *Actor) map[ItemKind]int {
-	stored := shelved(w, a)
-	if stored == nil {
-		return a.Inventory
+// Owned is all the goods that a has, in his pack and on his shelf. To be read, never changed.
+func Owned(w *World, a *Actor) Goods {
+	if s := shelfOf(w, a); s != nil {
+		return a.Goods.With(s.Goods)
 	}
-	return addGoods(a.Inventory, stored)
+	return a.Goods
 }
 
-// Owned is all the goods that he has, in his pack and on his shelf. The caller must not
-// write into it.
-func (s *ActorSnapshot) Owned() map[ItemKind]int {
-	if len(s.Shelved) == 0 {
-		return s.Inventory
-	}
-	return addGoods(s.Inventory, s.Shelved)
-}
+// Owned is all the goods that he has, in his pack and on his shelf. To be read, never changed.
+func (s *ActorSnapshot) Owned() Goods { return s.Goods.With(s.Shelved) }
 
 // withShelf is a as if all his goods were in his pack: for a question about his whole stock
 // that is asked by handing over the person. It is a itself when nothing is on a shelf. To be
@@ -155,27 +163,18 @@ func withShelf(w *World, a *Actor) *Actor {
 		return a
 	}
 	whole := *a
-	whole.Inventory = Owned(w, a)
+	whole.Goods = Owned(w, a)
 	return &whole
 }
 
 // WithShelf is withShelf for a snapshot.
 func (s *ActorSnapshot) WithShelf() *ActorSnapshot {
-	if s == nil || len(s.Shelved) == 0 {
+	if s == nil || s.Shelved.Len() == 0 {
 		return s
 	}
 	whole := *s
-	whole.Inventory, whole.Shelved = s.Owned(), nil
+	whole.Goods, whole.Shelved = s.Owned(), Goods{}
 	return &whole
-}
-
-func addGoods(a, b map[ItemKind]int) map[ItemKind]int {
-	out := make(map[ItemKind]int, len(a)+len(b))
-	maps.Copy(out, a)
-	for kind, n := range b {
-		out[kind] += n
-	}
-	return out
 }
 
 // reconcileStores puts away the goods of whoever has left his post since the last command,
@@ -190,7 +189,7 @@ func (w *World) reconcileStores() {
 		case owner == nil && w.AwayActors[obj.Store.Owner] != nil:
 			// In another village: the shop waits for him.
 		case owner == nil:
-			log.Printf("sim/store: the owner %s of the goods at %s is gone, and %d kinds of goods with him", obj.Store.Owner, id, len(obj.Store.Goods))
+			log.Printf("sim/store: the owner %s of the goods at %s is gone, and %d kinds of goods with him", obj.Store.Owner, id, obj.Store.Goods.Len())
 			obj.Store = nil
 		case storeOf(w, owner) != obj:
 			log.Printf("sim/store: %s is no store of %s any more, he gets his goods back", id, owner.DisplayName)
@@ -226,7 +225,7 @@ func (w *World) reconcileStores() {
 func putAway(w *World, a *Actor, obj *VillageObject) {
 	along := takenAlong(w, a)
 	for kind := range shelfKinds(w, a) {
-		if n := a.Inventory[kind] - along[kind]; n > 0 {
+		if n := a.Goods.Count(kind) - along[kind]; n > 0 {
 			shelve(a, obj, kind, n)
 		}
 	}
@@ -247,8 +246,8 @@ func shelfKinds(w *World, a *Actor) map[ItemKind]bool {
 	}
 	all := ActorIsDistributor(w.VillageObjects, a.WorkStructureID)
 	out := map[ItemKind]bool{}
-	for kind, n := range a.Inventory {
-		if n > 0 && (all || trade[kind]) && !(kind == TallowCandleKind && a.Inventory[HornLanternKind] > 0) {
+	for kind, n := range a.Goods.Kinds() {
+		if n > 0 && (all || trade[kind]) && !(kind == TallowCandleKind && a.Goods.Count(HornLanternKind) > 0) {
 			out[kind] = true
 		}
 	}
@@ -267,7 +266,7 @@ func takenAlong(w *World, a *Actor) map[ItemKind]int {
 	if along == nil {
 		along = map[ItemKind]int{}
 	}
-	for kind := range a.Inventory {
+	for kind := range a.Goods.Kinds() {
 		if def := w.ItemKinds[kind]; def != nil && def.WearMinutes > 0 && !ActorIsDistributor(w.VillageObjects, a.WorkStructureID) {
 			along[kind]++
 		}
@@ -286,7 +285,7 @@ func takenAlong(w *World, a *Actor) map[ItemKind]int {
 	}
 	var wares []ware
 	spokenFor := SpokenFor(w.ItemKinds, w.Recipes, LiveBarterHolder(w, a))
-	for kind := range a.Inventory {
+	for kind := range a.Goods.Kinds() {
 		price := w.Environment.MarketPrices[kind].Price
 		if r := w.Recipes[kind]; price <= 0 && r != nil {
 			price = float64(r.WholesalePrice)
@@ -308,44 +307,15 @@ func takenAlong(w *World, a *Actor) map[ItemKind]int {
 	return along
 }
 
-// shelve moves n of kind from a's pack to the shelf of obj. Fresh units go before worn ones,
-// and the one in use goes only with the last.
+// shelve moves n of kind from a's pack to the shelf of obj, or as many as he has.
 func shelve(a *Actor, obj *VillageObject, kind ItemKind, n int) {
-	n = min(n, a.Inventory[kind])
-	if n <= 0 {
+	if n = min(n, a.Goods.Count(kind)); n <= 0 {
 		return
 	}
 	if obj.Store == nil {
-		obj.Store = &ObjectStore{Owner: a.ID, Goods: map[ItemKind]StoredGood{}}
+		obj.Store = &ObjectStore{Owner: a.ID}
 	}
-	g := obj.Store.Goods[kind]
-	if g.Qty == 0 {
-		g.Bought = a.BoughtFrom[kind]
-	} else if g.Bought != a.BoughtFrom[kind] {
-		g.Bought = Purchase{}
-	}
-	g.Qty += n
-	if n == a.Inventory[kind] {
-		g.Spares = append(g.Spares, a.WornSpares[kind]...)
-		if g.ToolLeft+g.GarmentLeft == 0 {
-			g.ToolLeft, g.GarmentLeft = a.ToolWear[kind], a.GarmentWear[kind]
-		} else if left := a.ToolWear[kind] + a.GarmentWear[kind]; left > 0 {
-			g.Spares = append(g.Spares, left)
-		}
-		a.removeStock(kind)
-	} else {
-		// Those that stay: the one in use, and as many worn ones as the rest needs.
-		stay := a.Inventory[kind] - n
-		if a.ToolWear[kind]+a.GarmentWear[kind] > 0 {
-			stay--
-		}
-		if spares := a.WornSpares[kind]; len(spares) > stay {
-			g.Spares = append(g.Spares, spares[stay:]...)
-			a.WornSpares[kind] = slices.Clone(spares[:stay])
-		}
-		a.Inventory[kind] -= n
-	}
-	obj.Store.Goods[kind] = g
+	a.Goods.MoveTo(&obj.Store.Goods, kind, n)
 }
 
 // takeBack puts everything on the shelf of obj into the pack of a.
@@ -353,8 +323,8 @@ func takeBack(a *Actor, obj *VillageObject) {
 	if obj.Store == nil {
 		return
 	}
-	for kind, g := range obj.Store.Goods {
-		unshelve(a, g, kind, g.Qty)
+	for kind, n := range obj.Store.Goods.Kinds() {
+		obj.Store.Goods.MoveTo(&a.Goods, kind, n)
 	}
 	obj.Store = nil
 }
@@ -367,55 +337,9 @@ func drawStored(w *World, a *Actor, kind ItemKind, need int) int {
 	if s == nil {
 		return 0
 	}
-	g := s.Goods[kind]
-	n := min(need-a.Inventory[kind], g.Qty)
-	if n <= 0 {
+	n := min(need-a.Goods.Count(kind), s.Goods.Count(kind))
+	if !s.Goods.MoveTo(&a.Goods, kind, n) {
 		return 0
 	}
-	if g = unshelve(a, g, kind, n); g.Qty > 0 {
-		s.Goods[kind] = g
-	} else {
-		delete(s.Goods, kind)
-	}
 	return n
-}
-
-// unshelve moves n units of g into a's pack and returns what stays on the shelf. Fresh units
-// go first here too.
-func unshelve(a *Actor, g StoredGood, kind ItemKind, n int) StoredGood {
-	if n <= 0 {
-		return g
-	}
-	inUse := 0
-	if g.ToolLeft+g.GarmentLeft > 0 {
-		inUse = 1
-	}
-	var worn []int
-	all := n >= g.Qty
-	if stay := g.Qty - n - inUse; all {
-		worn, g.Spares = g.Spares, nil
-	} else if len(g.Spares) > stay {
-		worn = slices.Clone(g.Spares[max(stay, 0):])
-		g.Spares = slices.Clone(g.Spares[:max(stay, 0)])
-	}
-	free := a.ToolWear[kind]+a.GarmentWear[kind] == 0
-	if all && inUse == 1 && !free {
-		worn = append(worn, g.ToolLeft+g.GarmentLeft)
-	}
-	a.putBack(kind, n, worn, g.Bought)
-	if all && inUse == 1 && free {
-		if g.ToolLeft > 0 {
-			if a.ToolWear == nil {
-				a.ToolWear = map[ItemKind]int{}
-			}
-			a.ToolWear[kind] = g.ToolLeft
-		} else {
-			if a.GarmentWear == nil {
-				a.GarmentWear = map[ItemKind]int{}
-			}
-			a.GarmentWear[kind] = g.GarmentLeft
-		}
-	}
-	g.Qty -= n
-	return g
 }

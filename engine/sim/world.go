@@ -3524,7 +3524,9 @@ func snapshotActor(a *Actor, atTick uint64, degeneracyEnabled bool) *ActorSnapsh
 func (w *World) publishedActorSnapshot(a *Actor, now time.Time, ledgerLoopHuddles, commerceHuddles map[HuddleID]struct{}) *ActorSnapshot {
 	sa := snapshotActor(a, w.TickCounter, w.Settings.degeneracyEnabled())
 	sa.Room = actorPlanRoom(w, a)
-	sa.Shelved = shelved(w, a) // LLM-1656
+	if s := shelfOf(w, a); s != nil {
+		sa.Shelved = GoodsOf(s.Goods.Counts()) // LLM-1656
+	}
 	sa.AtOwnShop = atOwnShop(w, a)
 	// LLM-1005: the upkeep shovels' claim on the pack — the same number
 	// LiveBarterHolder computes live. Cheap for everyone who holds no shovel

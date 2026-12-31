@@ -1601,7 +1601,7 @@ func TestGoldensRoleNeedNeverRendersSilent(t *testing.T) {
 				}
 				// A load that the ox cart is to bring is no silence either: "## Orders
 				// you're waiting on" names it (LLM-1578).
-				if !sim.RestockReorderThresholdMet(subj.Owned()[e.Item]+sim.LoadsOfSnapshot(snap).OnOrder(actorID, e.Item), e.Cap(), snap.RestockReorderPct, floors[e.Item]) {
+				if !sim.RestockReorderThresholdMet(subj.Owned().Count(e.Item)+sim.LoadsOfSnapshot(snap).OnOrder(actorID, e.Item), e.Cap(), snap.RestockReorderPct, floors[e.Item]) {
 					continue // not low — no unmet obligation for this item
 				}
 				// Can the engine name ANYONE for this item — a destination, a seller in
@@ -9222,7 +9222,7 @@ func TestRestockBuyAnchorRendersWhenRateKnown(t *testing.T) {
 						t.Fatalf("scenario %q: two buy entries share display label %q with differing buy-rate expectations — disambiguate the fixture so the per-line check can attribute clauses (LLM-292/LLM-427)", sc.name, label)
 					}
 					expectByLabel[label] = exp
-					if !sim.RestockReorderThresholdMet(subj.Owned()[e.Item]+sim.LoadsOfSnapshot(snap).OnOrder(actorID, e.Item), e.Cap(), snap.RestockReorderPct, floors[e.Item]) {
+					if !sim.RestockReorderThresholdMet(subj.Owned().Count(e.Item)+sim.LoadsOfSnapshot(snap).OnOrder(actorID, e.Item), e.Cap(), snap.RestockReorderPct, floors[e.Item]) {
 						continue
 					}
 					if rate <= 0 {
@@ -22058,7 +22058,7 @@ func TestGoldensNeverOfferAGatherWithoutTheTrade(t *testing.T) {
 			}
 			_, obj, row := sim.ResolveGatherSource(
 				snap.VillageObjects, snap.Assets, a.Pos, actorID, a.GatherTargetObjectID,
-				sim.LowForageItems(a.RestockPolicy, a.Goods.Counts(), snap.RestockReorderPct),
+				sim.LowForageItems(a.RestockPolicy, a.Goods, snap.RestockReorderPct),
 				sim.ForageItems(a.RestockPolicy))
 			if row == nil {
 				// No object source: the only other gather is a milking animal

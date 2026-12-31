@@ -292,7 +292,8 @@ func settleCompletedLabor(w *World, offer *LaborOffer, now time.Time) {
 	drawVisitorSpend(employer, offer.Reward, CoinForGoods)
 	for _, ri := range offer.RewardItems {
 		drawStored(w, employer, ri.Kind, ri.Qty) // he may be out, and the goods on his shelf (LLM-1656)
-		worker.putStock(ri.Kind, ri.Qty, employer.takeStock(ri.Kind, ri.Qty))
+		lot, _ := employer.Goods.Take(ri.Kind, ri.Qty)
+		worker.Goods.Put(lot)
 	}
 	// finalizeLaborTerminal emits LaborResolved(Completed); its
 	// handlers/labor_settle_reactor.go subscriber stamps the LLM-498 settle

@@ -14,10 +14,10 @@ func TestBoughtFrom_RulesOfTheRecord(t *testing.T) {
 	fri := tue.AddDate(0, 0, 3)
 	type step func(a *Actor)
 	buy := func(seller string, qty int, at time.Time) step {
-		return func(a *Actor) { a.putBought(salt, qty, nil, seller, at) }
+		return func(a *Actor) { a.Goods.PutBought(Lot{Kind: salt, Qty: qty}, seller, at) }
 	}
-	given := func(a *Actor) { a.putStock(salt, 1, nil) }
-	lose := func(qty int) step { return func(a *Actor) { a.takeStock(salt, qty) } }
+	given := func(a *Actor) { a.Goods.Add(salt, 1) }
+	lose := func(qty int) step { return func(a *Actor) { a.Goods.Take(salt, qty) } }
 	ward := func(at time.Time) *Purchase { return &Purchase{Seller: "Prudence Ward", At: at} }
 
 	for name, c := range map[string]struct {
@@ -61,7 +61,7 @@ func TestBoughtFrom_TwoSellersOfOneName(t *testing.T) {
 	buyer := &Actor{}
 	for _, id := range []ActorID{"vstr-1", "vstr-2"} {
 		seller := &Actor{ID: id, DisplayName: "Asa Larkin the salt-peddler", Goods: GoodsOf(map[ItemKind]int{"salt": 1})}
-		if err := transferUnits(seller, buyer, "salt", 1, (*Actor).takeStock, at); err != nil {
+		if err := transferUnits(seller, buyer, "salt", 1, (*Goods).Take, at); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -73,9 +73,9 @@ func TestBoughtFrom_TwoSellersOfOneName(t *testing.T) {
 // A snapshot and a checkpoint copy keep their own record.
 func TestBoughtFrom_CopiesDoNotShare(t *testing.T) {
 	a := &Actor{}
-	a.putBought("salt", 1, nil, "Prudence Ward", time.Unix(1, 0))
+	a.Goods.PutBought(Lot{Kind: "salt", Qty: 1}, "Prudence Ward", time.Unix(1, 0))
 	cp := CloneActor(a)
-	a.takeStock("salt", 1)
+	a.Goods.Take("salt", 1)
 	if _, known := cp.Goods.BoughtOf("salt"); !known {
 		t.Errorf("the copy lost its record with the live pack: %v", cp.Goods.Rows())
 	}

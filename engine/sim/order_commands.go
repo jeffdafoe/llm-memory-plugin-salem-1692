@@ -716,9 +716,9 @@ func transferOrderGoods(w *World, o *Order, seller *Actor, consumers []*Actor, a
 				o.ID, n, seller.Goods.Count(o.Item), required)
 		}
 	}
-	take := (*Actor).takeStock
+	take := (*Goods).Take
 	if o.CreatedAt.Before(at) {
-		take = (*Actor).takeNewStock // handed over later than it was bought: made to order
+		take = (*Goods).TakeNew // handed over later than it was bought: made to order
 	}
 	for _, consumer := range consumers {
 		if err := transferUnits(seller, consumer, o.Item, o.Qty, take, purchaseTime(consumer, o.BuyerID, o.CreatedAt)); err != nil {

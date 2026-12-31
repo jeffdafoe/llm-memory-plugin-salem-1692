@@ -51,8 +51,8 @@ func TestAKeepersGoodsStayInHisShop(t *testing.T) {
 	if got, want := tavern.Store.Counts(), (map[ItemKind]int{"stew": 27, "ale": 20, "meat": 4, "coat": 2}); !maps.Equal(got, want) {
 		t.Errorf("on the shelf %v, want %v", got, want)
 	}
-	if !maps.Equal(Owned(w, john), pack) || OwnedQty(w, john, "stew") != 27 {
-		t.Errorf("he owns %v, want %v", Owned(w, john), pack)
+	if !maps.Equal(Owned(w, john).Counts(), pack) || OwnedQty(w, john, "stew") != 27 {
+		t.Errorf("he owns %v, want %v", Owned(w, john).Counts(), pack)
 	}
 	back(w, john)
 	if after, _ := json.Marshal(john.Goods.Rows()); string(after) != string(before) || tavern.Store != nil {
@@ -164,7 +164,7 @@ func TestDrawStored(t *testing.T) {
 		t.Error("what he draws is put away again while he is out")
 	}
 	drawStored(w, john, "ale", 99)
-	if john.Goods.Count("ale") != 20 || len(tavern.Store.Goods) != 0 {
+	if john.Goods.Count("ale") != 20 || tavern.Store.Goods.Len() != 0 {
 		t.Errorf("%v, shelf %v", john.Goods.Counts(), tavern.Store)
 	}
 }
@@ -210,7 +210,7 @@ func TestANewKeeperAndTheGoodsOfTheOldOne(t *testing.T) {
 	w.Actors["hannah"], tavern.OwnerActorID = hannah, "hannah"
 	back(w, hannah)
 	out(w, hannah)
-	if hannah.Goods.Count("ale") != 3 || tavern.Store == nil || tavern.Store.Owner != "john" || tavern.Store.Goods["ale"].Qty != 20 {
+	if hannah.Goods.Count("ale") != 3 || tavern.Store == nil || tavern.Store.Owner != "john" || tavern.Store.Goods.Count("ale") != 20 {
 		t.Fatalf("she carries %v, the shelf is %+v", hannah.Goods.Counts(), tavern.Store)
 	}
 	w.AwayActors, w.Actors["john"] = nil, john
@@ -260,13 +260,13 @@ func TestNoGoodIsLostOrDoubled(t *testing.T) {
 				did = append(did, "back")
 			case 2:
 				n := 1 + r.IntN(3)
-				john.putStock(kind, n, nil)
+				john.Goods.Add(kind, n)
 				have[kind] += n
 				did = append(did, fmt.Sprint("gets ", n, kind))
 			case 3:
 				if n := john.Goods.Count(kind); n > 0 && kind != "coat" {
 					n = 1 + r.IntN(n)
-					john.takeStock(kind, n)
+					john.Goods.Take(kind, n)
 					have[kind] -= n
 					did = append(did, fmt.Sprint("sells ", n, kind))
 				}
@@ -294,7 +294,7 @@ func TestNoGoodIsLostOrDoubled(t *testing.T) {
 				left = append(left, n)
 			}
 			if tavern.Store != nil {
-				g := tavern.Store.Goods["coat"]
+				g := tavern.Store.Goods.Row("coat")
 				left = append(left, g.Spares...)
 				if g.GarmentLeft > 0 {
 					left = append(left, g.GarmentLeft)

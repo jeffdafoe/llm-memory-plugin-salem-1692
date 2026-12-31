@@ -513,7 +513,7 @@ func buildRestocking(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.Act
 			continue // LLM-608: while worn, only what his own work consumes — not the shelves
 		}
 		cap := e.Cap()
-		current := actorSnap.Owned()[e.Item]
+		current := actorSnap.Owned().Count(e.Item)
 		if hasStore && loads.HandsFull(actorID, e.Item) {
 			continue // he is told to take it to his shop (buildHandsFull, LLM-1658)
 		}

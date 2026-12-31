@@ -15,11 +15,11 @@ func heapAsset() *Asset {
 // states come.
 func TestStockStateFollowsWhatTheOwnerHolds(t *testing.T) {
 	for held, want := range map[int]string{0: "empty", 1: "low", 14: "low", 15: "half", 29: "half", 30: "full", 400: "full"} {
-		if got := stockState(heapAsset(), map[ItemKind]int{"apples": held, "cider": 99}, nil); got != want {
+		if got := stockState(heapAsset(), GoodsOf(map[ItemKind]int{"apples": held, "cider": 99}), nil); got != want {
 			t.Errorf("%d apples: %q, want %q", held, got, want)
 		}
 	}
-	if got := stockState(&Asset{States: []AssetState{{State: "a", Tags: []string{"stock-", "stock-3", "stock-apples-x", "stock-apples--2", "berries"}}}}, map[ItemKind]int{"apples": 5}, nil); got != "" {
+	if got := stockState(&Asset{States: []AssetState{{State: "a", Tags: []string{"stock-", "stock-3", "stock-apples-x", "stock-apples--2", "berries"}}}}, GoodsOf(map[ItemKind]int{"apples": 5}), nil); got != "" {
 		t.Errorf("malformed tags gave the state %q", got)
 	}
 }
