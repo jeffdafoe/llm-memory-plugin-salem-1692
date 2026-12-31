@@ -107,7 +107,7 @@ func TestClamp_ProjectsEachRangedField(t *testing.T) {
 		},
 		{
 			name:   "spent tool wear",
-			mutate: func(a *sim.Actor) { a.Goods = a.Goods.WithToolWear(map[sim.ItemKind]int{"axe": -1}) },
+			mutate: func(a *sim.Actor) { a.Goods = sim.GoodsOf(map[sim.ItemKind]int{"axe": 1}).WithToolWear(map[sim.ItemKind]int{"axe": -1}) },
 			check: func(t *testing.T, a *sim.Actor) {
 				if a.Goods.Row("axe").ToolLeft != 1 {
 					t.Errorf("axe wear = %d, want 1", a.Goods.Row("axe").ToolLeft)
