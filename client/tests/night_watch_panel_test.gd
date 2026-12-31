@@ -273,7 +273,19 @@ func _test_everything_is_on_the_screen() -> void:
         var cell: float = _panel.stage.stretch() * 32.0
         _check("%s: the field keeps its shape" % s[0], _panel.stage.size.is_equal_approx(Vector2(24, 11) * cell), true)
         _check("%s: a cell has whole pixels" % s[0], cell, floorf(cell))
+        var row: Array = [_panel.acorns_label, _panel.corn_label, _panel.wave_label, _panel.points_label].map(func(l: Label) -> float: return l.global_position.x)
+        var sorted := row.duplicate()
+        sorted.sort()
+        _check("%s: acorns, corn, wave, points" % s[0], row, sorted)
         var w: Watch = _panel.watch()
+        w.acorns = 7
+        _panel._sync()
+        await _settle()
+        var corn_at: float = _panel.corn_label.global_position.x
+        w.acorns = 888
+        _panel._sync()
+        await _settle()
+        _check("%s: the corn stays in its place" % s[0], _panel.corn_label.global_position.x, corn_at)
         # More than a whole watch can bring.
         w.acorns = 1888
         w.points = 18888

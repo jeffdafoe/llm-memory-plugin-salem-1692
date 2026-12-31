@@ -539,7 +539,8 @@ func _sync() -> void:
     if w == null:
         return
     wave_label.text = "Wave %d of %d" % [w.wave, w.waves_total()] if w.wave > 0 else "%d waves" % w.waves_total()
-    corn_label.text = "Moses's corn: %d of %d" % [w.sheaves, Watch.SHEAVES]
+    # Upright there is no room for the words, and the picture says it too.
+    corn_label.text = ("%d of %d" if root.size.x < NARROW else "Moses's corn: %d of %d") % [w.sheaves, Watch.SHEAVES]
     acorns_label.text = str(w.acorns)
     points_label.text = _count(w.points, "point")
     if stage.cold():
@@ -745,7 +746,8 @@ static func _show_look(on: TextureRect, who: String, move: String, most: float) 
 ## large, so it is loaded when somebody opens the night watch, and not with the village.
 func _dress() -> void:
     for acorn: TextureRect in _acorns:
-        _show_look(acorn, "acorn", "falls", _acorns[acorn])
+        # The sheet has twice the pixels of the drawing, so it may be shown twice as large.
+        _show_picture(acorn, Art.look("acorn", "falls", "south", 0.0), _acorns[acorn], 2.0)
     for kind: String in cards:
         _show_picture(cards[kind].get_meta("picture"), _look(kind), 56.0, 1.5 if kind == "fence" else 1.0)
     if not stage.cold():
@@ -782,17 +784,19 @@ func _build_ui() -> void:
     counters.add_theme_constant_override("separation", 8)
     counters.mouse_filter = Control.MOUSE_FILTER_IGNORE
     root.add_child(counters)
-    wave_label = _counter()
+    # What the player looks at most comes first and is the largest (Jeff, 2026-12-30).
+    var acorn := _picture()
+    _acorns[acorn] = 42.0
+    counters.add_child(acorn)
+    acorns_label = _counter(32)
+    acorns_label.custom_minimum_size.x = _text(50)  # three digits, or all the rest would hop with each acorn
+    acorns_label.add_theme_color_override("font_color", GOLD)
     _space()
     corn_icon = _picture()
     counters.add_child(corn_icon)
     corn_label = _counter()
     _space()
-    var acorn := _picture()
-    _acorns[acorn] = 28.0
-    counters.add_child(acorn)
-    acorns_label = _counter()
-    acorns_label.add_theme_color_override("font_color", GOLD)
+    wave_label = _counter()
     _space()
     points_label = _counter()
     pause_button = _button("Pause", _on_pause_pressed)
@@ -830,8 +834,8 @@ func _label(text: String, px: int) -> Label:
     return l
 
 
-func _counter() -> Label:
-    var l := _label("", 20)
+func _counter(px := 20) -> Label:
+    var l := _label("", px)
     counters.add_child(l)
     return l
 
@@ -1061,8 +1065,8 @@ func _lay_out() -> void:
     aim.queue_redraw()
 
 
-## In the middle of their row. The title shares it on a wide screen, and gives way to long
-## numbers.
+## At the left of their row, so that the acorns stay in one place whatever the numbers are.
+## The title shares the row on a wide screen, and gives way to long numbers.
 func _place_counters() -> void:
     var row: Rect2 = counters.get_meta("row", Rect2())
     counters.reset_size()
@@ -1073,7 +1077,7 @@ func _place_counters() -> void:
         if title.visible:
             row = row.grow_side(SIDE_LEFT, -taken)
     counters.size.y = row.size.y
-    counters.position = Vector2(row.position.x + (row.size.x - counters.size.x) / 2.0, row.position.y).round()
+    counters.position = row.position.round()
 
 
 func _place_send() -> void:
