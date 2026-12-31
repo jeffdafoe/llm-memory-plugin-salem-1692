@@ -715,3 +715,23 @@ func TestCartLoad_LotToBeMadeForHerShop(t *testing.T) {
 		t.Errorf("to her: %v", err)
 	}
 }
+
+// The other way round: the cart was agreed on, and by the accept he has the wood with him. The
+// load still goes by the cart, whose fee is in the price.
+func TestCartLoad_AgreedAndThenHeHasThem(t *testing.T) {
+	w, stop := buildYard(t, true)
+	defer stop()
+	at := time.Now().UTC()
+	mustSend(t, w, func(w *sim.World) { atHerInn(w, sim.TagStore); makesFirewood(w, 0) })
+	res, err := buyWood(w, "hannah", "Jotham", "firewood", 8, 10, at)
+	if err != nil || res.CartFee != sim.CartLoadFee {
+		t.Fatalf("%+v, %v", res, err)
+	}
+	mustSend(t, w, func(w *sim.World) { w.Actors["jotham"].Inventory["firewood"] = 20 })
+	if _, err := w.Send(sim.AcceptPay("jotham", res.LedgerID, at)); err != nil {
+		t.Fatal(err)
+	}
+	if orders := openOrders(t, w); len(orders) != 1 || orders[0].CartFee != sim.CartLoadFee {
+		t.Errorf("orders %+v, want the load for the cart", orders)
+	}
+}

@@ -826,3 +826,7 @@ func LayFieldAt(spec FieldSpec, now time.Time) Command {
 		return lay(w, p, now)
 	}}
 }
+
+// ErrandFollowUps is how many times the messenger of an errand went after a buyer who had
+// moved on.
+func ErrandFollowUps(w *World, id ErrandID) int { return w.SummonErrands[id].FollowUps }

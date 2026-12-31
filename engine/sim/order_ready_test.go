@@ -1122,16 +1122,17 @@ func TestMessengerGoesInToTheBuyer(t *testing.T) {
 // her from the door.
 func TestMessengerFindsTheDoorShut(t *testing.T) {
 	for name, tc := range map[string]struct {
-		leaves func(*sim.World)
+		leaves    func(*sim.World)
+		followUps int
 	}{
 		"she went out": {func(world *sim.World) {
 			a := world.Actors[elizabeth]
 			a.InsideStructureID, a.Pos = "", world.VillageObjects[sim.VillageObjectID(farm)].Pos.Tile()
 			a.Pos.Y += 6
-		}},
+		}, 1},
 		"the house was closed, and she is in it": {func(world *sim.World) {
 			world.VillageObjects[sim.VillageObjectID(farm)].EntryPolicy = sim.EntryPolicyOwner
-		}},
+		}, 0},
 	} {
 		t.Run(name, func(t *testing.T) {
 			w, stop := goodsWorld(t)
@@ -1147,6 +1148,11 @@ func TestMessengerFindsTheDoorShut(t *testing.T) {
 			if got := walkMessenger(t, w); got != "" {
 				t.Fatalf("he stands inside %q, want him outdoors", got)
 			}
+			mustSend(t, w, func(world *sim.World) {
+				if got := sim.ErrandFollowUps(world, id); got != tc.followUps {
+					t.Errorf("he went after her %d times, want %d", got, tc.followUps)
+				}
+			})
 			wantErrandState(t, w, id, "messenger_at_target")
 			runDeliver(t, w, id)
 			if o := readOrders(t, w)[1]; o.State != sim.OrderStateDelivered {

@@ -202,3 +202,33 @@ func TestLoadLimitLines(t *testing.T) {
 		}
 	}
 }
+
+// In her own shop she reads of the cart only when he has none with him. What he has is offered
+// up to that number, which the sale lets her have at once, so the two cannot disagree.
+func TestHomeOrderFollowsWhatHeHasWithHim(t *testing.T) {
+	for _, tc := range []struct {
+		has   int
+		says  string
+		never string
+	}{
+		{0, "a qty from 6 to 10", "can spare only"},
+		{3, "can spare only 3", "ox cart"},
+		{5, "can spare only 5", "ox cart"},
+		{8, "can spare only 8", "ox cart"},
+		{30, "a qty up to 10", "ox cart"},
+	} {
+		for _, sc := range perceptionScenarios {
+			if sc.name != "innkeeper_orders_a_load_from_her_own_shop" {
+				continue
+			}
+			page := renderScenario(perceptionScenario{name: "home", build: func() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
+				s, who, why := sc.build()
+				s.Actors[sawyerID].Inventory["firewood"] = tc.has
+				return s, who, why
+			}})
+			if !strings.Contains(page, tc.says) || strings.Contains(page, tc.never) {
+				t.Errorf("he has %d: want %q and no %q in\n%s", tc.has, tc.says, tc.never, page)
+			}
+		}
+	}
+}

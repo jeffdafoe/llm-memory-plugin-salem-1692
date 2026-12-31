@@ -96,7 +96,8 @@ type OrderMessengerSentResult struct {
 // is paid in full, the buyer is the only one it is for, and it is no more than one person
 // carries (ItemKindDef.CarryMax, LLM-1686). With money still due the buyer has to come and
 // pay, and goods for others are handed out with the buyer there (deliver_order), so then
-// he only brings word. Shared with perception.
+// he only brings word. What the buyer has in their pack by then does not count, here or at
+// deliver_order: how much they can have was judged at the sale. Shared with perception.
 func OrderIsCarried(kinds map[ItemKind]*ItemKindDef, o *Order) bool {
 	if def := kinds[o.Item]; def != nil && def.CarryMax > 0 && orderGoodsQty(o) > def.CarryMax {
 		return false
