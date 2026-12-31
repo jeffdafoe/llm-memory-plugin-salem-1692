@@ -283,6 +283,7 @@ func expectLoadAllSlice3Empty(mock pgxmock.PgxPoolIface) {
 	mock.ExpectQuery(`FROM actor_visit\b`).WillReturnRows(pgxmock.NewRows([]string{"actor_id", "trip", "village_id", "village", "began_at", "ended_at", "told", "met", "let_in_at"}))
 	mock.ExpectQuery(`FROM actor_journey\b`).WillReturnRows(pgxmock.NewRows([]string{"actor_id", "trip", "village_id", "village", "nights", "carries", "heard_at"}))
 	mock.ExpectQuery(`FROM kept_good\b`).WillReturnRows(pgxmock.NewRows([]string{"actor_id", "on_journey", "good"}))
+	mock.ExpectQuery(`FROM actor_seen_ground\b`).WillReturnRows(pgxmock.NewRows([]string{"actor_id", "corner_x", "corner_y", "width", "height", "seen"}))
 }
 
 // expectActorSlice3TailsEmpty programs the dwell-credit + room-access +
@@ -1824,6 +1825,7 @@ func TestActorsRepo_LoadAll_Slice3(t *testing.T) {
 	mock.ExpectQuery(`FROM actor_visit\b`).WillReturnRows(pgxmock.NewRows([]string{"actor_id", "trip", "village_id", "village", "began_at", "ended_at", "told", "met", "let_in_at"}))
 	mock.ExpectQuery(`FROM actor_journey\b`).WillReturnRows(pgxmock.NewRows([]string{"actor_id", "trip", "village_id", "village", "nights", "carries", "heard_at"}))
 	mock.ExpectQuery(`FROM kept_good\b`).WillReturnRows(pgxmock.NewRows([]string{"actor_id", "on_journey", "good"}))
+	mock.ExpectQuery(`FROM actor_seen_ground\b`).WillReturnRows(pgxmock.NewRows([]string{"actor_id", "corner_x", "corner_y", "width", "height", "seen"}))
 
 	actors, err := repo.LoadAll(context.Background())
 	if err != nil {
