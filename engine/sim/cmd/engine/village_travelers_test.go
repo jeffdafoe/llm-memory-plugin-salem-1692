@@ -257,14 +257,17 @@ func whoTravels(t *testing.T, look func(path string, seen any), salem, beverly *
 	}
 	// Beverly soon asks Salem for the guest, and sends him home when Salem does not know him. If
 	// that is done before the coordinator has asked, the next one comes.
-	for try := 1; ; try++ {
+	var guestName string
+	names := []string{"Goodman Test", "Goodman Trial", "Goodman Proof", "Goodman Check", "Goodman Probe"}
+	for try := range names {
+		guestName = names[try]
 		home := sim.ActorID(fmt.Sprintf("aaaaaaaa-0000-4000-8000-%012d", try))
 		if _, err := beverly.world.Send(sim.GuestArrives(sim.GuestArrival{
 			Mark: sim.GuestMark{
 				VillageID: salem.id, VillageName: "Salem",
 				HomeActorID: home, Trip: fmt.Sprintf("bbbbbbbb-0000-4000-8000-%012d", try),
 			},
-			Name: "Goodman Test", Coins: 5,
+			Name: guestName, Coins: 5,
 		}, time.Now().UTC())); err != nil {
 			t.Fatal(err)
 		}
@@ -274,7 +277,7 @@ func whoTravels(t *testing.T, look func(path string, seen any), salem, beverly *
 		if err != nil {
 			t.Fatal(err)
 		}
-		if try == 5 || ask(beverly, func(w *sim.World) (bool, error) { return w.Actors[guest] != nil, nil }) {
+		if ask(beverly, func(w *sim.World) (bool, error) { return w.Actors[guest] != nil, nil }) {
 			break
 		}
 	}
@@ -282,7 +285,7 @@ func whoTravels(t *testing.T, look func(path string, seen any), salem, beverly *
 	for _, j := range seen.Journeys {
 		got = append(got, fmt.Sprintf("%s: %s from %s to %s", j.Name, j.State, j.From, j.To))
 	}
-	want := []string{name + ": unknown from Salem to ", "Goodman Test: only_host from Salem to Beverly"}
+	want := []string{name + ": unknown from Salem to ", guestName + ": only_host from Salem to Beverly"}
 	slices.Sort(got)
 	slices.Sort(want)
 	if !slices.Equal(got, want) {
