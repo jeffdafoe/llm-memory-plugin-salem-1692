@@ -58,6 +58,7 @@ const TESTS := [
     "_test_put_away_only_at_rest",
     "_test_bad_data_makes_no_watch",
     "_test_a_maze_holds_more_than_a_row",
+    "_test_a_pot_among_boys_holds_more_rabbits_than_a_boy",
     "_test_short_watch_needs_pieces",
     "_test_short_watch_can_be_won",
 ]
@@ -626,7 +627,9 @@ func _test_smoke_slows_and_does_not_add_up() -> void:
     var t_free := _time_out(free, _animal(free, "rabbit"))
     var t_one := _time_out(one, _animal(one, "rabbit"))
     var t_two := _time_out(two, _animal(two, "rabbit"))
-    _check("slower through smoke", t_one > t_free + 0.4, true)
+    # A straight walk past one pot takes about 10 seconds without it. Less than this and the
+    # player does not see that it does anything (Jeff, 2026-12-31).
+    _check("much slower through smoke", t_one > t_free + 2.5, true)
     _check("no slower through two", absf(t_two - t_one) < 0.05, true)
     var crow_free := _watch()
     var t_crow := _time_out(crow_free, _animal(crow_free, "crow"))
@@ -1255,6 +1258,26 @@ func _test_a_maze_holds_more_than_a_row() -> void:
     var row := _get_past(_row_plan(), 18, 3)
     print("[night_watch_test] past the maze %d of 20, past the row %d" % [maze, row])
     _check("for the same acorns a maze holds more than a row", maze + 3 <= row, true)
+    _done()
+
+
+## What the pot is for. Six boys in a maze, and in the middle of them one more piece.
+func _test_a_pot_among_boys_holds_more_rabbits_than_a_boy() -> void:
+    var past := {}
+    for kind: String in ["apples", "smoke"]:
+        past[kind] = 0
+        for level: int in [10, 12, 13]:
+            var plan: Array = [[kind, 10, 4]]
+            for c: Array in [[8, 5], [10, 5], [6, 5], [12, 5], [8, 6], [10, 6]]:
+                plan.append(["apples", c[0], c[1]])
+            for x: int in [6, 8, 10, 12]:
+                for y in range(1, 10):
+                    var gap := 9 if x % 4 == 2 else 1
+                    if y != gap and [x, y] != [10, 4]:
+                        plan.append(["fence", x, y])
+            past[kind] += _get_past(plan, level, 3)
+    print("[night_watch_test] past six boys and a boy %d of 60, and a pot %d" % [past["apples"], past["smoke"]])
+    _check("a pot holds more rabbits than one more boy", past["smoke"] + 3 <= past["apples"], true)
     _done()
 
 

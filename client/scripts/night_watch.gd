@@ -105,7 +105,8 @@ const ANIMALS := {
 ## that cost the same (night_watch_test checks it).
 ## cost is what that level costs, reach is in cells from the piece's middle, every is
 ## seconds between two goes, takes is how much wish a hit takes away. slows (smoke) is
-## the share of its speed an animal keeps.
+## the share of its speed an animal keeps. The pot is for crowds of rabbits: among several
+## boys it holds more of them than one more boy does (night_watch_test checks it).
 ## runs is how many seconds one chase lasts, runners is how many dogs or ducks live there,
 ## and around (duck) is how many cells from the chased animal the others take fright too.
 ## The dog has no reach: it goes anywhere on the field, and has the time for it. Only its
@@ -120,9 +121,9 @@ const PIECES := {
         {"cost": 45, "reach": 3.9, "every": 0.7, "takes": 20.0},
     ],
     "smoke": [
-        {"cost": 12, "reach": 1.8, "slows": 0.65},
-        {"cost": 15, "reach": 2.1, "slows": 0.55},
-        {"cost": 25, "reach": 2.5, "slows": 0.45},
+        {"cost": 12, "reach": 2.5, "slows": 0.4},
+        {"cost": 15, "reach": 2.8, "slows": 0.3},
+        {"cost": 25, "reach": 3.2, "slows": 0.25},
     ],
     "dog": [
         {"cost": 20, "reach": 0.0, "every": 1.5, "takes": 14.0, "speed": 7.0, "runs": 60.0, "runners": 1},
