@@ -25,6 +25,7 @@ const TESTS := [
     "_test_move_from_another_sign",
     "_test_the_sign_changes_during_a_question",
     "_test_an_answer_after_a_newer_frame",
+    "_test_an_older_frame_during_an_order",
     "_test_he_has_gone_on_meanwhile",
     "_test_refusals",
     "_test_open_an_old_road_again",
@@ -414,6 +415,20 @@ func _test_an_answer_after_a_newer_frame() -> void:
     _world.apply_object_sign_changed({"id": SIGN, "sign": _says([["b", "Beverly"], ["l", "Lynn"]])})
     _answer(SET, 200, {"id": SIGN, "sign": _says([["b", "Beverly"]])})
     _check("the newer one stays", _tool._ids(), ["b", "l"])
+
+
+## The frame of an order comes only during the next one, and says nothing against its answer.
+func _test_an_older_frame_during_an_order() -> void:
+    _select()
+    _answer(GET_ALL, 200, _all([], [_village("b", "Beverly"), _village("l", "Lynn"), _village("w", "Wenham")]))
+    _press("Beverly")
+    _answer(SET, 200, {"id": SIGN, "sign": _says([["b", "Beverly"]])})
+    _press("Lynn")
+    _world.apply_object_sign_changed({"id": SIGN, "sign": _says([["b", "Beverly"]])})
+    _answer(SET, 200, {"id": SIGN, "sign": _says([["b", "Beverly"], ["l", "Lynn"]])})
+    _check("Lynn is on the sign", _tool._ids(), ["b", "l"])
+    _press("Wenham")
+    _check("and goes along with the third", _body(SET), {"object_id": SIGN, "village_ids": ["b", "l", "w"]})
 
 
 func _test_he_has_gone_on_meanwhile() -> void:

@@ -69,7 +69,7 @@ var _asked := 0             # counts the readings; an order makes one on its way
 var _reading := false
 var _roads_asked := 0       # the same for the readings of cannot_close
 var _reading_roads := false
-var _sign_told := {}        # by the id of a sign: how often it was told to have changed
+var _told_meanwhile: Array = [] # [sign, its villages] of each change that was told while an order is on its way
 var _session := 0           # grows at a logout
 var _wants_to_place := false # the button was pressed, and the list is read first
 var _told_no_place := false # and there was none: the reason stays below the button until there is
@@ -149,7 +149,8 @@ func is_for(asset_id: String, object_id: String) -> bool:
 
 ## The sign was changed, here or by somebody else (world.gd object_sign_changed).
 func on_sign_changed(object_id: String) -> void:
-    _sign_told[object_id] = int(_sign_told.get(object_id, 0)) + 1
+    if _busy:
+        _told_meanwhile.append([object_id, _ids_of(_leads(object_id))])
     if _selected and object_id == _sign_id:
         _build()
         refresh()
@@ -344,7 +345,11 @@ func _remove(id: String, town: String, state: String) -> void:
 
 
 func _ids() -> Array:
-    return _leads(_sign_id).map(func(one) -> String: return str(one.get("id", "")))
+    return _ids_of(_leads(_sign_id))
+
+
+func _ids_of(leads: Array) -> Array:
+    return leads.map(func(one) -> String: return str(one.get("id", "")))
 
 
 ## Sets the whole list of the sign. town is the village that this is about, and move_it does
@@ -356,12 +361,13 @@ func _point(ids: Array, town: String, move := false, move_it := Callable()) -> v
     var body := {"object_id": sign_id, "village_ids": ids}
     if move:
         body["move"] = true
-    var told := int(_sign_told.get(sign_id, 0))
     _order(SET, body, func(status: int, answer: Dictionary) -> void:
-        if status == 200 and told != int(_sign_told.get(sign_id, 0)):
-            pass # a frame has told of the sign meanwhile: it is as new as this answer, or newer, or that one still comes
-        elif status == 200:
-            world.apply_object_sign_changed({"id": sign_id, "sign": answer.get("sign")})
+        if status == 200:
+            # The frames come in the engine's order. When the one of this order has come
+            # already, the sign is as new as this answer, or newer. If not, all that have come
+            # are older.
+            if not [sign_id, ids] in _told_meanwhile:
+                world.apply_object_sign_changed({"id": sign_id, "sign": answer.get("sign")})
         elif sign_id != _sign_id:
             return
         elif status == 409 and answer.get("code") == "other_sign" and move_it.is_valid():
@@ -404,6 +410,7 @@ func _ask_first(question: String, yes: String, no: String, act: Callable) -> voi
 
 func _order(route: String, body: Dictionary, done: Callable) -> void:
     _busy = true
+    _told_meanwhile = []
     _problem = ""
     _forget_readings() # they can be from before this order
     _build()
