@@ -363,6 +363,8 @@ func _find_actor_at(screen_pos: Vector2) -> Node2D:
     if world == null:
         return null
     var world_pos: Vector2 = _screen_to_world(screen_pos)
+    if world.is_dark(world_pos):
+        return null # LLM-1693
     var best_node: Node2D = null
     var best_dist: float = INF
 

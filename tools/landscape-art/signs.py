@@ -1,11 +1,11 @@
-"""Paints salem's signs (LLM-968): the Wood Sign Post (straight and crooked)
-and the Sign Board. Every pixel is drawn here, no pack art.
+"""Paints salem's signs (LLM-968): the Wood Sign Post (straight and crooked),
+the Sign Board, and the Road Sign that leads to another village (LLM-1626). Every pixel is drawn here, no pack art.
 
     python tools/landscape-art/signs.py
     python tools/landscape-art/signs.py --out DIR   # elsewhere (prototypes)
     python tools/landscape-art/signs.py --check     # margins, sizes, a fresh paint
 
-Writes client/assets/trees/sign-post.png and sign-board.png, drawn at twice
+Writes client/assets/trees/sign-post.png, sign-board.png and road-sign.png, drawn at twice
 the pack art's size and shown at render_scale 1 (the same size in the world,
 twice the detail). The feet stay on the catalog anchor (0.5/0.85), so the
 placed signs keep their place.
@@ -15,6 +15,8 @@ Sheets, one row each, frames left to right:
   crooked frame is the minor-damage state (damage_minor.go, form
   "signpost"): the arm has slipped on its peg and hangs down at a slant.
 - sign-board: one frame (16x16 pack px, 32x32).
+- road-sign: one frame (48x48, 96x96), after the painting
+  client/assets/looks/road-sign.webp.
 
 From drawings of early New England way-marks: a fingerpost, a hewn post with
 a pointed arm pegged through it, lettered in paint; and a small plank board
@@ -195,6 +197,109 @@ def paint_sign_board():
     return L.finish(lay, shade)
 
 
+# ---------------------------------------------------------------- road sign
+
+ROAD_FRAME = (48, 48)
+ROAD_FEET = 0.85
+# Old wood that nobody has oiled: the greys of the painting that opens when a
+# player reads the sign (client/assets/looks/road-sign.webp).
+GREY = ["211c15", "3a3328", "564e3f", "70675a", "8c8370", "a89e88", "c2b9a2"]
+OLD_POST = ["1f1914", "372d22", "524534", "6b5c47", "86765c", "a29274"]
+
+
+def along(edge, t):
+    """The height of an uneven edge at t in 0..1: edge is a list of heights,
+    spread evenly from left to right."""
+    f = max(0.0, min(0.9999, t)) * (len(edge) - 1)
+    i = int(f)
+    return edge[i] + (edge[i + 1] - edge[i]) * (f - i)
+
+
+def paint_road_sign():
+    """The sign that leads to another village: a broad, cracked board nailed
+    across a crooked post, the same thing as in the painting. The board hangs a
+    little down to the right, its ends are split, and the post stands in the
+    earth without a footing."""
+    P.use_frame(*ROAD_FRAME, density=DENSITY)
+    lay, d, shade, sd = L.new_layers()
+    S = P.S
+    rnd = random.Random(1626)
+    base = ROAD_FEET * ROAD_FRAME[1]
+    sd.ellipse((20.0 * S, (base - 1.7) * S, 35.0 * S, (base + 1.9) * S), fill=255)
+
+    # The post: a trunk split once, not hewn. Its middle line bends, and it is
+    # thicker at the foot.
+    line = [25.4, 25.0, 24.5, 24.2, 24.1, 23.7, 23.1, 22.9, 22.6]
+    width = [3.3, 3.7, 4.0, 4.1, 3.9, 4.4, 4.1, 4.5, 5.0]
+    top, steps = 3.6, 120
+    for k in range(steps):
+        t = k / steps
+        y0, y1 = top + (base - top) * t, top + (base - top) * (t + 1.4 / steps)
+        x, w = along(line, t), along(width, t)
+        for a, b, tone in ((-0.5, 0.5, 0.34), (-0.5, -0.12, 0.62), (-0.42, -0.26, 0.86), (0.2, 0.5, 0.16)):
+            d.rectangle(((x + a * w) * S, y0 * S, (x + b * w) * S, y1 * S), fill=B.ramp(OLD_POST, tone))
+    # The split top, one half higher than the other.
+    d.polygon([(23.6 * S, 4.2 * S), (23.9 * S, 2.3 * S), (25.0 * S, 2.0 * S), (25.4 * S, 4.4 * S)], fill=B.ramp(OLD_POST, 0.8))
+    d.polygon([(25.5 * S, 4.4 * S), (25.8 * S, 3.0 * S), (26.8 * S, 3.2 * S), (27.0 * S, 4.6 * S)], fill=B.ramp(OLD_POST, 0.45))
+    d.line([(25.4 * S, 2.4 * S), (25.5 * S, 7.0 * S)], fill=B.ramp(OLD_POST, 0.0), width=int(0.45 * S))
+    for x, y0, y1 in ((24.3, 21.0, 27.5), (23.2, 27.0, 34.0), (22.6, 33.0, 38.5), (24.9, 23.5, 25.8)):
+        d.line([(x * S, y0 * S), ((x - 0.3) * S, y1 * S)], fill=B.ramp(OLD_POST, 0.05), width=int(0.4 * S))
+    d.ellipse((21.5 * S, 29.6 * S, 23.0 * S, 31.8 * S), fill=B.ramp(OLD_POST, 0.12))
+
+    # The board, turned about the upper nail.
+    px, py, a = 25.0, 11.4, math.radians(7)
+    x0, x1 = 7.6, 41.6
+    upper = [6.9, 6.7, 7.1, 6.9, 7.3, 7.2, 6.8, 6.5, 7.0, 7.4]
+    lower = [16.4, 16.7, 16.5, 16.9, 16.6, 16.8, 17.2, 17.0, 16.7, 16.2]
+
+    def put(pts, fill):
+        d.polygon(rotated(pts, px, py, a), fill=fill)
+
+    def stroke(pts, fill, w):
+        d.line(rotated(pts, px, py, a), fill=fill, width=max(1, int(w * S)))
+
+    # What it throws on the post below it.
+    d.polygon([(21.8 * S, 16.4 * S), (26.4 * S, 16.9 * S), (26.2 * S, 19.6 * S), (22.0 * S, 18.6 * S)], fill=B.ramp(OLD_POST, 0.08))
+    n = 40
+    xs = [x0 + (x1 - x0) * i / n for i in range(n + 1)]
+    outline = [(x, along(upper, i / n)) for i, x in enumerate(xs)]
+    # The right end, split in three.
+    outline += [(41.9, 9.6), (39.6, 10.3), (42.3, 10.9), (42.1, 13.0), (38.9, 13.5), (41.7, 14.2)]
+    outline += [(x, along(lower, i / n)) for i, x in reversed(list(enumerate(xs)))]
+    # And the left one, in two.
+    outline += [(7.1, 13.0), (10.6, 11.9), (7.3, 11.3), (7.0, 9.0)]
+    put(outline, B.ramp(GREY, 0.5))
+    # Streaks of the grain, each in a tone of its own.
+    for k in range(26):
+        y = 7.6 + 8.6 * k / 26 + rnd.uniform(-0.2, 0.2)
+        a0 = rnd.uniform(8.4, 34.0)
+        a1 = min(40.8, a0 + rnd.uniform(5.0, 15.0))
+        bend = rnd.uniform(-0.5, 0.5)
+        stroke([(a0, y), ((a0 + a1) / 2, y + bend), (a1, y + 0.1)], B.ramp(GREY, rnd.choice((0.33, 0.4, 0.667, 0.667, 0.72))), rnd.uniform(0.3, 0.55))
+    # The light on its upper edge, and its thickness below.
+    stroke([(x, along(upper, i / n) + 0.35) for i, x in enumerate(xs)], B.ramp(GREY, 0.97), 0.75)
+    stroke([(x, along(lower, i / n) - 0.35) for i, x in enumerate(xs)], B.ramp(GREY, 0.14), 0.95)
+    # The crack that nearly parts it, open at the left and lost before the middle.
+    stroke([(7.4, 11.6), (9.8, 11.8), (12.4, 11.5)], B.ramp(GREY, 0.03), 0.6)
+    stroke([(42.0, 10.3), (38.2, 10.4), (35.2, 10.1)], B.ramp(GREY, 0.03), 0.55)
+    stroke([(41.8, 13.6), (37.4, 13.6), (33.8, 13.9)], B.ramp(GREY, 0.05), 0.5)
+    # The name in black paint, too small to read: two words.
+    for x, h in ((13.2, 3.4), (14.8, 2.2), (16.2, 2.2), (17.6, 2.2), (19.0, 3.2), (20.4, 2.6),
+                 (28.8, 3.4), (30.4, 2.2), (31.8, 2.2), (33.2, 3.2)):
+        stroke([(x, 13.6), (x + 0.15, 13.6 - h)], B.ramp(GREY, 0.02), 0.72)
+    # Two nails on the post's line.
+    for y in (8.9, 15.0):
+        cx, cy = rotated([(px - 0.1, y)], px, py, a)[0]
+        d.ellipse((cx - 0.62 * S, cy - 0.62 * S, cx + 0.62 * S, cy + 0.62 * S), fill=B.ramp(IRON, 0.1))
+        d.ellipse((cx - 0.4 * S, cy - 0.45 * S, cx + 0.05 * S, cy), fill=B.ramp(IRON, 0.95))
+
+    # Dry grass at its foot.
+    for x, h, lean in ((19.2, 2.8, -1.3), (20.2, 4.0, -0.7), (21.0, 3.0, 0.4), (24.6, 3.4, -0.4), (25.8, 4.3, 0.9), (26.9, 2.7, 1.5)):
+        d.polygon([((x - 0.45) * S, (base + 0.5) * S), ((x + 0.45) * S, (base + 0.5) * S), ((x + lean) * S, (base - h) * S)],
+                  fill=B.ramp(P.GRASS_WINTER, rnd.uniform(0.3, 0.65)))
+    return F.shrink_shaded(lay, shade, GREY + OLD_POST + IRON + P.GRASS_WINTER)
+
+
 # ---------------------------------------------------------------- sheets
 
 # Each sheet's frames, left to right, as (catalog asset id, state). The order
@@ -204,9 +309,11 @@ def paint_sign_board():
 # paint another.
 POST_ID = "796d76b4-9a3b-4541-9852-98d389c1906a"    # Wood Sign Post
 BOARD_ID = "a1f9f3e6-d790-48f9-a169-4c26186e113c"   # Sign Board
+ROAD_ID = "16260000-0000-4000-8000-000000000001"    # Road Sign
 LAYOUT = {
     "sign-post": [(POST_ID, "default"), (POST_ID, "crooked")],
     "sign-board": [(BOARD_ID, "default")],
+    "road-sign": [(ROAD_ID, "default")],
 }
 
 
@@ -215,13 +322,16 @@ def paint_frame(asset_id, state):
         return paint_sign_post(state == "crooked")
     if asset_id == BOARD_ID and state == "default":
         return paint_sign_board()
+    if asset_id == ROAD_ID and state == "default":
+        return paint_road_sign()
     raise ValueError("no painter for %s %s" % (asset_id, state))
 
 
 SHEETS = {name: (lambda frames=frames: L.row([paint_frame(a, s) for a, s in frames])) for name, frames in LAYOUT.items()}
 # Frame size on the sheet (density 2), by sheet.
 FRAMES = {"sign-post": (POST_FRAME[0] * DENSITY, POST_FRAME[1] * DENSITY),
-          "sign-board": (BOARD_FRAME[0] * DENSITY, BOARD_FRAME[1] * DENSITY)}
+          "sign-board": (BOARD_FRAME[0] * DENSITY, BOARD_FRAME[1] * DENSITY),
+          "road-sign": (ROAD_FRAME[0] * DENSITY, ROAD_FRAME[1] * DENSITY)}
 MIGRATION = os.path.join(B.ROOT, "migrations", "LLM-968n-painted-signs_up.sql")
 
 
@@ -258,6 +368,8 @@ def migration_problems(path=MIGRATION):
     rows, out = migration_states(path)
     want = {}
     for name, frames in LAYOUT.items():
+        if name == "road-sign":
+            continue    # a migration of its own: engine/sim/repo/pg/road_sign_asset_integration_test.go
         fw, fh = FRAMES[name]
         for i, (asset_id, state) in enumerate(frames):
             # Every state is one still frame: frame_count 1, frame_rate 0.

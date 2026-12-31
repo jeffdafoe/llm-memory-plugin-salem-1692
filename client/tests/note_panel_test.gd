@@ -354,6 +354,7 @@ func _test_the_login_screen_closes_it() -> void:
     main.editor = load("res://scripts/editor.gd").new()
     main.world = load(WORLD_PATH).new()
     main.world.village_edge = load("res://scripts/village_edge.gd").new()
+    main.world.seen_ground = load("res://scripts/seen_ground.gd").new()
     main.note_panel_layer = p
     p.open("ward-home", "Ward Residence", [{"id": "prudence", "name": "Prudence Ward"}])
     _type(p, "hello")
@@ -365,6 +366,7 @@ func _test_the_login_screen_closes_it() -> void:
     p.take_answer(sent, 401, "")
     _check("its answer opens nothing", p.is_open(), false)
     main.world.village_edge.free()
+    main.world.seen_ground.free()
     main.world.free()
     main.editor.free()
     main.camera.free()
