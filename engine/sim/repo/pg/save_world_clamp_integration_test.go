@@ -129,7 +129,7 @@ func TestIntegration_SaveWorld_ClampsEveryRangedColumn(t *testing.T) {
 		actorID = sim.ActorID("cccccccc-0000-0000-0000-000000000392")
 		peerID  = sim.ActorID("dddddddd-0000-0000-0000-000000000392")
 	)
-	// actor_inventory.item_kind FKs to item_kind(name) — seed the goods under test.
+	// thing.kind FKs to item_kind(name) — seed the goods under test.
 	if _, err := f.Pool.Exec(ctx,
 		`INSERT INTO item_kind (name, display_label, category) VALUES
 		     ('bread', 'Bread', 'food'), ('nails', 'Nails', 'material')`,
@@ -146,7 +146,7 @@ func TestIntegration_SaveWorld_ClampsEveryRangedColumn(t *testing.T) {
 			ScheduleStartMin: &badStart,  // > 1439
 			ScheduleEndMin:   &badEnd,    // < 0
 			Needs:            map[sim.NeedKey]int{"hunger": 99, "thirst": -4},
-			Goods:            sim.GoodsOf(map[sim.ItemKind]int{"bread": -3, "nails": 2}).WithToolWear(map[sim.ItemKind]int{"nails": -1}),
+			Goods:            sim.GoodsOf(map[sim.ItemKind]int{"bread": -3, "nails": 2}).WithWear(map[sim.ItemKind]int{"nails": -1}),
 			// spent, must not be < 1
 			Relationships: map[sim.ActorID]*sim.Relationship{
 				peerID: {InteractionCount: -7, DroppedFactCount: -1},
@@ -198,8 +198,8 @@ func TestIntegration_SaveWorld_ClampsEveryRangedColumn(t *testing.T) {
 	if got.Goods.Count("nails") != 2 {
 		t.Errorf("nails = %d, want 2 untouched", got.Goods.Count("nails"))
 	}
-	if got.Goods.Row("nails").ToolLeft != 1 {
-		t.Errorf("nails uses_left = %d, want 1 (nearest legal to spent; the column CHECKs > 0)", got.Goods.Row("nails").ToolLeft)
+	if got.Goods.Row("nails").Left != 1 {
+		t.Errorf("nails uses_left = %d, want 1 (nearest legal to spent; the column CHECKs > 0)", got.Goods.Row("nails").Left)
 	}
 	rel := got.Relationships[peerID]
 	if rel == nil {

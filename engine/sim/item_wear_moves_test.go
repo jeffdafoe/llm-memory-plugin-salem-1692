@@ -17,7 +17,7 @@ func wornUnits(t *testing.T, w *sim.World, id sim.ActorID, kind sim.ItemKind) []
 	res, err := w.Send(sim.Command{Fn: func(world *sim.World) (any, error) {
 		a := world.Actors[id]
 		units := slices.Clone(a.Goods.Row(kind).Spares)
-		if left := a.Goods.Row(kind).GarmentLeft + a.Goods.Row(kind).ToolLeft; left > 0 {
+		if left := a.Goods.Row(kind).Left; left > 0 {
 			units = append(units, left)
 		}
 		slices.Sort(units)
@@ -41,14 +41,10 @@ func setPack(t *testing.T, w *sim.World, id sim.ActorID, kind sim.ItemKind, qty,
 	t.Helper()
 	if _, err := w.Send(sim.Command{Fn: func(world *sim.World) (any, error) {
 		a := world.Actors[id]
-		row := a.Goods.Row(kind)
-		row.Qty = qty
-		if left > 0 && kind == "skillet" {
-			row.ToolLeft = left
-		} else if left > 0 {
-			row.GarmentLeft = left
+		a.Goods.Set(kind, qty)
+		if left > 0 {
+			a.Goods = a.Goods.WithWear(map[sim.ItemKind]int{kind: left})
 		}
-		a.Goods.Restore(kind, row)
 		return nil, nil
 	}}); err != nil {
 		t.Fatalf("setPack: %v", err)

@@ -57,7 +57,7 @@ func bothJohns(t *testing.T) (w *sim.World, johnOfSalem, josiahOfSalem sim.Actor
 			id, err := sim.GuestArrives(sim.GuestArrival{
 				Mark: sim.GuestMark{VillageID: guestSalemID, VillageName: "Salem", Trip: guestTrip,
 					HomeActorID: sim.ActorID([]string{"aaaaaaaa-0000-4000-8000-000000000001", "aaaaaaaa-0000-4000-8000-000000000002"}[i])},
-				Name: name, Coins: 50, Pack: []sim.AwayGoods{{Kind: "bread", Qty: 4}},
+				Name: name, Coins: 50, Pack: sim.PackOf(sim.Lot{Kind: "bread", Qty: 4}),
 			}, now).Fn(w)
 			if err != nil {
 				return nil, err

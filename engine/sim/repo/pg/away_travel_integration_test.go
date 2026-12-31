@@ -25,8 +25,8 @@ func johnsWealth(w *sim.World) (coins int, goods map[sim.ItemKind]int, away bool
 	coins, goods = a.Coins, maps.Clone(a.Goods.Counts())
 	if a.Away != nil {
 		coins += a.Away.Coins
-		for _, g := range a.Away.Pack {
-			goods[g.Kind] += g.Qty
+		for kind, qty := range a.Away.Pack.Kinds() {
+			goods[kind] += qty
 		}
 	}
 	return coins, goods, away
@@ -76,8 +76,8 @@ func TestIntegration_AwayTravel_CrashTable(t *testing.T) {
 			if c.away {
 				john, rows = v.w.AwayActors[awayJohn], 2
 				pack := map[sim.ItemKind]int{}
-				for _, g := range john.Away.Pack {
-					pack[g.Kind] = g.Qty
+				for kind, qty := range john.Away.Pack.Kinds() {
+					pack[kind] = qty
 				}
 				if john.Coins != 45 || john.Away.Coins != 15 || !maps.Equal(john.Goods.Counts(), map[sim.ItemKind]int{"flour": 15}) || !maps.Equal(pack, map[sim.ItemKind]int{"flour": 5, "hammer": 1}) {
 					t.Errorf("at home %d coins and %v, on the road %d and %v", john.Coins, john.Goods.Counts(), john.Away.Coins, pack)
@@ -85,7 +85,7 @@ func TestIntegration_AwayTravel_CrashTable(t *testing.T) {
 			} else if john.Away != nil || v.w.AwayActors[awayJohn] != nil {
 				t.Errorf("he is here, with the away record %+v", john.Away)
 			}
-			if n := v.count(`SELECT count(*) FROM actor_away_item`); n != rows {
+			if n := v.count(`SELECT count(*) FROM thing WHERE place = 'journey'`); n != rows {
 				t.Errorf("%d rows of goods on the road, want %d", n, rows)
 			}
 			if john.Relationships[awayHannah] == nil || john.Narrative == nil || john.BusinessownerState == nil || john.RestockPolicy == nil {

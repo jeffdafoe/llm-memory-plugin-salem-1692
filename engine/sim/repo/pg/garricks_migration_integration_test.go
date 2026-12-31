@@ -59,7 +59,7 @@ func garrickRows(t *testing.T, f *integrationFixture) (s string) {
 // They come in, a rerun changes nothing, two saves keep them, and the engine sees a sawyer
 // with his mill and stock, a woodcutter who works there too, and a way to work for both.
 func TestTheGarricksMoveIn_Integration(t *testing.T) {
-	f := newFixture(t)
+	f := beforeThings(t, newFixture(t))
 	ctx := t.Context()
 	if n := buryingCount(t, f, `SELECT count(*) FROM actor`); n != 0 {
 		t.Fatalf("a village without the sawmill got %d people", n)
@@ -87,6 +87,7 @@ func TestTheGarricksMoveIn_Integration(t *testing.T) {
 		t.Error("the rerun changed the village")
 	}
 
+	afterThings(t, f)
 	for range 2 {
 		w := loadBuryingWorld(ctx, t, f)
 		if err := SaveWorld(ctx, NewRepository(f.Pool), w.BuildCheckpointSnapshot()); err != nil {
@@ -156,7 +157,7 @@ func TestTheGarricksRefuse_Integration(t *testing.T) {
 		{"a lodger", "down", `UPDATE actor SET home_structure_id = '` + garrickCottage + `' WHERE id = '` + sawWalker + `'`, "somebody else lives"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			f := newFixture(t)
+			f := beforeThings(t, newFixture(t))
 			seedSawmillVillage(t, f)
 			script := readMigrationsFile(t, garricksUp)
 			if c.way == "down" {

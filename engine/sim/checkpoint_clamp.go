@@ -240,7 +240,7 @@ func clampInt64(v, lo, hi int64) int64 {
 //
 // Visitor actors are skipped (after their room dates, which the visitor row
 // keeps), and the reason is worth stating: ActorsRepo's SaveSnapshot filters them
-// out (VisitorState != nil), so a visitor's needs, inventory, relationships and schedule never reach actor_need / actor_inventory /
+// out (VisitorState != nil), so a visitor's needs, inventory, relationships and schedule never reach actor_need / thing /
 // actor_relationship / the actor row AT ALL. Clamping them would record — and
 // alarm on — corrections to values that are never persisted, which is a false
 // alarm on a surface whose whole worth is that it never cries wolf. The `visitor`
@@ -291,9 +291,9 @@ func clampActors(actors map[ActorID]*Actor, r *ClampReport) {
 			}
 		}
 
-		// actor_inventory.quantity (SMALLINT, CHECK > 0) and uses_left (INTEGER, CHECK NULL or > 0).
+		// thing.qty (INTEGER, CHECK > 0) and wear_left (INTEGER, CHECK NULL or > 0).
 		a.Goods.clampForSave(func(column string, kind ItemKind, was, is int) {
-			r.record("actor_inventory", column, key+"/"+string(kind), was, is)
+			r.record("thing", column, key+"/"+string(kind), was, is)
 		})
 
 		// actor_relationship.{interaction_count,dropped_fact_count} — INTEGER, both

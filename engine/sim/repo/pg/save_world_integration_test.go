@@ -251,7 +251,7 @@ func TestIntegration_SaveWorld_WornSparesRoundTrip(t *testing.T) {
 	f := newFixture(t)
 	repo := NewRepository(f.Pool)
 	const id = sim.ActorID("dddddddd-0000-0000-0000-000000001192")
-	// actor_inventory.item_kind FKs to item_kind(name).
+	// thing.kind FKs to item_kind(name).
 	if _, err := f.Pool.Exec(t.Context(),
 		`INSERT INTO item_kind (name, display_label, category) VALUES ('coat', 'Coat', 'clothing'), ('bread', 'Bread', 'food')`,
 	); err != nil {
@@ -308,7 +308,7 @@ func TestIntegration_SaveWorld_BoughtFromRoundTrip(t *testing.T) {
 	// NULL and not a stored year 1, which would load as the same zero time.
 	var noTime bool
 	if err := f.Pool.QueryRow(t.Context(),
-		`SELECT bought_at IS NULL FROM actor_inventory WHERE actor_id = $1 AND item_kind = 'hood'`, string(id),
+		`SELECT bought_at IS NULL FROM thing WHERE actor_id = $1 AND kind = 'hood'`, string(id),
 	).Scan(&noTime); err != nil || !noTime {
 		t.Errorf("hood: bought_at IS NULL = %v (%v), want true", noTime, err)
 	}

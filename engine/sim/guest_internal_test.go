@@ -29,7 +29,7 @@ func arrival(village, name string, home ActorID, trip int) GuestArrival {
 	id := map[string]string{"Salem": testSalemID, "Ipswich": testIpswichID}[village]
 	return GuestArrival{
 		Mark: GuestMark{VillageID: id, VillageName: village, HomeActorID: home, Trip: fmt.Sprintf("99999999-0000-4000-8000-%012d", trip)},
-		Name: name, Coins: 40, Pack: []AwayGoods{{Kind: "salt", Qty: 3}},
+		Name: name, Coins: 40, Pack: PackOf(Lot{Kind: "salt", Qty: 3}),
 	}
 }
 
@@ -167,11 +167,10 @@ func TestGuestArrives_Refusals(t *testing.T) {
 		"a village in his name":          func(in *GuestArrival, w *World) { in.Name = "John Ellis of Ipswich" },
 		"41 letters":                     func(in *GuestArrival, w *World) { in.Name = strings.Repeat("a", 41) },
 		"more coins than a purse holds":  func(in *GuestArrival, w *World) { in.Coins = math.MaxInt32 + 1 },
-		"more goods than a pack holds":   func(in *GuestArrival, w *World) { in.Pack[0].Qty = math.MaxInt16 + 1 },
+		"more goods than a pack holds":   func(in *GuestArrival, w *World) { in.Pack.Set("salt", math.MaxInt16+1) },
 		"a debt":                         func(in *GuestArrival, w *World) { in.Coins = -1 },
-		"goods nobody knows here":        func(in *GuestArrival, w *World) { in.Pack[0].Kind = "gold" },
-		"no goods":                       func(in *GuestArrival, w *World) { in.Pack[0].Qty = 0 },
-		"one kind twice":                 func(in *GuestArrival, w *World) { in.Pack = append(in.Pack, in.Pack[0]) },
+		"goods nobody knows here":        func(in *GuestArrival, w *World) { in.Pack.Add("gold", 1) },
+		"no goods":                       func(in *GuestArrival, w *World) { in.Pack = GoodsOf(map[ItemKind]int{"salt": -1}) },
 		"somebody here has his full name": func(in *GuestArrival, w *World) {
 			w.Actors["hannah"].DisplayName = "John Ellis of Salem"
 		},

@@ -502,7 +502,7 @@ func TestTheLettersOfAList(t *testing.T) {
 	c.salem.do(BringBackForTest(crowdID(1), c.now)) // N8: he is called home
 	a := w.AwayActors[crowdID(2)]
 	w.journeys.saved[a.ID].Away.Trip.Carries = 5 // what he has after a crash
-	w.comeHome(a, EndBack, 40, nil, c.now)       // N9: he has just come home, and that is not saved
+	w.comeHome(a, EndBack, 40, Goods{}, c.now)   // N9: he has just come home, and that is not saved
 	c.travel(c.salem, 5, 6)                      // and he is not saved either
 	delete(w.AwayActors, crowdID(3))             // nobody knows of him any more
 	delete(w.journeys.saved, crowdID(3))
@@ -601,7 +601,7 @@ func TestGoodsOfAList(t *testing.T) {
 		if c.said[journeyCarries] != 1 {
 			t.Errorf("they are said %d times", c.said[journeyCarries])
 		}
-		if pack := c.salem.w.AwayActors[crowdID(3)].Away.Pack; len(pack) != 1 || pack[0].Kind != "ale" || pack[0].Qty != 2 {
+		if pack := c.salem.w.AwayActors[crowdID(3)].Away.Pack; pack.Len() != 1 || pack.Count("ale") != 2 {
 			t.Errorf("his pack: %+v", pack)
 		}
 	})

@@ -72,7 +72,7 @@ func TestWoodpilesStopRefilling_Integration(t *testing.T) {
 	}
 	execAll(t, f, up)
 	check("no sawyer yet", 4, 2, 4, 0)
-	execAll(t, f, readMigrationsFile(t, garricksUp))
+	runBeforeThings(t, f, garricksUp)
 	for range 2 {
 		execAll(t, f, up)
 		check("with the sawyer", 1, 1, 1, 1)
@@ -191,7 +191,8 @@ func TestTheBuyersPiles_Integration(t *testing.T) {
 			fmt.Sprintf(`INSERT INTO actor_attribute (actor_id, slug, params) VALUES ('%s', 'merchant', '{"restock": [{"max": 6, "item": "firewood", "source": "buy"}]}')`, p.owner),
 			fmt.Sprintf(`INSERT INTO village_object (id, x, y, asset_id, display_name, owner_actor_id, snapshot_gen, placed_by) SELECT '%s', %d, -640, id, '%s', '%s', 7, 'home' FROM asset WHERE name = 'Bloomery Woodpile'`, p.id, 640+640*i, p.name, p.owner))
 	}
-	execAll(t, f, readMigrationsFile(t, garricksUp), readMigrationsFile(t, "LLM-1529-woodpiles_up.sql"))
+	runBeforeThings(t, f, garricksUp)
+	execAll(t, f, readMigrationsFile(t, "LLM-1529-woodpiles_up.sql"))
 	w := loadBuryingWorld(t.Context(), t, f)
 	for i, p := range places {
 		var pile *sim.VillageObject
@@ -262,7 +263,7 @@ func TestTheMillersPile_Integration(t *testing.T) {
 		pile   = "db542217-2f17-4874-83f6-6300e770bf12"
 		miller = "019d0000-0000-7000-8000-000000001532"
 	)
-	f := newFixture(t)
+	f := beforeThings(t, newFixture(t))
 	seedSawmillVillage(t, f)
 	execAll(t, f,
 		`INSERT INTO actor (id, display_name, llm_memory_agent, current_x, current_y) VALUES ('`+miller+`', 'Test Miller', 'test-miller', 90, -60)`,
@@ -276,6 +277,7 @@ func TestTheMillersPile_Integration(t *testing.T) {
 		t.Errorf("up and down left something:\n got %s\nwant %s", got, was)
 	}
 	execAll(t, f, readMigrationsFile(t, garricksUp), up)
+	afterThings(t, f)
 
 	w := loadBuryingWorld(t.Context(), t, f)
 	o := w.VillageObjects[pile]
@@ -322,8 +324,8 @@ func TestTheBuyersPilesKeepClear_Integration(t *testing.T) {
 			`INSERT INTO actor_attribute (actor_id, slug, params) VALUES ('`+garrickWright+`', 'merchant', '{"restock": [{"max": 6, "item": "firewood", "source": "buy"}]}')`,
 			`INSERT INTO village_object (id, x, y, asset_id, display_name, owner_actor_id, snapshot_gen, placed_by) SELECT '`+inn+`', 640, -640, id, 'Inn', '`+garrickWright+`', 7, 'home' FROM asset WHERE name = 'Bloomery Woodpile'`,
 			`DELETE FROM village_object WHERE id = '`+garrickWorkshop+`'`,
-			`UPDATE actor SET current_x = 24, current_y = -19 WHERE id = '`+sawWalker+`'`,
-			readMigrationsFile(t, garricksUp))
+			`UPDATE actor SET current_x = 24, current_y = -19 WHERE id = '`+sawWalker+`'`)
+		runBeforeThings(t, f, garricksUp)
 		return f
 	}
 	up, down := readMigrationsFile(t, "LLM-1529-woodpiles_up.sql"), readMigrationsFile(t, "LLM-1529-woodpiles_down.sql")

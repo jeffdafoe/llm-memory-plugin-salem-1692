@@ -41,7 +41,7 @@ func TestVillageTravelers(t *testing.T) {
 		held.HomeActorID, held.Trip = "hannah-at-home", trip+"0"
 		w.AwayActors["held"] = &sim.Actor{ID: "held", DisplayName: "Hannah Boggs of Beverly", Kind: sim.KindNPCShared, Guest: &held, Away: &sim.AwayRecord{Status: sim.AwayHeld, Since: since}}
 		w.AwayActors["josiah"].Away.Trip = &sim.Trip{ID: trip, VillageID: beverly, VillageName: "Beverly"}
-		w.AwayActors["josiah"].Away.Coins, w.AwayActors["josiah"].Away.Pack = 7, []sim.AwayGoods{{Kind: "ale", Qty: 2}, {Kind: "nail", Qty: 60, Worn: []int{1}}}
+		w.AwayActors["josiah"].Away.Coins, w.AwayActors["josiah"].Away.Pack = 7, sim.PackOf(sim.Lot{Kind: "ale", Qty: 2}, sim.Lot{Kind: "nail", Qty: 60, Worn: []int{1}})
 		w.Actors["guest"].Coins = 12
 		w.Actors["guest"].Goods = sim.GoodsOf(map[sim.ItemKind]int{"ale": 3, "bread": 0})
 		w.AwayActors["held"].Coins = 5
@@ -80,7 +80,7 @@ func crowdOf(t *testing.T, salem, beverly *sim.World, n int) {
 				id, trip := sim.ActorID(fmt.Sprintf("55555555-5555-4555-8555-%012d", k)), fmt.Sprintf("44444444-4444-4444-8444-%012d", k)
 				if i == 0 {
 					w.AwayActors[id] = &sim.Actor{ID: id, DisplayName: "Tobias Reed", Kind: sim.KindNPCShared, Away: &sim.AwayRecord{
-						Status: sim.AwayTraveling, Since: since, Coins: k, Pack: []sim.AwayGoods{{Kind: "ale", Qty: 2}, {Kind: "bread", Qty: 1}},
+						Status: sim.AwayTraveling, Since: since, Coins: k, Pack: sim.PackOf(sim.Lot{Kind: "ale", Qty: 2}, sim.Lot{Kind: "bread", Qty: 1}),
 						Trip: &sim.Trip{ID: trip, VillageID: crowdBeverly, VillageName: "Beverly"}}}
 					continue
 				}

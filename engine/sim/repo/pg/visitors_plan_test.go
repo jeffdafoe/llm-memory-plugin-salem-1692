@@ -21,8 +21,9 @@ func TestVisitorPlanRoundTrip(t *testing.T) {
 	roomExpiry := time.Now().UTC().Add(8 * time.Hour)
 	created := time.Now().UTC().Add(-time.Hour)
 	a := &sim.Actor{
-		ID:    "vstr-00001234",
-		Goods: sim.GoodsOf(map[sim.ItemKind]int{"cheese": 3, "ale": 2, "coat": 1, "skillet": 1}).WithGarmentWear(map[sim.ItemKind]int{"coat": 240}).WithSpares(map[sim.ItemKind][]int{"skillet": {3}}),
+		ID: "vstr-00001234",
+		Goods: sim.GoodsOf(map[sim.ItemKind]int{"cheese": 3, "ale": 2, "coat": 1, "skillet": 1}).WithWear(map[sim.ItemKind]int{"coat": 240}).WithSpares(map[sim.ItemKind][]int{"skillet": {3}}).
+			WithBought(map[sim.ItemKind]sim.Purchase{"ale": {Seller: "John Ellis", At: roomExpiry}}),
 		Coins: 42,
 		// LLM-1192: a restart does not make worn goods new.
 		RoomAccess: map[sim.RoomAccessKey]*sim.RoomAccess{
@@ -81,8 +82,11 @@ func TestVisitorPlanRoundTrip(t *testing.T) {
 	if lv.Goods.Count("cheese") != 3 || lv.Goods.Count("ale") != 2 {
 		t.Errorf("Inventory = %v; want cheese:3 ale:2", lv.Goods.Counts())
 	}
-	if lv.Goods.Row("coat").GarmentLeft != 240 || !slices.Equal(lv.Goods.Row("skillet").Spares, []int{3}) {
+	if lv.Goods.Row("coat").Left != 240 || !slices.Equal(lv.Goods.Row("skillet").Spares, []int{3}) {
 		t.Errorf("wear = %v / %v; want coat:240 and skillet:[3]", lv.Goods.Row("coat"), lv.Goods.Row("skillet"))
+	}
+	if b := lv.Goods.Row("ale").Bought; b.Seller != "John Ellis" || !b.At.Equal(roomExpiry) {
+		t.Errorf("the ale was bought of %+v, want of John Ellis", b)
 	}
 	g := lv.RoomAccess[sim.RoomAccessKey{RoomID: 5, Source: sim.AccessSourceLedger}]
 	if g == nil || g.LedgerID != 12 || !g.Active || g.ExpiresAt == nil || !g.ExpiresAt.Equal(roomExpiry) {

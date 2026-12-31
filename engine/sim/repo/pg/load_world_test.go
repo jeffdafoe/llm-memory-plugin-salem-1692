@@ -256,10 +256,16 @@ func (o fakeRepoOpts) build() sim.Repository {
 		// rehydrate both nil-tolerate the tier (treat it as "no returners"), so this
 		// exercises that partially-wired-repo path. The real persistence is covered by
 		// the pg recurring_visitors integration tests. (LLM-372)
+		Things:        fakeThings{},
 		ActionLog:     fakeActionLog{},
 		TickTelemetry: fakeTickTelemetry{},
 	}
 }
+
+type fakeThings struct{ out []sim.PlacedThing }
+
+func (f fakeThings) LoadAll(context.Context) ([]sim.PlacedThing, error)            { return f.out, nil }
+func (f fakeThings) SaveSnapshot(context.Context, sim.Tx, []sim.PlacedThing) error { return nil }
 
 // --- LoadWorld -------------------------------------------------------------
 
@@ -397,6 +403,7 @@ func TestLoadWorld_NotImpl_Required_HardFails(t *testing.T) {
 		VillageObjects:       fakeVillageObjects{out: map[sim.VillageObjectID]*sim.VillageObject{}},
 		LaborContracts:       fakeLaborContracts{out: map[sim.LaborID]*sim.LaborOffer{}},
 		Visitors:             fakeVisitors{out: map[sim.ActorID]*sim.LoadedVisitor{}},
+		Things:               fakeThings{},
 		ActionLog:            fakeActionLog{},
 		TickTelemetry:        fakeTickTelemetry{},
 	}
@@ -1024,6 +1031,7 @@ func TestLoadWorld_ActorHuddleReconciliation_SkippedWhenHuddlesNotImpl(t *testin
 		VillageObjects:       fakeVillageObjects{out: map[sim.VillageObjectID]*sim.VillageObject{}},
 		LaborContracts:       fakeLaborContracts{out: map[sim.LaborID]*sim.LaborOffer{}},
 		Visitors:             fakeVisitors{out: map[sim.ActorID]*sim.LoadedVisitor{}},
+		Things:               fakeThings{},
 		ActionLog:            fakeActionLog{},
 		TickTelemetry:        fakeTickTelemetry{},
 	}
@@ -1065,6 +1073,7 @@ func TestLoadWorld_ActorStructureRefs_SkippedWhenStructuresNotImpl(t *testing.T)
 		VillageObjects:       fakeVillageObjects{out: map[sim.VillageObjectID]*sim.VillageObject{}},
 		LaborContracts:       fakeLaborContracts{out: map[sim.LaborID]*sim.LaborOffer{}},
 		Visitors:             fakeVisitors{out: map[sim.ActorID]*sim.LoadedVisitor{}},
+		Things:               fakeThings{},
 		ActionLog:            fakeActionLog{},
 		TickTelemetry:        fakeTickTelemetry{},
 	}
@@ -1098,6 +1107,7 @@ func TestLoadWorld_ActorReconciliation_SkippedWhenActorsNotImpl(t *testing.T) {
 		VillageObjects:       fakeVillageObjects{out: map[sim.VillageObjectID]*sim.VillageObject{}},
 		LaborContracts:       fakeLaborContracts{out: map[sim.LaborID]*sim.LaborOffer{}},
 		Visitors:             fakeVisitors{out: map[sim.ActorID]*sim.LoadedVisitor{}},
+		Things:               fakeThings{},
 		ActionLog:            fakeActionLog{},
 		TickTelemetry:        fakeTickTelemetry{},
 	}

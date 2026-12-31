@@ -326,7 +326,7 @@ func TestWorkInHand_ToolWithOneUseLeft(t *testing.T) {
 	snap, _ := millWorkInHandFixture(0, 0)
 	cook := &sim.ActorSnapshot{
 		DisplayName: "John Ellis",
-		Goods:       sim.GoodsOf(map[sim.ItemKind]int{"skillet": 1, "meat": 6}).WithToolWear(map[sim.ItemKind]int{"skillet": 1}),
+		Goods:       sim.GoodsOf(map[sim.ItemKind]int{"skillet": 1, "meat": 6}).WithWear(map[sim.ItemKind]int{"skillet": 1}),
 		RestockPolicy: &sim.RestockPolicy{Restock: []sim.RestockEntry{
 			{Item: "fried_meat", Source: sim.RestockSourceProduce, Max: 20},
 		}},

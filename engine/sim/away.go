@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"log"
 	"maps"
-	"slices"
 	"time"
 )
 
@@ -51,7 +50,7 @@ type AwayRecord struct {
 	Status AwayStatus
 	Since  time.Time
 	Coins  int
-	Pack   []AwayGoods // by kind, each kind once
+	Pack   Goods
 	// Trip is his journey to another village, nil for somebody whom an operator took out of
 	// the village without one.
 	Trip *Trip
@@ -68,9 +67,6 @@ type Trip struct {
 	HeardAt                time.Time // when that village last said anything of him
 }
 
-// AwayGoods is one kind of good in the pack of a person who is away.
-type AwayGoods = Lot
-
 // Clone copies the record with its goods. nil stays nil.
 func (r *AwayRecord) Clone() *AwayRecord {
 	if r == nil {
@@ -81,11 +77,7 @@ func (r *AwayRecord) Clone() *AwayRecord {
 		trip := *r.Trip
 		cp.Trip = &trip
 	}
-	cp.Pack = slices.Clone(r.Pack)
-	for i := range cp.Pack {
-		cp.Pack[i].Worn = slices.Clone(cp.Pack[i].Worn)
-	}
-	return &cp
+	return &cp // no change of a pack reaches a copy of it
 }
 
 // everybody is World.Actors together with World.AwayActors, for a check that must agree

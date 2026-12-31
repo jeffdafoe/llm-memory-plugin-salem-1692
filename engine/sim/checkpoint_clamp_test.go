@@ -34,7 +34,7 @@ func TestClamp_CleanSnapshotIsUntouched(t *testing.T) {
 	a.ScheduleStartMin, a.ScheduleEndMin = &start, &end
 	a.Needs = map[sim.NeedKey]int{"hunger": 0, "thirst": 24}
 	a.Goods = sim.GoodsOf(map[sim.ItemKind]int{"bread": 1})
-	a.Goods = a.Goods.WithToolWear(map[sim.ItemKind]int{"axe": 1})
+	a.Goods = a.Goods.WithWear(map[sim.ItemKind]int{"axe": 1})
 
 	report := snapshotWith(a).ClampToPersistable()
 
@@ -93,29 +93,29 @@ func TestClamp_ProjectsEachRangedField(t *testing.T) {
 					t.Errorf("bread = %d, want 0", a.Goods.Count("bread"))
 				}
 			},
-			wantTable: "actor_inventory", wantField: "quantity", wantFromTo: [2]string{"-3", "0"},
+			wantTable: "thing", wantField: "qty", wantFromTo: [2]string{"-3", "0"},
 		},
 		{
-			name:   "inventory above SMALLINT",
+			name:   "more of a kind than a pack holds",
 			mutate: func(a *sim.Actor) { a.Goods = sim.GoodsOf(map[sim.ItemKind]int{"bread": 40000}) },
 			check: func(t *testing.T, a *sim.Actor) {
 				if a.Goods.Count("bread") != 32767 {
-					t.Errorf("bread = %d, want 32767 (the column is SMALLINT; pgx refuses to encode 40000)", a.Goods.Count("bread"))
+					t.Errorf("bread = %d, want 32767", a.Goods.Count("bread"))
 				}
 			},
-			wantTable: "actor_inventory", wantField: "quantity", wantFromTo: [2]string{"40000", "32767"},
+			wantTable: "thing", wantField: "qty", wantFromTo: [2]string{"40000", "32767"},
 		},
 		{
 			name: "spent tool wear",
 			mutate: func(a *sim.Actor) {
-				a.Goods = sim.GoodsOf(map[sim.ItemKind]int{"axe": 1}).WithToolWear(map[sim.ItemKind]int{"axe": -1})
+				a.Goods = sim.GoodsOf(map[sim.ItemKind]int{"axe": 1}).WithWear(map[sim.ItemKind]int{"axe": -1})
 			},
 			check: func(t *testing.T, a *sim.Actor) {
-				if a.Goods.Row("axe").ToolLeft != 1 {
-					t.Errorf("axe wear = %d, want 1", a.Goods.Row("axe").ToolLeft)
+				if a.Goods.Row("axe").Left != 1 {
+					t.Errorf("axe wear = %d, want 1", a.Goods.Row("axe").Left)
 				}
 			},
-			wantTable: "actor_inventory", wantField: "uses_left", wantFromTo: [2]string{"-1", "1"},
+			wantTable: "thing", wantField: "wear_left", wantFromTo: [2]string{"-1", "1"},
 		},
 		{
 			name: "negative interaction count",

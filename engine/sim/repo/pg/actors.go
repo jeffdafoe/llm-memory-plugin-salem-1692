@@ -19,11 +19,11 @@ import (
 //
 // SaveSnapshot uses the generation-marker pattern (Slice 9/10/11/12/13
 // precedent — see
-// `shared/notes/codebase/salem-engine-v2/pg-snapshot-pattern`). Six
+// `shared/notes/codebase/salem-engine-v2/pg-snapshot-pattern`). Five
 // tiers as of Slice 2 (ZBBS-WORK-244): parent `actor`, `actor_need`,
-// `actor_inventory`, plus the continuity layer `actor_relationship`,
+// plus the continuity layer `actor_relationship`,
 // `actor_narrative_state`, `npc_acquaintance`. Each tier owns its own
-// sequence; the parent's single advisory lock covers all six — child
+// sequence; the parent's single advisory lock covers all of them — child
 // tables never SaveSnapshot independently.
 //
 // The continuity tier (Slice 2) persists what the consolidation
@@ -159,16 +159,6 @@ SELECT
 const loadAllNeedsSQLA = `
 SELECT actor_id::text, key, value
   FROM actor_need`
-
-// loadAllInventorySQLA selects every actor_inventory row. uses_left is the
-// durable-tool wear on the in-use unit (LLM-330) — NULL for ordinary stock
-// and for a tool no execution has worn yet. worn_minutes_left is its garment
-// sibling (LLM-422) — worked minutes left on the in-use garment unit, NULL for
-// a fresh garment and every non-garment.
-const loadAllInventorySQLA = `
-SELECT actor_id::text, item_kind, quantity, uses_left, worn_minutes_left, worn_spares,
-       bought_from, bought_at
-  FROM actor_inventory`
 
 // upsertSQLA writes one actor row. Column list = v2-owned subset only
 // (ON CONFLICT touches only listed columns; anything unlisted keeps its
@@ -318,38 +308,14 @@ ON CONFLICT (actor_id, key) DO UPDATE SET
     value        = EXCLUDED.value,
     snapshot_gen = EXCLUDED.snapshot_gen`
 
-// upsertInventorySQLA writes one actor_inventory row. PK is
-// (actor_id, item_kind). quantity > 0 enforced by table CHECK plus
-// repo-side pre-pass (zero-qty entries dropped before this Exec).
-// uses_left is the durable-tool wear on the in-use unit (LLM-330),
-// NULL for ordinary stock / an unworn tool. worn_minutes_left is its
-// garment sibling (LLM-422), NULL for a fresh garment / non-garment.
-const upsertInventorySQLA = `
-INSERT INTO actor_inventory (
-    actor_id, item_kind, quantity, uses_left, worn_minutes_left, worn_spares, snapshot_gen,
-    bought_from, bought_at
-) VALUES (
-    $1, $2, $3, $4, $5, $6, $7, $8, $9
-)
-ON CONFLICT (actor_id, item_kind) DO UPDATE SET
-    quantity          = EXCLUDED.quantity,
-    uses_left         = EXCLUDED.uses_left,
-    worn_minutes_left = EXCLUDED.worn_minutes_left,
-    worn_spares       = EXCLUDED.worn_spares,
-    bought_from       = EXCLUDED.bought_from,
-    bought_at         = EXCLUDED.bought_at,
-    snapshot_gen      = EXCLUDED.snapshot_gen`
-
 const deleteStaleSQLA = `DELETE FROM actor             WHERE snapshot_gen < $1`
 const deleteStaleNeedSQLA = `DELETE FROM actor_need        WHERE snapshot_gen < $1`
-const deleteStaleInvSQLA = `DELETE FROM actor_inventory   WHERE snapshot_gen < $1`
 
 const nextGenSQLA = `SELECT nextval('actor_snapshot_gen_seq')`
 const nextGenNeedSQLA = `SELECT nextval('actor_need_snapshot_gen_seq')`
-const nextGenInvSQLA = `SELECT nextval('actor_inventory_snapshot_gen_seq')`
 
 // advisoryLockSQLA is the single global lock for the actor aggregate
-// (all six tiers). Same pattern as Slice 11/12.
+// (all its tiers). Same pattern as Slice 11/12.
 // Multi-realm upgrade path: replace 0 with hashtext($realm_id).
 const advisoryLockSQLA = `SELECT pg_advisory_xact_lock(hashtext('actor_snapshot'), 0)`
 
@@ -594,7 +560,7 @@ const deleteStaleKnownPlaceSQLA = `DELETE FROM actor_known_place   WHERE snapsho
 
 const nextGenKnownPlaceSQLA = `SELECT nextval('actor_known_place_snapshot_gen_seq')`
 
-// LoadAll loads every actor row plus its needs and inventory children.
+// LoadAll loads every actor row plus its needs and its other children.
 //
 // Runs against the pool directly (no Tx — read-only restart path).
 // Relies on LoadAll running before the world goroutine starts and
@@ -837,9 +803,6 @@ func (r *ActorsRepo) LoadAll(ctx context.Context) (map[sim.ActorID]*sim.Actor, e
 	if err := r.loadAllNeeds(ctx, out); err != nil {
 		return nil, err
 	}
-	if err := r.loadAllInventory(ctx, out); err != nil {
-		return nil, err
-	}
 	if err := r.loadAllRelationships(ctx, out); err != nil {
 		return nil, err
 	}
@@ -859,9 +822,6 @@ func (r *ActorsRepo) LoadAll(ctx context.Context) (map[sim.ActorID]*sim.Actor, e
 		return nil, err
 	}
 	if err := r.loadAllKnownPlaces(ctx, out); err != nil {
-		return nil, err
-	}
-	if err := r.loadAllAwayItems(ctx, out); err != nil {
 		return nil, err
 	}
 	if err := r.loadAllVisits(ctx, out); err != nil {
@@ -900,50 +860,6 @@ func (r *ActorsRepo) loadAllNeeds(ctx context.Context, actors map[sim.ActorID]*s
 	}
 	if err := rows.Err(); err != nil {
 		return fmt.Errorf("pg actors LoadAll needs iter: %w", err)
-	}
-	return nil
-}
-
-// loadAllInventory reads every actor_inventory row and attaches it to
-// the parent actor's Inventory map. Orphan rows return an error.
-func (r *ActorsRepo) loadAllInventory(ctx context.Context, actors map[sim.ActorID]*sim.Actor) error {
-	rows, err := r.pool.Query(ctx, loadAllInventorySQLA)
-	if err != nil {
-		return fmt.Errorf("pg actors LoadAll inventory query: %w", err)
-	}
-	defer rows.Close()
-
-	for rows.Next() {
-		var (
-			actorID  string
-			itemKind string
-			quantity int
-			usesLeft *int
-			wornLeft *int
-			spares   []int
-			seller   *string
-			boughtAt *time.Time
-		)
-		if err := rows.Scan(&actorID, &itemKind, &quantity, &usesLeft, &wornLeft, &spares, &seller, &boughtAt); err != nil {
-			return fmt.Errorf("pg actors LoadAll inventory scan: %w", err)
-		}
-		parent, ok := actors[sim.ActorID(actorID)]
-		if !ok {
-			return fmt.Errorf("pg actors LoadAll: orphan inventory row actor_id=%s item_kind=%s (parent missing — schema drift or out-of-band write)",
-				actorID, itemKind)
-		}
-		row := sim.StoredGood{Qty: quantity, Spares: spares, Bought: sim.Purchase{Seller: deref(seller), At: derefTime(boughtAt)}}
-		// NULL or a non-positive value means that the unit in use is like new.
-		if usesLeft != nil {
-			row.ToolLeft = max(*usesLeft, 0)
-		}
-		if wornLeft != nil {
-			row.GarmentLeft = max(*wornLeft, 0)
-		}
-		parent.Goods.Restore(sim.ItemKind(itemKind), row)
-	}
-	if err := rows.Err(); err != nil {
-		return fmt.Errorf("pg actors LoadAll inventory iter: %w", err)
 	}
 	return nil
 }
@@ -1551,7 +1467,7 @@ func (r *ActorsRepo) loadAllKnownPlaces(ctx context.Context, actors map[sim.Acto
 //  0. Pre-pass validation: nil entries, empty/whitespace IDs, map-key
 //     vs a.ID mismatch, empty DisplayName/State,
 //     half-set / out-of-range schedule, need values out of range,
-//     empty need-key / inventory-kind, negative inventory, empty
+//     empty need-key, empty
 //     relationship peer key, self-relationship, negative relationship
 //     counts, empty / over-length acquaintance name, dwell-credit shape
 //     (source allowlist, remaining↔source pairing, dwell_delta < 0,
@@ -1559,13 +1475,13 @@ func (r *ActorsRepo) loadAllKnownPlaces(ctx context.Context, actors map[sim.Acto
 //     non-positive batch or remaining — LLM-319), room-access
 //     room>0 + source/ledger-id pairing + per-room single-source, empty
 //     attribute slug / over-length / invalid JSON params.
-//  1. Advisory lock — shared by all nine tables.
+//  1. Advisory lock — shared by all the tables.
 //     2-4.   actor  : nextval → UPSERT → DELETE stale (FK CASCADE drops
 //     children of absent parents). The in-flight production cycle
 //     (LLM-319) rides the actor row itself (production_item /
 //     production_batch_qty / production_remaining_seconds).
 //     5-7.   actor_need        : nextval → UPSERT → DELETE stale.
-//     8-10.  actor_inventory   : nextval → UPSERT (skip zero-qty) → DELETE.
+//     (8-10 were the goods, which ThingsRepo saves now.)
 //     11-13. actor_relationship: nextval → UPSERT (skip nil) → DELETE.
 //     14-16. actor_narrative_state: nextval → UPSERT (skip nil Narrative)
 //     → DELETE.
@@ -1574,7 +1490,7 @@ func (r *ActorsRepo) loadAllKnownPlaces(ctx context.Context, actors map[sim.Acto
 //     23-25. room_access        : nextval → UPSERT (skip nil) → DELETE.
 //     26-28. actor_attribute    : nextval → UPSERT → DELETE stale.
 //
-// Empty actors map: all nine gens still bump, no UPSERTs run, all nine
+// Empty actors map: all the gens still bump, no UPSERTs run, all the
 // DELETEs sweep their tables.
 //
 // nil actor entries surface as an error (structures.go precedent;
@@ -1588,7 +1504,7 @@ func (r *ActorsRepo) SaveSnapshot(ctx context.Context, tx sim.Tx, actors map[sim
 	// advisory lock, so validation failures don't block behind another
 	// in-flight checkpoint or take the lock unnecessarily. Catches shape
 	// bugs (empty IDs, map-key/a.ID mismatch, empty DisplayName, out-of-
-	// range schedule/need/inventory values) cleanly. Visitor filter ALSO
+	// range schedule/need values) cleanly. Visitor filter ALSO
 	// happens here: visitor actors don't need to satisfy the substrate
 	// rules for persisted actors.
 	//
@@ -1616,14 +1532,8 @@ func (r *ActorsRepo) SaveSnapshot(ctx context.Context, tx sim.Tx, actors map[sim
 		if a == nil {
 			return fmt.Errorf("pg actors SaveSnapshot: nil entry at map key=%s (use deletion via gen-marker absence, not nil)", key)
 		}
-		if a.VisitorState != nil {
-			continue // visitor actors filtered — see header comment
-		}
-		if a.FamiliarOf != "" {
-			continue // a familiar (LLM-800) is rebuilt from its owner's Wearing, never stored
-		}
-		if sim.IsMagistrateActorID(a.ID) {
-			continue // in the world only while the court sits (LLM-1323)
+		if !a.HasActorRow() {
+			continue // a visitor, among others — see the header comment
 		}
 		if strings.TrimSpace(string(a.ID)) == "" {
 			return fmt.Errorf("pg actors SaveSnapshot: empty ActorID (map key=%s)", key)
@@ -1663,26 +1573,6 @@ func (r *ActorsRepo) SaveSnapshot(ctx context.Context, tx sim.Tx, actors map[sim
 			}
 			if v < 0 || v > 24 {
 				return fmt.Errorf("pg actors SaveSnapshot: id=%s need=%s value=%d out of range [0,24]", a.ID, k, v)
-			}
-		}
-		// Goods: a negative quantity is a command-handler bug, and to drop it without a word would
-		// hide that. 0 is allowed, and the write step leaves it out. The wear left must be above 0
-		// where it is noted: a tool or garment without any is gone.
-		for kind, g := range a.Goods.Rows() {
-			if strings.TrimSpace(string(kind)) == "" {
-				return fmt.Errorf("pg actors SaveSnapshot: id=%s has empty inventory item kind", a.ID)
-			}
-			if g.Qty < 0 {
-				return fmt.Errorf("pg actors SaveSnapshot: id=%s inventory item=%s quantity=%d out of range (must be >= 0)",
-					a.ID, kind, g.Qty)
-			}
-			if g.ToolLeft < 0 {
-				return fmt.Errorf("pg actors SaveSnapshot: id=%s tool wear item=%s uses_left=%d out of range (must be > 0)",
-					a.ID, kind, g.ToolLeft)
-			}
-			if g.GarmentLeft < 0 {
-				return fmt.Errorf("pg actors SaveSnapshot: id=%s garment wear item=%s worn_minutes_left=%d out of range (must be > 0)",
-					a.ID, kind, g.GarmentLeft)
 			}
 		}
 		// Relationships: peer key non-empty, no self-row (matches the
@@ -1954,46 +1844,6 @@ func (r *ActorsRepo) SaveSnapshot(ctx context.Context, tx sim.Tx, actors map[sim
 		return fmt.Errorf("pg actors SaveSnapshot: delete stale need: %w", err)
 	}
 
-	// Step 8: inventory gen — independent tier.
-	var invGen int64
-	if err := tx.QueryRow(ctx, nextGenInvSQLA).Scan(&invGen); err != nil {
-		return fmt.Errorf("pg actors SaveSnapshot: nextval inventory: %w", err)
-	}
-
-	// Step 9: upsert each non-zero inventory entry. quantity > 0 is the
-	// CHECK invariant — zero-qty entries are deleted (the validation
-	// pre-pass already rejected negative quantities, so qty == 0 is
-	// the only skip case here). uses_left carries the durable-tool wear
-	// on the kind's in-use unit (LLM-330) — NULL when unworn; a wear
-	// entry without a live inventory row rides nothing and is dropped.
-	for _, a := range persisted {
-		for kind, qty := range a.Goods.Kinds() {
-			if qty == 0 {
-				continue
-			}
-			g := a.Goods.Row(kind)
-			if _, err := tx.Exec(ctx, upsertInventorySQLA,
-				string(a.ID),                // $1 actor_id
-				string(kind),                // $2 item_kind
-				qty,                         // $3 quantity
-				nilOnZero(g.ToolLeft),       // $4 uses_left: NULL for ordinary stock and a tool like new
-				nilOnZero(g.GarmentLeft),    // $5 worn_minutes_left: the same for a garment
-				g.Spares,                    // $6 worn_spares (nil → NULL)
-				invGen,                      // $7 snapshot_gen
-				nilOnEmpty(g.Bought.Seller), // $8 bought_from
-				nilOnZeroTime(g.Bought.At),  // $9 bought_at: NULL too when he was bought of more than once
-			); err != nil {
-				return fmt.Errorf("pg actors SaveSnapshot: upsert inventory actor=%s item=%s: %w", a.ID, kind, err)
-			}
-		}
-	}
-
-	// Step 10: prune absent inventory rows (catches consumed-to-zero
-	// entries that were skipped at step 9 plus item-removed entries).
-	if _, err := tx.Exec(ctx, deleteStaleInvSQLA, invGen); err != nil {
-		return fmt.Errorf("pg actors SaveSnapshot: delete stale inventory: %w", err)
-	}
-
 	// Step 11: relationship gen — independent tier (Slice 2).
 	var relGen int64
 	if err := tx.QueryRow(ctx, nextGenRelationshipSQLA).Scan(&relGen); err != nil {
@@ -2242,10 +2092,7 @@ func (r *ActorsRepo) SaveSnapshot(ctx context.Context, tx sim.Tx, actors map[sim
 		return fmt.Errorf("pg actors SaveSnapshot: delete stale known_place: %w", err)
 	}
 
-	// Step 35: what the people who are away took with them (LLM-1542).
-	if err := saveAwayItems(ctx, tx, persisted); err != nil {
-		return err
-	}
+	// Step 35: the journeys of our own people, and the visits of guests.
 	if err := saveJourneys(ctx, tx, persisted); err != nil {
 		return err
 	}

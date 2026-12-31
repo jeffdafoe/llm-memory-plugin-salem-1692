@@ -2,7 +2,6 @@ package sim
 
 import (
 	"fmt"
-	"math"
 	"slices"
 	"strings"
 	"time"
@@ -16,7 +15,8 @@ import (
 // "John Ellis" here and "John Ellis of Salem" there (guest.go). On the road each name is the
 // full one, and whoever gets it takes his own village off.
 
-// JourneyGoods is AwayGoods on the road.
+// JourneyGoods is one kind of good on the road. It is one row for each kind, also when a pack has
+// several things of it, so that a village with an older engine understands it.
 type JourneyGoods struct {
 	Kind     ItemKind  `json:"kind"`
 	Qty      int       `json:"qty"`
@@ -36,7 +36,7 @@ const tenYears = 10 * 365 * 24 * time.Hour
 
 // carriedBy is all that a person has with him: in the away record of somebody who is on a
 // journey or has left, else in his own row. a is not changed.
-func carriedBy(a *Actor) (coins int, pack []AwayGoods) {
+func carriedBy(a *Actor) (coins int, pack Goods) {
 	if a.isAway(AwayTraveling) || a.isAway(AwayLeft) {
 		return a.Away.Coins, a.Away.Pack
 	}
@@ -66,23 +66,24 @@ func (w *World) staysAtHome(kind ItemKind) bool {
 
 // goodsForTheRoad writes a pack for another village. names has the names that were looked up
 // already in this command, because each one is a look at everybody.
-func (w *World) goodsForTheRoad(pack []AwayGoods, names map[string]string) []JourneyGoods {
-	out := make([]JourneyGoods, 0, len(pack))
-	for _, g := range pack {
+func (w *World) goodsForTheRoad(pack Goods, names map[string]string) []JourneyGoods {
+	out := make([]JourneyGoods, 0, pack.Len())
+	for kind := range pack.Kinds() {
+		g := pack.Row(kind)
 		seller, known := names[g.Bought.Seller]
 		if !known {
 			seller = w.nameForTheRoad(g.Bought.Seller)
 			names[g.Bought.Seller] = seller
 		}
-		out = append(out, JourneyGoods{Kind: g.Kind, Qty: g.Qty, Worn: g.Worn[:min(len(g.Worn), maxWornCarried)], Seller: seller, BoughtAt: g.Bought.At})
+		out = append(out, JourneyGoods{Kind: kind, Qty: g.Qty, Worn: g.Spares[:min(len(g.Spares), maxWornCarried)], Seller: seller, BoughtAt: g.Bought.At})
 	}
 	return out
 }
 
 // goodsFromTheRoad reads a pack that another village sent. At most most of each kind are
 // taken. over is what was not.
-func (w *World) goodsFromTheRoad(goods []JourneyGoods, most int, now time.Time) (pack []AwayGoods, over []ActorInventoryRow) {
-	most = min(most, math.MaxInt16) // the column holds no more
+func (w *World) goodsFromTheRoad(goods []JourneyGoods, most int, now time.Time) (pack Goods, over []ActorInventoryRow) {
+	most = min(most, maxOfKind)
 	seen := map[ItemKind]bool{}
 	no := func(qty int, kind ItemKind) {
 		if len(over) <= maxGoodsNotTaken { // the list can be very long
@@ -91,7 +92,7 @@ func (w *World) goodsFromTheRoad(goods []JourneyGoods, most int, now time.Time) 
 	}
 	for _, g := range goods {
 		def := w.ItemKinds[g.Kind]
-		if len(pack) >= maxKindsCarried || def == nil || g.Qty <= 0 || seen[g.Kind] || w.staysAtHome(g.Kind) {
+		if pack.Len() >= maxKindsCarried || def == nil || g.Qty <= 0 || seen[g.Kind] || w.staysAtHome(g.Kind) {
 			no(g.Qty, g.Kind)
 			continue
 		}
@@ -104,7 +105,7 @@ func (w *World) goodsFromTheRoad(goods []JourneyGoods, most int, now time.Time) 
 		}
 		full := max(def.DurabilityUses, def.WearMinutes)
 		worn := slices.DeleteFunc(slices.Clone(g.Worn), func(left int) bool { return left <= 0 || left > full })
-		taken := AwayGoods{Kind: g.Kind, Qty: g.Qty, Bought: Purchase{Seller: w.nameFromTheRoad(g.Seller)}}
+		taken := Lot{Kind: g.Kind, Qty: g.Qty, Bought: Purchase{Seller: w.nameFromTheRoad(g.Seller)}}
 		if worn = worn[:min(len(worn), g.Qty)]; len(worn) > 0 {
 			taken.Worn = worn
 		}
@@ -112,7 +113,7 @@ func (w *World) goodsFromTheRoad(goods []JourneyGoods, most int, now time.Time) 
 		if ago := now.Sub(g.BoughtAt); taken.Bought.Seller != "" && ago >= 0 && ago < tenYears {
 			taken.Bought.At = g.BoughtAt.UTC()
 		}
-		pack = append(pack, taken)
+		pack.PutBack(taken)
 	}
 	return pack, over
 }

@@ -369,7 +369,7 @@ func TestReadyTime_InputsAlongTheWay(t *testing.T) {
 			s.Recipes["shovel"].Inputs = []sim.RecipeInput{{Item: "hammer", Qty: 1}}
 			a.RestockPolicy.Restock = append(a.RestockPolicy.Restock, sim.RestockEntry{Item: "hammer", Source: sim.RestockSourceProduce, Max: 3})
 			a.Goods.Set("hammer", 1)
-			a.Goods = a.Goods.WithToolWear(map[sim.ItemKind]int{"hammer": 1})
+			a.Goods = a.Goods.WithWear(map[sim.ItemKind]int{"hammer": 1})
 			readyOrder(s, 1, "shovel", 1)
 			readyOrder(s, 2, "hammer", 1)
 		}, []lotGood{{"shovel", 2}}, ReadyTime{When: "by about 2 in the afternoon tomorrow"}},
@@ -385,13 +385,13 @@ func TestReadyTime_InputsAlongTheWay(t *testing.T) {
 			s.ItemKinds["hammer"] = &sim.ItemKindDef{Name: "hammer", DisplayLabel: "hammer", DurabilityUses: 10}
 			s.Recipes["shovel"].Inputs = []sim.RecipeInput{{Item: "hammer", Qty: 1}}
 			a.Goods.Set("hammer", 1)
-			a.Goods = a.Goods.WithToolWear(map[sim.ItemKind]int{"hammer": 1})
+			a.Goods = a.Goods.WithWear(map[sim.ItemKind]int{"hammer": 1})
 		}, []lotGood{{"shovel", 2}}, ReadyTime{When: "by about 9 in the morning tomorrow", Short: []string{"hammer"}}},
 		{"a tool with two uses left makes both", func(s *sim.Snapshot, a *sim.ActorSnapshot) {
 			s.ItemKinds["hammer"] = &sim.ItemKindDef{Name: "hammer", DisplayLabel: "hammer", DurabilityUses: 10}
 			s.Recipes["shovel"].Inputs = []sim.RecipeInput{{Item: "hammer", Qty: 1}}
 			a.Goods.Set("hammer", 1)
-			a.Goods = a.Goods.WithToolWear(map[sim.ItemKind]int{"hammer": 2})
+			a.Goods = a.Goods.WithWear(map[sim.ItemKind]int{"hammer": 2})
 		}, []lotGood{{"shovel", 2}}, ReadyTime{When: "by about 9 in the morning tomorrow"}},
 		{"one good's speed input is the next one's makings: the faster time takes none of it", func(s *sim.Snapshot, a *sim.ActorSnapshot) {
 			a.Goods.Set("iron", 1)

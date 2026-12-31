@@ -44,7 +44,7 @@ type AwayPerson struct {
 	HomeStructureID StructureID
 	RoomAccess      map[RoomAccessKey]*RoomAccess // the rooms that stay his
 	Coins           int                           // the purse he took
-	Pack            []AwayGoods                   // the goods he took
+	Pack            Goods                         // the goods he took
 	Guest           *GuestMark                    // where he is from, for a guest who has gone home or is held
 	Trip            *Trip                         // which journey of our own person, and where to. nil without another village
 	Settled         bool                          // the home of a guest who has gone knows it
@@ -197,11 +197,9 @@ func packUp(a *Actor, coins int, take map[ItemKind]int, now time.Time) *AwayReco
 	a.Coins -= coins
 	for kind, qty := range take {
 		if lot, ok := a.Goods.Take(kind, qty); ok {
-			r.Pack = append(r.Pack, lot)
+			r.Pack.PutBack(lot)
 		}
 	}
-	// The order of a Go map is random. By kind, as the database gives them back.
-	slices.SortFunc(r.Pack, func(x, y AwayGoods) int { return cmp.Compare(x.Kind, y.Kind) })
 	return r
 }
 
@@ -239,8 +237,8 @@ func BringBack(id ActorID, now time.Time) Command {
 		if a.Coins > math.MaxInt32-a.Away.Coins {
 			return nil, ErrHoldingsOverflow
 		}
-		for _, g := range a.Away.Pack {
-			if a.Goods.Count(g.Kind) > math.MaxInt16-g.Qty {
+		for kind, qty := range a.Away.Pack.Kinds() {
+			if a.Goods.Count(kind) > maxOfKind-qty {
 				return nil, ErrHoldingsOverflow
 			}
 		}
@@ -251,13 +249,11 @@ func BringBack(id ActorID, now time.Time) Command {
 
 // putBackHome puts one of our own people into the village, with this purse and pack on top of
 // what stayed at home. The caller has checked that the columns can hold it.
-func (w *World) putBackHome(a *Actor, coins int, pack []AwayGoods, villageID string, now time.Time) {
+func (w *World) putBackHome(a *Actor, coins int, pack Goods, villageID string, now time.Time) {
 	gone := now.Sub(a.Away.Since)
 	delete(w.AwayActors, a.ID)
 	a.Coins += coins
-	for _, g := range pack {
-		a.Goods.PutBack(g)
-	}
+	a.Goods.PutAllBack(pack)
 	a.Away = nil
 
 	clearStateOfBeingHere(a) // a room that ended while he was gone has asked him for a turn

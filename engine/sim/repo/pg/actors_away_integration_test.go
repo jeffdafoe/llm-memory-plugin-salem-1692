@@ -140,10 +140,10 @@ func TestIntegration_Away_IsInEverySave(t *testing.T) {
 	v := newAwayVillage(t)
 	john := v.putAway(awayJohn, sim.AwayTraveling)
 	john.Away.Coins = 15
-	john.Away.Pack = []sim.AwayGoods{
-		{Kind: "coat", Qty: 2, Worn: []int{90, 30}},
-		{Kind: "salt", Qty: 3, Bought: sim.Purchase{Seller: "Silas Thorne", At: v.now.Add(-48 * time.Hour)}},
-	}
+	john.Away.Pack = sim.PackOf(
+		sim.Lot{Kind: "coat", Qty: 2, Worn: []int{90, 30}},
+		sim.Lot{Kind: "salt", Qty: 3, Bought: sim.Purchase{Seller: "Silas Thorne", At: v.now.Add(-48 * time.Hour)}},
+	)
 	if !sim.RecordChangeNotice(v.w, john, sim.OperatorNewsChange{Text: "The well is mended."}, v.now) {
 		t.Fatal("the notice was refused")
 	}
@@ -158,8 +158,14 @@ func TestIntegration_Away_IsInEverySave(t *testing.T) {
 		if got == nil || got.Away == nil {
 			t.Fatalf("%s restart: he is gone", when)
 		}
+		record := func(r *sim.AwayRecord) *sim.AwayRecord { // without the pack, whose fields are its own
+			r = r.Clone()
+			r.Pack = sim.Goods{}
+			return r
+		}
 		for what, pair := range map[string][2]any{
-			"away record":   {got.Away, want.Away},
+			"away record":   {record(got.Away), record(want.Away)},
+			"away pack":     {got.Away.Pack.Rows(), want.Away.Pack.Rows()},
 			"coins":         {got.Coins, want.Coins},
 			"goods":         {got.Goods.Rows(), want.Goods.Rows()},
 			"needs":         {got.Needs, want.Needs},
@@ -199,6 +205,9 @@ func inUTC(x any) any {
 				fix(rv.Elem())
 			}
 		case reflect.Struct:
+			if rv.Type() == reflect.TypeFor[sim.Goods]() {
+				return
+			}
 			if tm, ok := rv.Interface().(time.Time); ok {
 				rv.Set(reflect.ValueOf(tm.UTC()))
 				return
@@ -347,7 +356,7 @@ func TestIntegration_Away_ThingsChangeWhileHeIsAway(t *testing.T) {
 func TestIntegration_Away_AfterARollback(t *testing.T) {
 	v := newAwayVillage(t)
 	john := v.putAway(awayJohn, sim.AwayTraveling)
-	john.Away.Coins, john.Away.Pack = 15, []sim.AwayGoods{{Kind: "salt", Qty: 3}}
+	john.Away.Coins, john.Away.Pack = 15, sim.PackOf(sim.Lot{Kind: "salt", Qty: 3})
 	scene, err := sim.CreateScene("test", sim.NewStructureBound(awayStore), v.now).Fn(v.w)
 	if err != nil {
 		t.Fatal(err)
@@ -365,7 +374,7 @@ func TestIntegration_Away_AfterARollback(t *testing.T) {
 
 	v.start()
 	got := v.w.AwayActors[awayJohn]
-	if got == nil || v.w.Actors[awayJohn] != nil || got.Away.Coins != 15 || len(got.Away.Pack) != 1 {
+	if got == nil || v.w.Actors[awayJohn] != nil || got.Away.Coins != 15 || got.Away.Pack.Len() != 1 {
 		t.Fatalf("after the start: %+v, want him away with 15 coins and his salt", got)
 	}
 	if got.InsideStructureID != "" || got.InsideRoomID != 0 || got.CurrentHuddleID != "" || got.State != sim.StateIdle || got.SleepingUntil != nil {
@@ -456,7 +465,7 @@ func TestIntegration_Away_NightlyPush(t *testing.T) {
 func TestIntegration_Away_DownMigration(t *testing.T) {
 	v := newAwayVillage(t)
 	john := v.putAway(awayJohn, sim.AwayTraveling)
-	john.Away.Coins, john.Away.Pack = 15, []sim.AwayGoods{{Kind: "salt", Qty: 3}, {Kind: "flour", Qty: 5}, {Kind: "coat", Qty: 2, Worn: []int{9}}}
+	john.Away.Coins, john.Away.Pack = 15, sim.PackOf(sim.Lot{Kind: "salt", Qty: 3}, sim.Lot{Kind: "flour", Qty: 5}, sim.Lot{Kind: "coat", Qty: 2, Worn: []int{9}})
 	v.putAway(awayWendy, sim.AwayLeft)
 	v.save("with both gone")
 	dir, err := findMigrationsDir()
@@ -471,10 +480,13 @@ func TestIntegration_Away_DownMigration(t *testing.T) {
 		}
 		v.exec(string(sql))
 	}
+	beforeThings(t, v.f)
 	run("LLM-1542-away_up.sql")
+	afterThings(t, v.f)
 	if v.start(); v.w.AwayActors[awayJohn] == nil {
 		t.Fatal("the up, run again, brought him home")
 	}
+	beforeThings(t, v.f)
 	// More than a pack at home can hold: the down says so and changes nothing.
 	v.exec(`UPDATE actor_away_item SET quantity = 32760 WHERE item_kind = 'flour'`)
 	down, err := os.ReadFile(filepath.Join(dir, "LLM-1542-away_down.sql"))
@@ -502,6 +514,7 @@ func TestIntegration_Away_DownMigration(t *testing.T) {
 		t.Errorf("after the down he has %d coins, want 75", n)
 	}
 	run("LLM-1542-away_up.sql")
+	afterThings(t, v.f)
 	v.start()
 	john = v.w.Actors[awayJohn]
 	if john == nil || john.Coins != 75 || john.Goods.Len() != 4 {

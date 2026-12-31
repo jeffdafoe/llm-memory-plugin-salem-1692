@@ -51,7 +51,7 @@ func buildServiceWorld(t *testing.T) (*sim.World, func()) {
 		"hannah": {
 			ID: "hannah", DisplayName: "Hannah Boggs", Kind: sim.KindNPCShared, State: sim.StateIdle, Coins: 50,
 			InsideStructureID: "workshop", WorkStructureID: "inn",
-			Goods:         sim.GoodsOf(map[sim.ItemKind]int{"shirt": 1, "bread": 1}).WithGarmentWear(map[sim.ItemKind]int{"shirt": 300}),
+			Goods:         sim.GoodsOf(map[sim.ItemKind]int{"shirt": 1, "bread": 1}).WithWear(map[sim.ItemKind]int{"shirt": 300}),
 			Acquaintances: map[string]sim.Acquaintance{"Lewis Walker": {}},
 			RecentActions: sim.NewRingBuffer[sim.Action](4),
 		},

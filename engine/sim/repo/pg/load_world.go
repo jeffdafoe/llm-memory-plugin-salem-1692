@@ -213,6 +213,15 @@ func LoadWorld(ctx context.Context, repo sim.Repository, requireAllImpl bool) (*
 	}
 	if actorsLoaded {
 		w.PlaceLoadedActors(actors)
+		// LLM-1682: the goods go to their owners. A repo without this tier gives empty packs,
+		// and the first save would then delete every row, so that stops the start.
+		things, err := repo.Things.LoadAll(ctx)
+		if err != nil {
+			return nil, fmt.Errorf("pg LoadWorld: Things.LoadAll: %w", err)
+		}
+		if err := w.PlaceLoadedThings(things); err != nil {
+			return nil, fmt.Errorf("pg LoadWorld: %w", err)
+		}
 	}
 
 	env, phase, settings, envErr := repo.Environment.Load(ctx)

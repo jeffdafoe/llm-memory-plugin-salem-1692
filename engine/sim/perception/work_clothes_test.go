@@ -39,7 +39,7 @@ func workClothesSnapshot(inv, wear map[sim.ItemKind]int, state sim.ActorState) (
 		ScheduleEndMin:   &end,
 		Coins:            40,
 		Needs:            map[sim.NeedKey]int{},
-		Goods:            sim.GoodsOf(inv).WithGarmentWear(wear),
+		Goods:            sim.GoodsOf(inv).WithWear(wear),
 	}
 	seller := &sim.ActorSnapshot{
 		Kind:             sim.KindNPCStateful,

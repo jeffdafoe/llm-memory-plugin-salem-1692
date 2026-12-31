@@ -178,7 +178,7 @@ func (w *World) homeHears(from, kind string, b JourneyBody, now time.Time, step 
 // whatComesHome is what the host says that he has, as far as we take it. What is over the
 // limit for one journey, or unknown here, is left out with a line in the log. It is never an
 // error: he must be able to come home.
-func (w *World) whatComesHome(a *Actor, b JourneyBody, now time.Time) (int, []AwayGoods, []ActorInventoryRow) {
+func (w *World) whatComesHome(a *Actor, b JourneyBody, now time.Time) (int, Goods, []ActorInventoryRow) {
 	coins := min(max(b.Coins, 0), w.Settings.JourneyMaxCoins)
 	pack, lost := w.goodsFromTheRoad(b.Pack, w.Settings.JourneyMaxGoods, now)
 	over := goodsInWords(lost)
@@ -192,20 +192,17 @@ func (w *World) whatComesHome(a *Actor, b JourneyBody, now time.Time) (int, []Aw
 	return coins, pack, lost
 }
 
-// comeHome ends a journey. how is one of the End words. What the columns cannot hold is cut.
-func (w *World) comeHome(a *Actor, how string, coins int, pack []AwayGoods, now time.Time) {
+// comeHome ends a journey. how is one of the End words. What he cannot hold is cut: the fresh ones
+// first, so that a worn one stays the one that he had.
+func (w *World) comeHome(a *Actor, how string, coins int, pack Goods, now time.Time) {
 	t, j := a.Away.Trip, w.journeysNow(now)
 	coins = min(coins, max(0, math.MaxInt32-a.Coins))
-	fits := make([]AwayGoods, 0, len(pack))
-	for _, g := range pack {
-		if g.Qty = min(g.Qty, math.MaxInt16-a.Goods.Count(g.Kind)); g.Qty > 0 {
-			g.Worn = g.Worn[:min(len(g.Worn), g.Qty)]
-			fits = append(fits, g)
-		}
+	for kind, qty := range pack.Kinds() {
+		pack.Spend(kind, qty-max(0, maxOfKind-a.Goods.Count(kind)))
 	}
 	a.endVisit(t.ID, now)
-	w.tripEnded(t, how, purseOf(coins, fits), now)
-	w.putBackHome(a, coins, fits, t.VillageID, now.UTC())
+	w.tripEnded(t, how, purseOf(coins, pack), now)
+	w.putBackHome(a, coins, pack, t.VillageID, now.UTC())
 	delete(j.answered, t.ID)
 	delete(j.unleased, t.ID)
 	delete(j.there, t.ID)

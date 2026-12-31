@@ -39,7 +39,7 @@ func TestWornGarmentKinds(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := len(WornGarmentKinds(kinds, GoodsOf(tc.inventory).WithGarmentWear(tc.wear))); got != tc.want {
+			if got := len(WornGarmentKinds(kinds, GoodsOf(tc.inventory).WithWear(tc.wear))); got != tc.want {
 				t.Errorf("WornGarmentKinds = %d kinds, want %d", got, tc.want)
 			}
 		})
@@ -52,7 +52,7 @@ func TestWornGarmentKinds(t *testing.T) {
 func TestMendGarments(t *testing.T) {
 	kinds := mendingCatalog()
 	a := &Actor{
-		Goods: GoodsOf(map[ItemKind]int{"linens": 1, "coat": 1}).WithGarmentWear(map[ItemKind]int{"linens": 1200, "coat": 900}),
+		Goods: GoodsOf(map[ItemKind]int{"linens": 1, "coat": 1}).WithWear(map[ItemKind]int{"linens": 1200, "coat": 900}),
 	}
 	mended := MendGarments(kinds, a)
 	if len(mended) != 2 {
@@ -84,7 +84,7 @@ func mendingWorld(thread int) (*World, *Actor, *Actor) {
 	}
 	buyer := &Actor{
 		ID: "ezekiel", DisplayName: "Ezekiel Crane",
-		Goods: GoodsOf(map[ItemKind]int{"linens": 1}).WithGarmentWear(map[ItemKind]int{"linens": 1200}),
+		Goods: GoodsOf(map[ItemKind]int{"linens": 1}).WithWear(map[ItemKind]int{"linens": 1200}),
 	}
 	w := &World{
 		ItemKinds: mendingCatalog(),
@@ -188,7 +188,7 @@ func TestTransferOrderGoods_Mending(t *testing.T) {
 	t.Run("a resolved consumer other than the buyer rejects", func(t *testing.T) {
 		w, seller, buyer := mendingWorld(2)
 		other := &Actor{ID: "other", DisplayName: "Someone Else",
-			Goods: GoodsOf(map[ItemKind]int{"linens": 1}).WithGarmentWear(map[ItemKind]int{"linens": 500})}
+			Goods: GoodsOf(map[ItemKind]int{"linens": 1}).WithWear(map[ItemKind]int{"linens": 500})}
 		w.Actors[other.ID] = other
 		// ConsumerIDs pass the id check, but the resolved actor is someone else.
 		err := transferOrderGoods(w, mendingOrder(buyer.ID), seller, []*Actor{other}, at)

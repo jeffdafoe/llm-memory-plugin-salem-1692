@@ -44,7 +44,7 @@ func wearSoundCoat(a *Actor) {
 
 func wearThreadbareCoat(a *Actor) {
 	a.Goods = GoodsOf(map[ItemKind]int{"coat": 1})
-	a.Goods = a.Goods.WithGarmentWear(map[ItemKind]int{"coat": 60}) // 60 of 600, under the 20% line
+	a.Goods = a.Goods.WithWear(map[ItemKind]int{"coat": 60}) // 60 of 600, under the 20% line
 }
 
 func TestColdRatePerMinuteX100_Frost(t *testing.T) {

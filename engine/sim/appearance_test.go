@@ -72,14 +72,14 @@ func TestSnapshotAppearance_Clothes(t *testing.T) {
 		{"none, no post: not kept track of", nil, nil, "", ClothesSound},
 		{"none, with a post: worn out", nil, nil, "tavern", ClothesThreadbare},
 	} {
-		a := &ActorSnapshot{Kind: KindNPCStateful, WorkStructureID: c.post, Goods: GoodsOf(c.inv).WithGarmentWear(c.left)}
+		a := &ActorSnapshot{Kind: KindNPCStateful, WorkStructureID: c.post, Goods: GoodsOf(c.inv).WithWear(c.left)}
 		if got := SnapshotAppearance(appearanceSnap(0), "a", a).Clothes; got != c.want {
 			t.Errorf("%s: %v, want %v", c.name, got, c.want)
 		}
 	}
 	// A visiting clothier's stock is not what he has on.
 	factor := &ActorSnapshot{Kind: KindNPCShared, VisitorState: &VisitorState{Trade: &TradeErrand{}},
-		Goods: GoodsOf(map[ItemKind]int{"vest": 1}).WithGarmentWear(map[ItemKind]int{"vest": 5})}
+		Goods: GoodsOf(map[ItemKind]int{"vest": 1}).WithWear(map[ItemKind]int{"vest": 5})}
 	if got := SnapshotAppearance(appearanceSnap(0), "a", factor).Clothes; got != ClothesSound {
 		t.Errorf("a clothing seller: %v, want sound", got)
 	}
