@@ -206,6 +206,11 @@ func TestTownLaysIn(t *testing.T) {
 	}{
 		{"July, nothing laid in: the most of a day", july, nil, 20, 0},
 		{"July, all but five of it", july, func(w *World) { w.Environment.TownShare.SetAside = half - 5 }, 5, 0},
+		{"July, all but four: no way for so few", july, func(w *World) { w.Environment.TownShare.SetAside = half - 4 }, 0, 0},
+		{"July, the same, and a cart goes to the Colbys", july, func(w *World) {
+			w.Environment.TownShare.SetAside = half - 4
+			putWood(w, "colby", 0)
+		}, 4, 10},
 		{"July, all of it", july, func(w *World) { w.Environment.TownShare.SetAside = half }, 0, 0},
 		{"July, five on the cart", july, func(w *World) { w.Environment.TownShare.SetAside, w.Environment.Carts[ox].ShareWood = half-5, 5 }, 0, 0},
 		{"July, nobody is poor", july, func(w *World) { w.Actors["elizabeth"].Coins = 30 }, 0, 0},

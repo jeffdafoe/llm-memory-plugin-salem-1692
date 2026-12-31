@@ -83,6 +83,9 @@ func townLaysIn(w *World, rules HomeWoodRules, most int, now time.Time) (houses 
 	}
 	if rules.DaysToSpring == 0 && townPile(w) != nil {
 		share = max(min(wanted-w.Environment.TownShare.SetAside-shareWoodOnCarts(w), most), 0)
+		if share < townLaysInLeast && len(houses) == 0 {
+			share = 0 // the last few can wait for a cart that goes for more
+		}
 	}
 	return houses, share
 }
