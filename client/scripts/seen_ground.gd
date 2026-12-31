@@ -46,8 +46,13 @@ var _dark_in_block := PackedInt32Array()
 var _blocks_w := 0
 var _redraw_after := false
 
-## The engine's record as it came, for a land that comes after it: first, w, h, bits.
+## The engine's record while the page does not have its land yet: first, w, h, bits.
 var _record := {}
+## Whether his character opens the dark: from a login on, until it is over or the engine
+## says that he has no character here.
+var _looking := false
+## The tiles that he has seen since the engine was asked. Its answer can be from before.
+var _since_asked: Array[Vector2i] = []
 var _looked_from := NOWHERE
 ## The buildings that are still dark: the tiles of the picture ("part") and the tiles
 ## to open ("whole").
@@ -69,10 +74,13 @@ static func in_sight(from: Vector2i, tile: Vector2i, how_far: int) -> bool:
     var d := tile - from
     return d.x * d.x + d.y * d.y <= how_far * how_far + how_far
 
-## From now on it is dark where he has not been. Before a login there is nobody who
-## could have seen anything, and the login screen has the village behind it.
+## The engine is asked for the record, and from now on it is dark where he has not been.
+## Before a login there is nobody who could have seen anything, and the login screen has
+## the village behind it.
 func begin() -> void:
     _on = true
+    _looking = true
+    _since_asked.clear()
     visible = not _editing
 
 ## In the editor the whole village can be seen.
@@ -103,14 +111,16 @@ func set_land(first: Vector2i, w: int, h: int) -> void:
     _seen.resize(_w * _h)
     if not was["seen"].is_empty():
         _copy(was["first"], was["w"], was["h"], func(i: int) -> bool: return was["seen"][i] != 0)
-    _lay_record()
+    if not _record.is_empty() and _is_of_this_land():
+        _lay_record()
     _begin_again()
 
 ## Take the engine's record, the answer of GET /api/village/pc/seen, in the place of what
 ## was seen before. False for an answer that is none; then nothing changes.
 func take_record(answer: Dictionary) -> bool:
     for field in ["first_x", "first_y", "map_w", "map_h", "sight"]:
-        if not (answer.get(field) is float or answer.get(field) is int):
+        var number = answer.get(field)
+        if not (number is float or number is int) or absf(number) > 100000.0 or number != int(number):
             return false
     var w := int(answer["map_w"])
     var h := int(answer["map_h"])
@@ -122,21 +132,32 @@ func take_record(answer: Dictionary) -> bool:
     _record = {"first": Vector2i(int(answer["first_x"]), int(answer["first_y"])), "w": w, "h": h, "bits": bits}
     sight = mini(int(answer["sight"]), 64)
     _seen.fill(0)
-    _lay_record()
+    if not _seen.is_empty():
+        _lay_record()
+        for tile in _since_asked:
+            if Rect2i(_first, Vector2i(_w, _h)).has_point(tile):
+                _seen[_nearest(tile)] = 1
     _begin_again()
     return true
 
 ## Nobody has seen anything: a player without a character here, or another login.
 func forget() -> void:
+    _looking = false
+    _since_asked.clear()
     _record = {}
     _seen.fill(0)
     _begin_again()
 
+func _is_of_this_land() -> bool:
+    return _record["first"] == _first and _record["w"] == _w and _record["h"] == _h
+
+## The record goes on the land that is here. Once it is on its own land it is used up: if
+## some of that land goes and comes again, it is new to him, as for the engine.
 func _lay_record() -> void:
-    if _record.is_empty() or _seen.is_empty():
-        return
     var bits: PackedByteArray = _record["bits"]
     _copy(_record["first"], _record["w"], _record["h"], func(i: int) -> bool: return bits[i >> 3] & (1 << (i & 7)) != 0)
+    if _is_of_this_land():
+        _record = {}
 
 ## Mark as seen what another area has as seen. has gets a tile's place in that area.
 func _copy(first: Vector2i, w: int, h: int, has: Callable) -> void:
@@ -195,7 +216,7 @@ func tick(delta: float) -> void:
         _find_dark_buildings()
         _open_seen_buildings(true)
     var me: Node2D = world.placed_npcs.get(world.pc_actor_id, null)
-    if me != null and is_instance_valid(me):
+    if _looking and me != null and is_instance_valid(me):
         var tile := Vector2i((me.position / TILE).floor())
         if tile != _looked_from:
             _looked_from = tile
@@ -213,6 +234,7 @@ func look_from(tile: Vector2i) -> void:
             var i := (y - _first.y) * _w + x - _first.x
             if _seen[i] == 0 and in_sight(tile, Vector2i(x, y), sight):
                 _seen[i] = 1
+                _since_asked.append(Vector2i(x, y))
                 _open_tile(i)
                 something_new = true
     if something_new:

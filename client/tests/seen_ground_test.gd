@@ -16,6 +16,7 @@ const TESTS := [
     "_test_the_record",
     "_test_a_record_that_is_no_record",
     "_test_the_land_changes",
+    "_test_what_he_sees_while_the_engine_is_asked",
     "_test_walking_opens",
     "_test_a_tile_opens_slowly",
     "_test_squares_without_dark_are_not_drawn",
@@ -195,7 +196,7 @@ func _test_the_record() -> void:
 func _test_a_record_that_is_no_record() -> void:
     _check("a good one", _dark.take_record(_answer(FIRST, W, H, [Vector2i(3, 3)], 9)), true)
     var good := _answer(FIRST, W, H, [])
-    for change in [{"map_h": H + 30}, {"map_w": 0}, {"map_w": -W, "map_h": -H}, {"map_w": "x"}, {"map_w": 1e9}, {"sight": 0},
+    for change in [{"map_h": H + 30}, {"map_w": 0}, {"map_w": -W, "map_h": -H}, {"map_w": "x"}, {"map_w": 1e9}, {"map_w": W + 0.5}, {"first_x": -1e12}, {"sight": 0},
             {"sight": null}, {"first_x": "1"}, {"seen": ""}, {"seen": 4}, {"seen": null}]:
         var bad := good.duplicate()
         bad.merge(change, true)
@@ -217,7 +218,37 @@ func _test_the_land_changes() -> void:
     _check("the land has grown", [_dark_at(0, 0), _dark_at(29, 19), _dark_at(50, 43), _dark_at(-30, -15)], [false, false, false, true])
     _dark.set_land(FIRST, W, H)
     _check("and was taken back", [_dark_at(0, 0), _dark_at(50, 43), _dark_at(30, 19)], [false, false, true])
+    # A record of the land that is here, a strip taken away and made again.
+    _dark.take_record(_answer(FIRST, W, H, [Vector2i(0, 0), Vector2i(79, 0)]))
+    _dark.set_land(FIRST, W - 10, H)
+    _dark.set_land(FIRST, W, H)
+    _check("the new strip is new to him", [_dark_at(0, 0), _dark_at(79, 0)], [false, true])
+    # The record comes before its land.
+    _dark.set_land(FIRST, W - 10, H)
+    _dark.take_record(_answer(FIRST, W, H, [Vector2i(0, 0), Vector2i(79, 0)]))
+    _dark.set_land(FIRST, W, H)
+    _check("the land after the record", [_dark_at(0, 0), _dark_at(79, 0)], [false, false])
     _done("_test_the_land_changes")
+
+
+func _test_what_he_sees_while_the_engine_is_asked() -> void:
+    _dark.take_record(_answer(FIRST, W, H, [Vector2i(-15, 50)], 5))
+    _dark.begin()
+    var me := _person("me", Vector2i(10, 10))
+    _dark.tick(0.016)
+    me.position = _middle(Vector2i(40, 10))
+    _dark.tick(0.016)
+    _dark.take_record(_answer(FIRST, W, H, [Vector2i(3, 3)], 5))
+    _dark.tick(0.016)
+    _check("it is kept, and the rest is the engine's", [_dark_at(10, 10), _dark_at(40, 10), _dark_at(3, 3), _dark_at(-15, 50)], [false, false, false, true])
+    # The login is over, and his character still stands there.
+    _dark.forget()
+    _dark.tick(0.016)
+    _check("nobody looks round after a login", [_dark_at(40, 10), _dark_at(3, 3)], [true, true])
+    _dark.begin()
+    _dark.tick(0.016)
+    _check("the next one does", _dark_at(40, 10), false)
+    _done("_test_what_he_sees_while_the_engine_is_asked")
 
 
 func _test_walking_opens() -> void:
