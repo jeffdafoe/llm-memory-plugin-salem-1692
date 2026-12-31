@@ -49,6 +49,9 @@ type GivenLine struct {
 	Max  int
 }
 
+// hereOrAway is somebody of the village, also while he is in another one, nil for nobody.
+func (w *World) hereOrAway(id ActorID) *Actor { return cmp.Or(w.Actors[id], w.AwayActors[id]) }
+
 // canTake says if a could be the farmer of a field with these crops.
 func canTake(w *World, a *Actor, crops []PlantedCrop) bool {
 	if a == nil || !isAgentNPC(a) || a.VisitorState != nil || w.VillageObjects[VillageObjectID(a.WorkStructureID)] == nil {
@@ -100,7 +103,7 @@ func planGiveField(w *World, fieldID, key string, to ActorID, placedBy string, n
 	if err != nil {
 		return nil, err
 	}
-	taker, old := w.Actors[to], w.Actors[f.Owner]
+	taker, old := w.Actors[to], w.hereOrAway(f.Owner)
 	if to == f.Owner || !canTake(w, taker, f.Crops) {
 		if key != f.Key {
 			return nil, ErrFieldChanged // it may be his already
@@ -130,7 +133,7 @@ func planGiveField(w *World, fieldID, key string, to ActorID, placedBy string, n
 	}
 	canCome := site.checkFarmer(p, site.grid, tiles, taker)
 
-	if f.crib != nil {
+	if f.crib != nil && f.crib.OwnerActorID == f.Owner { // that of somebody else stays as it is
 		p.Given.Crib = "goes"
 		if _, other := otherCornField(w, f.Owner, fieldID); other && f.Owner != "" {
 			p.Given.Crib = "stays"
@@ -152,7 +155,10 @@ func planGiveField(w *World, fieldID, key string, to ActorID, placedBy string, n
 		})
 	}
 	sum := fnv.New64a()
-	fmt.Fprint(sum, f.Key, to, p.Given.Crib, p.Crib != nil, p.Given.Lines, p.Given.fresh)
+	fmt.Fprint(sum, f.Key, to, p.Given.Crib, p.Given.Lines, p.Given.fresh)
+	if p.Crib != nil {
+		fmt.Fprint(sum, p.Crib.AssetID, p.Crib.Pos)
+	}
 	p.Given.Key = fmt.Sprintf("%016x", sum.Sum64())
 	if key != f.Key && key != p.Given.Key {
 		return nil, ErrFieldChanged
@@ -212,9 +218,10 @@ func GiveField(fieldID, key string, to ActorID, placedBy string) Command {
 
 		news := objectNews{places: true}
 		parts := f.plants
-		if f.crib != nil && p.Given.Crib != "stays" {
+		switch p.Given.Crib {
+		case "goes":
 			parts = append(slices.Clone(parts), f.crib)
-		} else if f.crib != nil {
+		case "stays":
 			leaveCrib(w, f.crib, fieldID)
 			news.add(f.crib)
 		}
@@ -232,14 +239,12 @@ func GiveField(fieldID, key string, to ActorID, placedBy string) Command {
 // one does not know it any more, or he would go there from memory.
 func setOwner(w *World, obj *VillageObject, to ActorID, now time.Time) {
 	if obj.OwnerActorID != to {
-		for _, people := range []map[ActorID]*Actor{w.Actors, w.AwayActors} {
-			if old := people[obj.OwnerActorID]; old != nil {
-				delete(old.KnownPlaces, PlaceRef(obj.ID)) // on a nil map this does nothing
-			}
+		if old := w.hereOrAway(obj.OwnerActorID); old != nil {
+			delete(old.KnownPlaces, PlaceRef(obj.ID)) // on a nil map this does nothing
 		}
 	}
 	obj.OwnerActorID = to
-	seedOwnedSource(w.Actors[to], obj.ID, obj, now)
+	seedOwnedSource(w.hereOrAway(to), obj.ID, obj, now)
 }
 
 // leaveCrib takes a crib out of a field that goes away without it. Its farmer has other corn, and
@@ -278,7 +283,7 @@ func linesOf(out any) linesTaken {
 
 // takeBack takes the lines away again, but for one that somebody has set otherwise since.
 func (l linesTaken) takeBack(w *World) {
-	a := cmp.Or(w.Actors[l.actor], w.AwayActors[l.actor])
+	a := w.hereOrAway(l.actor)
 	for item, limit := range l.max {
 		if forageLimit(a, item) != limit {
 			continue

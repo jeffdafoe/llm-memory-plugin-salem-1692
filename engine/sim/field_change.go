@@ -129,7 +129,7 @@ func LookAtField(fieldID string) Command {
 			return nil, err
 		}
 		out := StandingField{FieldID: f.FieldID, Outline: f.Outline, Crops: f.Crops, Fence: f.Fence, Owner: f.Owner, Key: f.Key, Takers: fieldTakers(w, f)}
-		if farmer := w.Actors[f.Owner]; farmer != nil {
+		if farmer := w.hereOrAway(f.Owner); farmer != nil {
 			out.Farmer = farmer.DisplayName
 		}
 		return out, nil

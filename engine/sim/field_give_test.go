@@ -255,13 +255,29 @@ func TestGiveFieldOfCorn(t *testing.T) {
 		}
 		return r.(*sim.FieldPlan)
 	}
-	look()
+	if p := look(); p.Given.Crib != "" || p.Crib == nil {
+		t.Errorf("with the crib of somebody else: %+v, a new crib %v", p.Given, p.Crib)
+	}
+	f.give(oldCorn, ann) // and neither does the giving
 	f.do(func(w *sim.World) {
-		if o := w.VillageObjects["crib"]; o.OwnerActorID != cowID {
-			t.Errorf("after a look the crib is of %q", o.OwnerActorID)
+		if o := w.VillageObjects["crib"]; o.OwnerActorID != cowID || *o.Refreshes[0].AvailableQuantity != 400 {
+			t.Errorf("the crib is of %q", o.OwnerActorID)
 		}
-		w.VillageObjects["crib"].OwnerActorID = moses
 	})
+	if _, err := f.w.Send(sim.UndoField(f.last().ID)); err != nil {
+		t.Fatal(err)
+	}
+	f.do(func(w *sim.World) { w.VillageObjects["crib"].OwnerActorID = moses })
+	// Something comes to stand where the new crib was shown.
+	first := look()
+	at := first.Crib.Pos.Tile()
+	lamp := f.place("lamp", at.X, at.Y)
+	if _, err := f.w.Send(sim.GiveField(oldCorn, first.Given.Key, ann, "tester")); !errors.Is(err, sim.ErrFieldChanged) {
+		t.Errorf("a crib elsewhere than it was shown: %v", err)
+	}
+	if _, err := f.w.Send(sim.DeleteVillageObject(lamp)); err != nil {
+		t.Fatal(err)
+	}
 	// The other corn goes between the look and the giving: then the crib would go along, and
 	// nobody was told so.
 	shown := look().Given.Key
@@ -320,6 +336,42 @@ func TestGiveOneOfTwoFieldsWithCribs(t *testing.T) {
 	if tagged["field:"+second.FieldID] != 1 || !slices.Equal(f.cribs(ann), []int{0, 400}) || !slices.Equal(f.cribs(moses), []int{0}) {
 		t.Errorf("cribs by field %v; Ann has %v, Moses %v", tagged, f.cribs(ann), f.cribs(moses))
 	}
+}
+
+// He is away when his field is given to Ann. She gets his limit, and he has it again after the undo.
+func TestGiveTheFieldOfSomebodyAway(t *testing.T) {
+	f := buildFieldWorld(t)
+	f.annCanFarm()
+	f.do(func(w *sim.World) { w.Actors[moses].RestockPolicy.Restock[0].Max = 70 })
+	laid := f.lay(wheatAt(20, 10, 33, 21))
+	key := f.standing(laid.FieldID).Key
+	f.do(func(w *sim.World) { // in one step, as in TestUndoGiveWhileAway
+		him := w.Actors[moses]
+		w.AwayActors = map[sim.ActorID]*sim.Actor{moses: him}
+		delete(w.Actors, moses)
+		defer func() { w.Actors[moses], w.AwayActors = him, nil }()
+		r, err := sim.PlanGiveField(laid.FieldID, key, ann, "tester").Fn(w)
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		given := r.(*sim.FieldPlan).Given
+		if given.From != "Moses James" || given.Lines[0].Max != 70 {
+			t.Errorf("given is %+v", given)
+		}
+		if _, err := sim.GiveField(laid.FieldID, given.Key, ann, "tester").Fn(w); err != nil {
+			t.Error(err)
+			return
+		}
+		ref := sim.PlaceRef(laid.Plants[0].ID)
+		if him.KnownPlaces[ref] != nil {
+			t.Error("he still knows it")
+		}
+		step, _ := sim.LastFieldStep().Fn(w)
+		if _, err := sim.UndoField(step.(sim.FieldStep).ID).Fn(w); err != nil || him.KnownPlaces[ref] == nil {
+			t.Errorf("after the undo he does not know it: %v", err)
+		}
+	})
 }
 
 // She is away when it is undone: her lines go all the same.
