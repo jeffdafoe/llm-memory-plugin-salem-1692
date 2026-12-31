@@ -31,7 +31,7 @@ const (
 
 // HomeWoodView is what somebody reads at home of the wood of the house.
 type HomeWoodView struct {
-	// AtHome: read at home, and not beside a seller of firewood.
+	// AtHome: they are at home, and not at their business or beside a seller of firewood.
 	AtHome bool
 	Worry  WoodWorry
 	// Knows: they are the one who buys for the house, and know how much there is.
@@ -112,10 +112,13 @@ func woodWorry(rules sim.HomeWoodRules, wood int) WoodWorry {
 //   - At home and awake, in the evening. When the house is a load behind, the one who knows reads
 //     it at any hour to go out, because then something can be done about it. Behind with the
 //     laying in is no worry of the evening: only the one who buys reads of it, by day.
+//   - At their own business, when the house is a load behind, the one who buys for it: where to
+//     go. The Sawmill is shut before most keepers are up and after they shut, so in their free
+//     hours alone half of the houses could never buy. They go as they go to restock.
 //   - Beside somebody who sells firewood, the one who buys for the house: how to buy it.
 //
 // While a load that somebody of the house has paid for is on its way, nobody is told to buy more.
-func buildHomeWood(snap *sim.Snapshot, actorID sim.ActorID, a *sim.ActorSnapshot) *HomeWoodView {
+func buildHomeWood(snap *sim.Snapshot, actorID sim.ActorID, a *sim.ActorSnapshot, atOwnBusiness bool) *HomeWoodView {
 	if snap == nil || a == nil || !snap.HomeWood.On || snap.LocalMinuteOfDay == nil ||
 		(a.Kind != sim.KindNPCStateful && a.Kind != sim.KindNPCShared) || a.State == sim.StateSleeping ||
 		a.HomeStructureID == "" || actorMidSourceActivity(a) {
@@ -134,7 +137,7 @@ func buildHomeWood(snap *sim.Snapshot, actorID sim.ActorID, a *sim.ActorSnapshot
 		AtHome: a.InsideStructureID == a.HomeStructureID, Worry: woodWorry(rules, wood), Saves: wood > 0 && rules.Saves(wood),
 		Knows: buysForTheHouse(snap, actorID, a.HomeStructureID), Autumn: sim.SeasonOf(month) == sim.SeasonAutumn,
 	}
-	if v.Knows && !paidFor && laysWoodAtHome(a) && behind && v.Worry != WoodEnough && !subjectOnShift(snap, a) && !hasRedNeed(a, snap) {
+	if v.Knows && !paidFor && laysWoodAtHome(a) && behind && v.Worry != WoodEnough && !hasRedNeed(a, snap) {
 		v.WantedLoad, v.WantedCarried = bundlesInPurse(snap, a, v.Worry == WoodBehind)
 		v.WantedLoad = min(rules.Lacks(wood), houseLoadMost, v.WantedLoad)
 		v.WantedCarried = min(rules.Lacks(wood), v.WantedCarried)
@@ -146,15 +149,17 @@ func buildHomeWood(snap *sim.Snapshot, actorID sim.ActorID, a *sim.ActorSnapshot
 		}
 	}
 	evening := v.Worry != WoodBehind && (minute >= eveningAtHomeMinute || snap.Phase == sim.PhaseNight && minute >= 12*60)
-	canGo := v.Knows && behind && v.Worry != WoodEnough && minute >= 6*60 && minute < 21*60 && !subjectOnShift(snap, a)
-	if v.CoPresentSeller == "" && (!v.AtHome || v.Worry == WoodEnough || !evening && !canGo) {
+	// Somebody who hires out by the day has daylight for hours and no post to be at.
+	free := v.AtHome && (a.ScheduleStartMin == nil || !subjectOnShift(snap, a))
+	canGo := v.Knows && behind && v.Worry != WoodEnough && minute >= 6*60 && minute < 21*60 && (free || atOwnBusiness)
+	if v.CoPresentSeller == "" && (v.Worry == WoodEnough || !canGo && !(v.AtHome && evening)) {
 		return nil
 	}
 	if v.Knows && rules.Need() > 0 {
 		week := 7 * rules.DayNeed
 		v.WeeksOfWood, v.WeeksOfWinter = (wood+week/2)/week, (rules.DaysToSpring+3)/7
 	}
-	if canGo && v.AtHome && v.CoPresentSeller == "" {
+	if canGo && v.CoPresentSeller == "" {
 		if v.WantedCarried > 0 {
 			all, _ := findItemVendors(snap, actorID, a, sim.FirewoodItemKind)
 			v.Sellers, v.ShutSellers = openSellers(snap, a, all)
@@ -171,6 +176,9 @@ func buildHomeWood(snap *sim.Snapshot, actorID sim.ActorID, a *sim.ActorSnapshot
 		}
 		if v.Worry == WoodBehind && len(v.Sellers) == 0 && len(v.ShutSellers) == 0 && v.PileID == "" {
 			return nil // nothing to be done about it today
+		}
+		if !v.AtHome && len(v.Sellers) == 0 && v.PileID == "" {
+			return nil // nor now: at work it is an errand, and the worry is for the evening
 		}
 	}
 	return v

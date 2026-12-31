@@ -484,7 +484,7 @@ func Build(snap *sim.Snapshot, actorID sim.ActorID, warrants []sim.WarrantMeta, 
 	p.StallRepairBuy = buildStallRepairBuy(snap, actorID, actorSnap)
 	p.Hearth = buildHearth(snap, actorID, actorSnap)
 	p.HearthCooking = buildHearthCooking(snap, actorSnap, p.ForgeChoice)
-	p.HomeWood = buildHomeWood(snap, actorID, actorSnap)
+	p.HomeWood = buildHomeWood(snap, actorID, actorSnap, p.AtOwnBusiness)
 	p.TownPile = buildTownPile(snap, actorID, actorSnap)
 	p.FarmUpkeep = buildFarmUpkeep(snap, actorID, actorSnap)
 	p.WorkClothes = buildWorkClothes(snap, actorID, actorSnap)

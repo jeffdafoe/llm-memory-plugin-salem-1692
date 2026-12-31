@@ -115,6 +115,20 @@ func atTheYard(change func(*sim.Snapshot, *sim.ActorSnapshot)) func(*sim.Snapsho
 	}
 }
 
+// atHisBusiness puts the reader in the mill that is theirs, in its hours. The Sawmill is open from
+// seven to six.
+func atHisBusiness(change func(*sim.Snapshot, *sim.ActorSnapshot)) func(*sim.Snapshot, *sim.ActorSnapshot) {
+	return func(s *sim.Snapshot, a *sim.ActorSnapshot) {
+		start, end := 6*60, 22*60
+		a.ScheduleStartMin, a.ScheduleEndMin, a.WorkStructureID, a.InsideStructureID = &start, &end, "mill", "mill"
+		a.BusinessownerState = &sim.BusinessownerState{}
+		s.Structures["mill"] = plainStructure("mill", "Mill")
+		if change != nil {
+			change(s, a)
+		}
+	}
+}
+
 // stillToMake: Jotham has so many bundles with him, three on his shelf, and makes more to order. In his own shop, which
 // has no use for firewood, Joseph can take all of what is there.
 func stillToMake(has int, inHisShop bool) func(*sim.Snapshot, *sim.ActorSnapshot) {
@@ -235,6 +249,16 @@ func TestHomeWood_WhenItIsSaid(t *testing.T) {
 			start, end := 7*60, 19*60
 			a.ScheduleStartMin, a.ScheduleEndMin = &start, &end
 		}, false, false},
+		{"he hires out by the day, and daylight is his hours", "joseph", 10 * 60, 30, func(s *sim.Snapshot, a *sim.ActorSnapshot) {
+			a.AttributeSlugs, s.DawnMinute, s.DuskMinute, s.DawnDuskMinuteOK = []string{sim.AttrWorker}, 7*60, 19*60, true
+		}, true, true},
+		{"at his own business in his hours", "joseph", 10 * 60, 30, atHisBusiness(nil), true, true},
+		{"there in the evening: it is no place to worry", "joseph", 21 * 60, 30, atHisBusiness(nil), false, false},
+		{"there, and the Sawmill is shut", "joseph", 18*60 + 30, 30, atHisBusiness(nil), false, false},
+		{"there with no coin", "joseph", 10 * 60, 30, atHisBusiness(func(_ *sim.Snapshot, a *sim.ActorSnapshot) { a.Coins = 0 }), false, false},
+		{"there with a load on its way", "joseph", 10 * 60, 30, atHisBusiness(loadForTheHouse), false, false},
+		{"there in autumn, behind", "joseph", 10 * 60, 30, layingIn(time.October, 90, atHisBusiness(nil)), true, true},
+		{"his wife there: she does not buy", "constance", 10 * 60, 30, atHisBusiness(nil), false, false},
 		{"half, at night", "joseph", 23 * 60, 30, nil, true, false},
 		{"half, out of the house", "joseph", 18 * 60, 30, func(_ *sim.Snapshot, a *sim.ActorSnapshot) { a.InsideStructureID = "" }, false, false},
 		{"asleep", "joseph", 23 * 60, 30, func(_ *sim.Snapshot, a *sim.ActorSnapshot) { a.State = sim.StateSleeping }, false, false},
