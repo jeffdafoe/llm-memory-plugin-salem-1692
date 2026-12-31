@@ -55,6 +55,9 @@ func handleTaskDoneLaborOffer(w *sim.World, evt sim.Event) {
 	var at time.Time
 	switch e := evt.(type) {
 	case *sim.SourceActivityCompleted:
+		if e.Continues {
+			return // another drink or bite follows: still busy (LLM-1694)
+		}
 		workerID, at = e.ActorID, e.At
 	case *sim.SourceActivityCancelled:
 		workerID, at = e.ActorID, e.At

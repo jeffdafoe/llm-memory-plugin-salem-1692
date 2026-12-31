@@ -385,10 +385,11 @@ func actorAtCreditObject(w *World, actor *Actor, credit *DwellCredit) bool {
 // mender red on hunger AND thirst: hunger comes first, a well has no hunger row,
 // so the re-drink never fired and the actor stood at the well for hours.
 //
-// A burst-only row (a need row with no dwell, like the mill well's thirst row)
-// re-arms too (LLM-1048). It stamps no credit, so nothing else stops the next
-// tick from bursting again while the need is still red; rearmBurstTooSoon allows
-// at most one such burst per (source, need) every rearmBurstMinGap.
+// A burst-only row (a need row with no dwell) re-arms too (LLM-1048). At a well it
+// opens a timed drink, which lasts until the thirst is gone (LLM-1694). Anywhere
+// else it stamps no credit, so nothing else stops the next tick from bursting again
+// while the need is still red; rearmBurstTooSoon allows at most one such burst per
+// (source, need) every rearmBurstMinGap.
 func rearmDwellAtSource(w *World, actor *Actor, now time.Time, nowMinute int) {
 	if actor.MoveIntent != nil || actor.BusyAtSource(now) {
 		return
@@ -421,6 +422,12 @@ func rearmDwellAtSource(w *World, actor *Actor, now time.Time, nowMinute int) {
 			applyObjectRefreshRows(w, actor.ID, objID, obj, func(r *ObjectRefresh) bool { return isRearmDwellRow(r, need) }, now)
 			return
 		}
+		if objectHasInStockBurstRowFor(obj, need) && obj.IsWell() {
+			// LLM-1694: a well's drink is a timed visit that goes on until the thirst
+			// is gone, so the re-drink opens that visit, as an arrival does.
+			startRefreshHere(w, actor.ID, actor, objID, now)
+			return
+		}
 		if objectHasInStockBurstRowFor(obj, need) && !actor.rearmBurstTooSoon(objID, need, now) {
 			res := applyObjectRefreshRows(w, actor.ID, objID, obj, func(r *ObjectRefresh) bool { return isRearmBurstRow(r, need) }, now)
 			if len(res.Hits) > 0 {
@@ -434,10 +441,7 @@ func rearmDwellAtSource(w *World, actor *Actor, now time.Time, nowMinute int) {
 // rearmBurstMinGap is the least time between two re-drink bursts at a
 // burst-only row for one (actor, source, need). A dwell row's own credit stops a
 // second burst; a burst-only row has no credit, so without this gap a red actor
-// would take the full burst every minute (a -8 drink a minute is far faster than
-// any source's drip). 15 minutes is about what the town well's drip (-1 every
-// 2 minutes) needs to give the same 8 points, so a burst-only well eases no
-// faster than a dwell well.
+// would take the full burst every minute, far faster than any source's drip.
 const rearmBurstMinGap = 15 * time.Minute
 
 // rearmBurstKey names one (source, need) pair in Actor.rearmBursts.

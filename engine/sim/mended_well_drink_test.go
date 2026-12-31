@@ -58,8 +58,9 @@ func TestFinishedWellRepairStartsTheMendersDrink(t *testing.T) {
 		if got := anne.Needs["hunger"]; got != 20 {
 			t.Errorf("hunger = %d, want 20 (a well eases no hunger)", got)
 		}
-		if anne.SourceActivity != nil {
-			t.Errorf("SourceActivity = %+v after the drink landed, want none", anne.SourceActivity)
+		// Still thirsty, so the mender drinks on (LLM-1694).
+		if act := anne.SourceActivity; act == nil || !act.Repeat || act.ObjectID != "well-a" {
+			t.Errorf("SourceActivity = %+v after the first drink, want the next one", act)
 		}
 	})
 }
