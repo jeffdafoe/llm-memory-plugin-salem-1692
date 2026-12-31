@@ -237,6 +237,12 @@ test("somebody who comes in the middle hears the tune at its place, and a long s
     house.band.tick();
     assert.equal(house.band.on, null);
     assert.equal(b.log.starts.length, 0);
+
+    // The page is hidden while the last notes of that tune still ring.
+    assert.ok(house.player.sounding.size > 0);
+    const stops = [...house.player.sounding].map(s => s.stops);
+    await b.hide(true);
+    assert.ok([...house.player.sounding].every((s, i) => s.stops === stops[i] + 1));
 });
 
 test("a load that ends after the drop does nothing", async t => {

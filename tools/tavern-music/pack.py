@@ -141,8 +141,6 @@ def main():
     # All of them first, so that a SoundFont that cannot be read changes nothing.
     packed = {name: pack(font, sounds) for name, sounds in INSTRUMENTS.items()}
     files = {}
-    for old in MUSIC.glob("*.bin"):
-        old.unlink()
     for name, data in packed.items():
         files[name] = f"{name}.{hashlib.sha256(data).hexdigest()[:16]}.bin"
         (MUSIC / files[name]).write_bytes(data)
@@ -154,6 +152,10 @@ def main():
         if changed != 1:
             raise SystemExit("FILES was not found in " + str(PLAYER))
         PLAYER.write_bytes(text.encode())
+    # The old ones go last, when nothing names them any more.
+    for old in MUSIC.glob("*.bin"):
+        if old.name not in files.values():
+            old.unlink()
 
 
 if __name__ == "__main__":

@@ -769,8 +769,8 @@
             } else if (this.ctx.state !== "running") this.ctx.resume().catch(() => {});
         }
 
+        /** Also after a tune's end, when its last notes may still ring. */
         quiet() {
-            if (!this.band.on) return;
             this.band.stop();
             this.player.hush();
         }
