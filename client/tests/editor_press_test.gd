@@ -147,6 +147,9 @@ func _test_the_pack() -> void:
 func _test_the_talk_panel() -> void:
     var talk: CanvasLayer = load("res://scripts/talk_panel.gd").new()
     _main.add_child(talk)
+    # The refused request for the player would hide the panel, sooner or later.
+    talk.http_me.cancel_request()
+    talk.refresh_timer.stop()
     for part in [talk.get_input_eating_control(), talk.get_launcher_control()]:
         _camera.register_ui_panel(part)
         # Whatever holds it is shown, so that this part is on the screen.
