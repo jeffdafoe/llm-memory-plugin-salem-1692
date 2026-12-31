@@ -4036,7 +4036,7 @@ func _make_inventory_row_ui(idx: int) -> Control:
     qty_spin.value_changed.connect(_on_inventory_qty_changed.bind(idx))
     hbox.add_child(qty_spin)
 
-    var remove_btn := _make_refreshes_button("✕")
+    var remove_btn := _make_refreshes_button("×")
     remove_btn.tooltip_text = "Remove this item row"
     remove_btn.pressed.connect(_on_inventory_remove_pressed.bind(idx))
     hbox.add_child(remove_btn)

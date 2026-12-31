@@ -274,6 +274,25 @@ func _is_over_ui(pos: Vector2) -> bool:
             return true
     return false
 
+## Whether the press at pos, which _input reads now, is for the UI and not for the
+## village. main.gd asks it before a walk, editor.gd before it takes the press.
+func ui_takes_press(pos: Vector2) -> bool:
+    return _is_over_ui(pos) or gui_stops_press(get_viewport())
+
+## Whether the press that _input reads now lands on a control that stops the
+## mouse, also one that nobody registered with the camera (LLM-828). Godot sets
+## the hovered control from each mouse event before _input, one made from a touch
+## too. A box that passes the mouse on (the default of a container) does not stop
+## the press by itself, but a control around it may. The way up is the one Godot
+## takes: through 2D nodes between the controls, and never past a top-level item.
+static func gui_stops_press(viewport: Viewport) -> bool:
+    var item: CanvasItem = viewport.gui_get_hovered_control() if viewport != null else null
+    while item != null:
+        if item is Control and item.get_mouse_filter_with_override() == Control.MOUSE_FILTER_STOP:
+            return true
+        item = null if item.top_level else item.get_parent() as CanvasItem
+    return false
+
 ## All camera input runs in _input so it works even when editor UI Controls
 ## (ScrollContainer, PanelContainer) would otherwise consume events in
 ## _unhandled_input. A position check skips clicks on the UI panel area.

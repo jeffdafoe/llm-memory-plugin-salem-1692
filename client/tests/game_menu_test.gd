@@ -549,7 +549,8 @@ func _test_standing_reaches_the_menu() -> void:
 ## must not place or pick something under it.
 func _test_editor_leaves_the_menu_alone() -> void:
     var editor: CanvasLayer = load("res://scripts/editor.gd").new()
-    editor.menu_panel = _menu.ui_panel()
+    editor.camera = load("res://scripts/camera.gd").new()
+    editor.camera.register_ui_panel(_menu.ui_panel())
     _menu.set_admin(true)
     _menu.toggle()
     for i in 2:
@@ -558,6 +559,7 @@ func _test_editor_leaves_the_menu_alone() -> void:
     _check("the open menu is not the map", editor._is_over_ui(at), true)
     _menu.close()
     _check("closed, it is", editor._is_over_ui(at), false)
+    editor.camera.free()
     editor.free()
     _done()
 
