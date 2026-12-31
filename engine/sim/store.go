@@ -307,8 +307,11 @@ func takenAlong(w *World, a *Actor) map[ItemKind]int {
 	return along
 }
 
-// shelve moves n of kind from a's pack to the shelf of obj.
+// shelve moves n of kind from a's pack to the shelf of obj, or as many as he has.
 func shelve(a *Actor, obj *VillageObject, kind ItemKind, n int) {
+	if n = min(n, a.Goods.Count(kind)); n <= 0 {
+		return
+	}
 	if obj.Store == nil {
 		obj.Store = &ObjectStore{Owner: a.ID}
 	}
