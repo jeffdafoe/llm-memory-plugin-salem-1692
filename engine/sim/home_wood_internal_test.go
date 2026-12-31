@@ -250,7 +250,21 @@ func TestHomeWood_WhoIsInByDay(t *testing.T) {
 		})
 	}
 
-	// The share goes by the same week: with eleven days for a house that is empty by day it is no house in want.
+	// With the hours of one kind of house set to 0, the other kind keeps its own.
+	w.Settings.HomeFireHoursPerDay = 0
+	for constance, day := range map[StructureID]int{"": 0, "inn": DefaultHomeFireHoursEmptyDays * 60 * 100} {
+		works("inn", "joseph")
+		works(constance, "constance")
+		w.VillageObjects["scott"].HomeWood = nil
+		tendHomeWood(w, 0, wolfMoon)
+		if got := homeWoodRules(w, wolfMoon).For(house()).DayNeed; got != day || woodOf(w, "scott") != 78*day {
+			t.Errorf("no hours for a house with somebody in, she works at %q: a day takes %d and they begin with %d, want %d a day", constance, got, woodOf(w, "scott"), day)
+		}
+	}
+	w.Settings.HomeFireHoursPerDay = DefaultHomeFireHoursPerDay
+
+	// The share goes by the same week. What lasts six days with somebody always in lasts eleven
+	// in a house that is empty by day.
 	works("inn", "joseph", "constance")
 	putWood(w, "scott", 6*aDay)
 	w.Actors["joseph"].Coins, w.Actors["constance"].Coins = 1, 1

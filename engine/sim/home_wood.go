@@ -69,9 +69,8 @@ type HomeWoodRules struct {
 	Percent int
 	// DayNeed is what a house burns on a day like today, in hundredths of a minute.
 	DayNeed int
-	// Hours is the hours of fire a day that DayNeed goes by, and HoursEmptyDays those of a house
-	// that stands empty while they all work.
-	Hours, HoursEmptyDays int
+	// EmptyDayNeed is DayNeed for a house that stands empty while they all work.
+	EmptyDayNeed int
 	// DaysToSpring is how many days of winter are left, today too; 0 outside the winter.
 	DaysToSpring int
 	// Bundle is the hundredths of a minute in a bundle.
@@ -82,11 +81,9 @@ type HomeWoodRules struct {
 
 // For returns the rules for one house. Rules that are for that house already stay as they are.
 func (r HomeWoodRules) For(h House) HomeWoodRules {
-	if !h.EmptyDays || r.Hours <= 0 {
-		return r
+	if h.EmptyDays {
+		r.DayNeed = r.EmptyDayNeed
 	}
-	r.DayNeed = r.DayNeed * r.HoursEmptyDays / r.Hours
-	r.Hours = r.HoursEmptyDays
 	return r
 }
 
@@ -107,15 +104,14 @@ func homeWoodRules(w *World, now time.Time) HomeWoodRules {
 	month, day := VillageMonthDay(w, now)
 	percent := homeFirePercent(s, month)
 	return HomeWoodRules{
-		On:             true,
-		Percent:        percent,
-		DayNeed:        homeFireDay(s.HomeFireHoursPerDay, percent),
-		Hours:          min(max(s.HomeFireHoursPerDay, 0), 24),
-		HoursEmptyDays: min(max(s.HomeFireHoursEmptyDays, 0), 24),
-		DaysToSpring:   daysToSpring(month, day),
-		Bundle:         max(s.HomeWoodMinutesPerBundle, 1) * 100,
-		SharePurse:     s.TownSharePurse,
-		ShareLoad:      max(s.TownShareLoad, 1),
+		On:           true,
+		Percent:      percent,
+		DayNeed:      homeFireDay(s.HomeFireHoursPerDay, percent),
+		EmptyDayNeed: homeFireDay(s.HomeFireHoursEmptyDays, percent),
+		DaysToSpring: daysToSpring(month, day),
+		Bundle:       max(s.HomeWoodMinutesPerBundle, 1) * 100,
+		SharePurse:   s.TownSharePurse,
+		ShareLoad:    max(s.TownShareLoad, 1),
 	}
 }
 
