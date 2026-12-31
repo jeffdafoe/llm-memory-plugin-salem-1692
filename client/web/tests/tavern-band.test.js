@@ -60,20 +60,24 @@ test("only those who are here play, and what they play is on their instrument", 
     }
 });
 
-test("a fiddle alone has a low note under the tune in every bar, and it does not rub", () => {
+test("a fiddle alone has a low note under the tune in every bar, a reel on both beats, and it does not rub", () => {
+    const own = {};
     for (let seed = 1; seed <= 220; seed++) {
         const plan = band.perform(seed, -1, {which: seed % band.TUNES.length, key: 0, ornaments: 0}), g = plan.tune.group;
         plan.strains.forEach((s, j) => {
-            const notes = band.arrange(plan, j, FIDDLE).notes, bars = plan.tune.strains[s.part].bars - (s.last ? 1 : 0);
-            for (let bar = 0; bar < bars; bar++) {
+            const {notes, role} = band.arrange(plan, j, FIDDLE), bars = plan.tune.strains[s.part].bars - (s.last ? 1 : 0);
+            for (let bar = 0; bar < bars; bar += role.low === "beat" && g === 3 ? 1 : 0.5) {
                 const t = band.LEAD_IN + (s.at + bar * 2 * g + 0.4) * plan.eighth;
                 const on = notes.filter(n => n.t <= t && n.t + n.len > t).map(n => n.k).sort((a, b) => a - b);
                 const where = `${plan.tune.name}, strain ${s.part + 1}, bar ${bar + 1}: ${on}`;
                 assert.ok(on.length >= 2 && on[0] <= 64, where);
                 assert.ok(![1, 11].includes((on[1] - on[0]) % 12), where);
+                if (role.low === "beat") (own[plan.tune.name] ||= []).push(on[0] === plan.tune.lowKey);
             }
         });
     }
+    // On the beat it is the tune's own note, but for the few places where that would rub.
+    for (const tune of band.TUNES) assert.ok(own[tune.name].filter(Boolean).length > 0.7 * own[tune.name].length, tune.name);
 });
 
 test("the notes that sound together on a beat agree", () => {

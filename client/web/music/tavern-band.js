@@ -367,7 +367,8 @@
             for (let e = 0; e < stop && role.low !== "none"; e += step) {
                 const tones = chord(e).tones, sung = notes.filter(x => x.e < e + n && x.e + x.n > e && (x.e <= e || x.n >= 2));
                 const rubs = k => sung.some(x => [1, 11].includes((x.k - k + 24) % 12));
-                // The tune's own low note, unless it rubs against the tune there.
+                // The tune's own low note, unless it rubs against the tune there. A short note
+                // that only passes by may rub.
                 const k = [...(role.low === "beat" ? [tune.lowKey] : []), ...[57, 59, 62, 64, 58, 60].filter(q => has(tones, q))].find(q => !rubs(q));
                 if (k) put(part, s.at + e, n, k, role.low === "beat" ? loud - 32 : loud - 26, {hold: 0.95, db: plan.low});
             }
