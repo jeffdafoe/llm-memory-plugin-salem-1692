@@ -277,6 +277,8 @@ const WAGONS := {
     # migrations/LLM-968n-painted-signs_up.sql (tools/landscape-art/signs.py).
     "res://assets/trees/sign-post.png": Vector2i(192, 128),
     "res://assets/trees/sign-board.png": Vector2i(32, 32),
+    # migrations/LLM-1626-road-sign_up.sql
+    "res://assets/trees/road-sign.png": Vector2i(96, 96),
     # migrations/LLM-968o-painted-wood_up.sql (tools/landscape-art/wood.py).
     "res://assets/trees/wood-pile.png": Vector2i(64, 64),
     "res://assets/trees/wood-shelter.png": Vector2i(64, 64),

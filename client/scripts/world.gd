@@ -4053,6 +4053,9 @@ func _save_attachment(asset_id: String, pos: Vector2, parent_id: String, node: N
 
 ## Add a new object to the world (from the editor).
 ## Returns the created container node so the editor can auto-select it.
+## The engine has stored an object that was placed here: its node has its id now.
+signal object_saved(node: Node2D)
+
 func add_object(asset_id: String, world_pos: Vector2) -> Node2D:
     var state_info = Catalog.get_state(asset_id)
     if state_info == null:
@@ -4142,6 +4145,7 @@ func _on_object_saved(result: int, response_code: int, headers: PackedStringArra
         var asset_cat: String = str(Catalog.assets.get(asset_id_meta, {}).get("category", ""))
         if asset_cat == "structure" and str(node.get_meta("attached_to", "")) == "":
             _promote_to_structure(obj_id, node)
+        object_saved.emit(node)
 
 ## Promote a freshly-placed structure-category object into a first-class
 ## Structure (LLM-249). The engine mints a Structure sharing the object's id
