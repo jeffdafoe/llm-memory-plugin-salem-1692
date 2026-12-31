@@ -137,7 +137,7 @@ def things():
     return {"kennel": thing(home=Y.kennel_home(), out=Y.kennel_empty()), "basket": thing(home=Y.basket_home(), out=Y.basket_empty()),
             "pot": thing(smoke=Y.pot_smokes()), "apple": thing(fly=still(apple)),
             "kennel_snow": thing(home=Y.kennel_home(True), out=Y.kennel_empty(True)), "corn0": corn(0), "corn1": corn(1),
-            "crib": crib(False), "crib_snow": crib(True), "cob": thing(falls=N.cob_falls()), "apples": thing(full=still(Y.apples())), "bubble": thing(corn=still(Y.bubble())),
+            "crib": crib(False), "crib_snow": crib(True), "acorn": thing(falls=Y.acorn_falls()), "apples": thing(full=still(Y.apples())), "bubble": thing(corn=still(Y.bubble())),
             "stars": thing(two=still(Y.stars(2)), three=still(Y.stars(3))),
             "fence": fence(False), "fence_snow": fence(True)}
 
@@ -146,7 +146,7 @@ def things():
 # and from the side. The duck's walk and his seat are drawn round columns of their own.
 MID = {"doe": (24, 29), "buck": (24, 29), "spotted": (24, 29), "rabbit": (20, 19), "crow": (20, 16), "dog": (24, 28), "duck": (20, 16), "boy": (B.MID, B.MID),
        "kennel": (Y.MID, Y.MID), "basket": (Y.MID, Y.MID), "pot": (Y.MID, Y.MID), "apple": (8, 8)}
-for _name in ("kennel_snow", "corn0", "corn1", "crib", "crib_snow", "cob", "apples", "bubble", "stars"):
+for _name in ("kennel_snow", "corn0", "corn1", "crib", "crib_snow", "acorn", "apples", "bubble", "stars"):
     MID[_name] = (Y.MID, Y.MID)
 MID["fence"] = MID["fence_snow"] = (16, 16)
 MID["boy_cold"] = MID["boy"]

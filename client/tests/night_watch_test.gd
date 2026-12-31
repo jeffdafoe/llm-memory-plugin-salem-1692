@@ -1,7 +1,7 @@
 extends SceneTree
 
 ## Headless harness for the rules of the night watch (LLM-1622), night_watch.gd: the
-## ways through the maze, the pieces, the animals, waves and cobs, and putting a watch
+## ways through the maze, the pieces, the animals, waves and acorns, and putting a watch
 ## away. It plays whole watches; nothing is drawn.
 ##
 ## Run headless (CI and local):
@@ -45,7 +45,7 @@ const TESTS := [
     "_test_duck_sits_down_on_the_way",
     "_test_sitting_duck_gets_up_when_sold",
     "_test_second_duck_and_louder_duck",
-    "_test_cobs_pay_for_pieces",
+    "_test_acorns_pay_for_pieces",
     "_test_waves_come_and_can_be_called",
     "_test_each_wave_wishes_for_more",
     "_test_corn_runs_out",
@@ -115,10 +115,10 @@ func _check_test_list() -> void:
 # --- Helpers -----------------------------------------------------------------
 
 
-## A watch with cobs to spare, in which no wave comes by itself.
+## A watch with acorns to spare, in which no wave comes by itself.
 func _watch(rng_seed := 1622) -> Watch:
     var w: Watch = Watch.start("corn", "short", rng_seed)
-    w.cobs = 100000
+    w.acorns = 100000
     return w
 
 
@@ -253,9 +253,9 @@ func _test_open_field_is_walked_straight() -> void:
 func _test_last_way_is_never_closed() -> void:
     var w := _watch()
     _check("a wall with a gap is allowed", _wall(w, 8, [3]), 0)
-    var before := w.cobs
+    var before := w.acorns
     _check("the gap is not closed", w.place("apples", _cell(w, 8, 3)), Why.CLOSES)
-    _check("a refused piece costs nothing", w.cobs, before)
+    _check("a refused piece costs nothing", w.acorns, before)
     _check("and is not there", w.piece_at(_cell(w, 8, 3)), null)
     # Right in front of the woods, and of the corn.
     w = _watch()
@@ -559,15 +559,15 @@ func _test_apple_makes_the_wish_smaller() -> void:
     var at := a.pos
     w.step()
     _check("it stops and eats", a.pos, at)
-    # A rabbit's last wish: it drops its cob and runs home.
+    # A rabbit's last wish: it drops its acorn and runs home.
     var rabbit := _animal_at(w, "rabbit", 4, 5)
     rabbit.wish = 0.5
     a.gone = true
     w._clear_gone()
-    var cobs := w.cobs
+    var acorns := w.acorns
     _time_out(w, rabbit)
     _check("sent home, not fed", rabbit.fed, false)
-    _check("its cob", w.cobs, cobs + 1)
+    _check("its acorn", w.acorns, acorns + 1)
     _check("no corn is lost", w.sheaves, Watch.SHEAVES)
     _check("it is on its way home", w.leaving.has(rabbit), true)
     _step_for(w, 10.0)
@@ -598,10 +598,10 @@ func _test_apple_for_one_who_left() -> void:
     _check("one apple is enough, so one is thrown", w.apples.size(), 1)
     # A dog sends it home while the apple is in the air.
     w._startle(a, 1.0)
-    var cobs := w.cobs
+    var acorns := w.acorns
     _step_for(w, 3.0)
     _check("the apple lands", _count(w.take_events(), "land"), 1)
-    _check("and brings no second cob", w.cobs, cobs)
+    _check("and brings no second acorn", w.acorns, acorns)
     _check("nothing left in the air", w.apples.is_empty(), true)
     # Two rabbits: each thrower takes its own.
     var one := _animal_at(w, "rabbit", 5, 5)
@@ -806,25 +806,25 @@ func _test_second_duck_and_louder_duck() -> void:
     _done()
 
 
-# --- Cobs, waves, the end ----------------------------------------------------
+# --- Acorns, waves, the end ----------------------------------------------------
 
 
-func _test_cobs_pay_for_pieces() -> void:
+func _test_acorns_pay_for_pieces() -> void:
     var w: Watch = Watch.start("corn", "short", 1)
-    w.cobs = 12
-    _check("too dear", w.place("dog", _cell(w, 5, 5)), Why.COBS)
+    w.acorns = 12
+    _check("too dear", w.place("dog", _cell(w, 5, 5)), Why.ACORNS)
     _check("an apple thrower", w.place("apples", _cell(w, 5, 5)), Why.OK)
-    _check("paid", w.cobs, 2)
+    _check("paid", w.acorns, 2)
     var p: Watch.Piece = w.pieces[0]
-    _check("no cobs to improve it", w.improve(p), Why.COBS)
+    _check("no acorns to improve it", w.improve(p), Why.ACORNS)
     _check("still the first level", p.level, 0)
-    w.cobs = 20
+    w.acorns = 20
     _check("now it can", w.improve(p), Why.OK)
-    _check("paid again", w.cobs, 0)
+    _check("paid again", w.acorns, 0)
     _check("worth three quarters of 30", w.worth(p), 22)
     _check("sold", w.sell(p), true)
-    _check("the cobs", w.cobs, 22)
-    _check("not sold twice", [w.sell(p), w.cobs], [false, 22])
+    _check("the acorns", w.acorns, 22)
+    _check("not sold twice", [w.sell(p), w.acorns], [false, 22])
     _check("not improved after that", w.improve(p), Why.UNKNOWN)
     _done()
 
@@ -876,7 +876,7 @@ func _test_corn_runs_out() -> void:
 
 ## What a watch looks like in numbers, to compare two.
 func _digest(w: Watch) -> Array:
-    var out := [w.state, w.sheaves, w.cobs, w.points, w.wave, snappedf(w.clock, 0.001)]
+    var out := [w.state, w.sheaves, w.acorns, w.points, w.wave, snappedf(w.clock, 0.001)]
     for a in w.animals:
         out.append([a.kind, a.pos, a.wish])
     for p in w.pieces:
@@ -939,14 +939,14 @@ func _test_put_away_and_carry_on() -> void:
     var text := JSON.stringify(w.save())
     var back: Watch = Watch.carry_on(JSON.parse_string(text))
     _check("there is a watch", back != null, true)
-    _check("the same corn, cobs, points and wave",
-        [back.sheaves, back.cobs, back.points, back.wave], [w.sheaves, w.cobs, w.points, w.wave])
+    _check("the same corn, acorns, points and wave",
+        [back.sheaves, back.acorns, back.points, back.wave], [w.sheaves, w.acorns, w.points, w.wave])
     _check("the same time to the next wave", is_equal_approx(back.to_next, w.to_next), true)
     _check("the same maze", back.ground, w.ground)
     _check("the same ways", back._map(false, false), w._map(false, false))
     _check("the same luck", back._rng.state, w._rng.state)
     _check("the levels too", back.pieces[-1].level, 1)
-    _check("whole numbers stay whole", back.cobs is int and back.wave is int, true)
+    _check("whole numbers stay whole", back.acorns is int and back.wave is int, true)
     var again: Watch = Watch.carry_on(JSON.parse_string(text))
     for i in 1500:
         back.step()
@@ -990,18 +990,18 @@ func _test_bad_data_makes_no_watch() -> void:
         without.erase(key)
         _check("without %s" % key, Watch.carry_on(without), null)
     var bad := {
-        "version": 2, "field": "moon", "watch": 7, "rng": "abc", "wave": 15, "to_next": -1.0,
-        "clock": INF, "sheaves": 0, "cobs": "many", "points": NAN, "pieces": "none",
+        "version": 1, "field": "moon", "watch": 7, "rng": "abc", "wave": 15, "to_next": -1.0,
+        "clock": INF, "sheaves": 0, "acorns": "many", "points": NAN, "pieces": "none",
     }
     for key: String in bad:
         var one := good.duplicate(true)
         one[key] = bad[key]
         _check("bad %s" % key, Watch.carry_on(one), null)
-    for key: String in ["wave", "sheaves", "cobs", "points", "clock", "to_next"]:
+    for key: String in ["wave", "sheaves", "acorns", "points", "clock", "to_next"]:
         var one := good.duplicate(true)
         one[key] = 1e300
         _check("%s past all numbers" % key, Watch.carry_on(one), null)
-    for key: String in ["version", "wave", "sheaves", "cobs", "points"]:
+    for key: String in ["version", "wave", "sheaves", "acorns", "points"]:
         var one := good.duplicate(true)
         one[key] += 0.5
         _check("half a %s" % key, Watch.carry_on(one), null)
@@ -1067,7 +1067,7 @@ func _row_plan() -> Array:
     return plan
 
 
-## Builds as much of the plan as there are cobs for. A thrower takes a fence's place.
+## Builds as much of the plan as there are acorns for. A thrower takes a fence's place.
 ## A cell with an animal in it is tried again the next time; any other refusal is a fault
 ## of the plan.
 func _build(w: Watch, plan: Array) -> void:
@@ -1077,7 +1077,7 @@ func _build(w: Watch, plan: Array) -> void:
         if there != null and (there.kind == plan[0][0] or plan[0][0] == "fence"):
             plan.pop_front()
             continue
-        if w.cobs < int(Watch.PIECES[plan[0][0]][0]["cost"]):
+        if w.acorns < int(Watch.PIECES[plan[0][0]][0]["cost"]):
             return
         if there != null:
             w.sell(there)
@@ -1089,10 +1089,10 @@ func _build(w: Watch, plan: Array) -> void:
 
 
 ## How many of 20 rabbits, with the wish of wave `level`, get to the corn past what 300
-## cobs build.
+## acorns build.
 func _get_past(plan: Array, level: int, rng_seed: int) -> int:
     var w := _watch(rng_seed)
-    w.cobs = 300
+    w.acorns = 300
     _build(w, plan)
     w.wave = level
     w.to_next = INF  # only these 20
@@ -1112,11 +1112,11 @@ func _test_a_maze_holds_more_than_a_row() -> void:
     var maze := _get_past(_maze_plan(), 18, 3)
     var row := _get_past(_row_plan(), 18, 3)
     print("[night_watch_test] past the maze %d of 20, past the row %d" % [maze, row])
-    _check("for the same cobs a maze holds more than a row", maze + 3 <= row, true)
+    _check("for the same acorns a maze holds more than a row", maze + 3 <= row, true)
     _done()
 
 
-## Plays the short watch with the cobs it gives. Waves come by themselves.
+## Plays the short watch with the acorns it gives. Waves come by themselves.
 func _play_short(plan: Array, rng_seed: int) -> Watch:
     var w: Watch = Watch.start("corn", "short", rng_seed)
     for i in roundi(1200.0 / Watch.STEP):
@@ -1143,7 +1143,7 @@ func _test_short_watch_needs_pieces() -> void:
 func _test_short_watch_can_be_won() -> void:
     for s in 2:
         var w := _play_short(_maze_plan(), s)
-        print("[night_watch_test] short watch, seed %d: wave %d, %d sheaves, %d cobs, %d points, %d s"
-            % [s, w.wave, w.sheaves, w.cobs, w.points, roundi(w.clock)])
+        print("[night_watch_test] short watch, seed %d: wave %d, %d sheaves, %d acorns, %d points, %d s"
+            % [s, w.wave, w.sheaves, w.acorns, w.points, roundi(w.clock)])
         _check("a plain maze wins, seed %d" % s, w.state, Watch.State.WON)
     _done()

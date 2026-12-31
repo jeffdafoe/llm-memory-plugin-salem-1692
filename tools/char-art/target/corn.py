@@ -1,5 +1,5 @@
-"""LLM-1622: Moses's corn through the year (LLM-1623, "The corn's year"), and the cob that an
-animal drops when it goes home: the money of the game.
+"""LLM-1622: Moses's corn through the year (LLM-1623, "The corn's year"), and the cob that the
+animals think of. The money of the game is no corn: it is the acorn in yard.py.
 
 - spring: shoots, and holes where the seed was pulled up
 - summer: a clump higher than a deer, and stubs
@@ -174,18 +174,13 @@ def eaten(kind=0):
     return {q: c for q, c in f.items() if q[1] < 64}
 
 
-def cob(turn=0):
-    """turn 0 to 3: it falls, and turns over."""
+def cob():
     f = {}
-    a = math.radians(42) + turn * math.pi / 2
+    a = math.radians(42)
     dx, dy = math.cos(a), -math.sin(a)
     x, y = MID, 55
     _ear(f, (x - dx * 7, y - dy * 7), (x + dx * 10, y + dy * 10), 4.7, leaves=((-1, 12, 0.5), (1, 12, 0.5)), stalk=True)
     return f
-
-
-def cob_falls():
-    return [(cob(i), 90) for i in range(4)]
 
 
 # ---- spring ----------------------------------------------------------------------

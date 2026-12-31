@@ -28,7 +28,8 @@ const TESTS := [
     "_test_a_tablet_may_be_turned",
     "_test_refused",
     "_test_too_dear",
-    "_test_cobs_come_and_go_under_a_resting_mouse",
+    "_test_acorns_come_and_go_under_a_resting_mouse",
+    "_test_the_page_at_the_start",
     "_test_the_finger_shows_its_cell",
     "_test_a_piece_that_stands",
     "_test_sending",
@@ -136,6 +137,7 @@ func _start(window := Vector2i(1280, 720), touch := false, season := "winter", s
     _panel.add_child(world)
     _panel.world = world
     _panel.open()
+    _panel.page.close()
     _hold()
     await _settle()
 
@@ -273,7 +275,7 @@ func _test_everything_is_on_the_screen() -> void:
         _check("%s: a cell has whole pixels" % s[0], cell, floorf(cell))
         var w: Watch = _panel.watch()
         # More than a whole watch can bring.
-        w.cobs = 1888
+        w.acorns = 1888
         w.points = 18888
         w.wave = 14
         w.to_next = 12.0
@@ -383,13 +385,13 @@ func _test_cards() -> void:
         _tap(_at(5, 5))
         _tap(_at(9, 5))
         _check("he stays chosen", [_kind_at(5, 5), _kind_at(9, 5), _panel.chosen], ["apples", "apples", "apples"])
-        _check("paid for", _panel.watch().cobs, Watch.START_COBS - 20)
+        _check("paid for", _panel.watch().acorns, Watch.START_ACORNS - 20)
         _tap_on(_panel.cards["apples"])
         _check("put back", _panel.chosen, "")
         _tap(_at(12, 5))
         _check("nothing is built", _kind_at(12, 5), "")
         _check("and it says why", _panel.say_label.text, "Choose a piece first.")
-        _panel.watch().cobs = 11
+        _panel.watch().acorns = 11
         _tick()
         var pale := []
         for kind in _panel.cards:
@@ -432,7 +434,7 @@ func _test_a_row_of_fences() -> void:
         _check("a fence in every cell", row, ["fence", "fence", "fence", "fence", "fence", "fence"])
         _check("round the corner", [_kind_at(9, 7), _kind_at(10, 7)], ["fence", "fence"])
         _check("and no more", _panel.watch().pieces.size(), 8)
-        _check("one cob each", _panel.watch().cobs, Watch.START_COBS - 8)
+        _check("one acorn each", _panel.watch().acorns, Watch.START_ACORNS - 8)
         _check("no complaint", _panel.say_box.visible, false)
         _check("no popup", _panel.selected, null)
         # Over what stands already, and on.
@@ -452,12 +454,12 @@ func _test_a_row_of_fences() -> void:
         _press(_at(19, 8), false)
         _check("nothing between where it left and came back", [_kind_at(15, 8), _kind_at(17, 8), _kind_at(19, 8)], ["fence", "", "fence"])
         # Too poor for the whole of it.
-        _panel.watch().cobs = 2
+        _panel.watch().acorns = 2
         _press(_at(3, 1), true)
         _move(_at(3, 6))
         _press(_at(3, 6), false)
-        _check("as far as the cobs go", [_kind_at(3, 2), _kind_at(3, 3), _panel.watch().cobs], ["fence", "", 0])
-        _check("and it says so", _panel.say_label.text, "Not enough cobs: a fence costs 1.")
+        _check("as far as the acorns go", [_kind_at(3, 2), _kind_at(3, 3), _panel.watch().acorns], ["fence", "", 0])
+        _check("and it says so", _panel.say_label.text, "Not enough acorns: a fence costs 1.")
     _done()
 
 
@@ -480,11 +482,11 @@ func _test_a_press_that_is_lost() -> void:
                     _panel.notification(Node.NOTIFICATION_APPLICATION_FOCUS_OUT)
                 else:
                     _panel.pause()
-                var before := [w.pieces.size(), w.cobs]
+                var before := [w.pieces.size(), w.acorns]
                 _move(_at(8, 7))
-                _check("%s, %s: nothing more" % [when, kind], [w.pieces.size(), w.cobs], before)
+                _check("%s, %s: nothing more" % [when, kind], [w.pieces.size(), w.acorns], before)
                 _press(_at(8, 7), false)
-                _check("%s, %s: nor by letting go" % [when, kind], [w.pieces.size(), w.cobs], before)
+                _check("%s, %s: nor by letting go" % [when, kind], [w.pieces.size(), w.acorns], before)
                 _check("%s: paused only when there is something to stop" % when, _panel.paused, when != "before the first wave")
                 _tap(_at(14, 7))
                 _check("%s, %s: the next tap works" % [when, kind], _kind_at(14, 7), kind)
@@ -506,7 +508,7 @@ func _test_let_go_over_a_button() -> void:
             if moved:
                 _move(_panel.send_button.get_global_rect().get_center())
             _press(_panel.send_button.get_global_rect().get_center(), false)
-            _check("nor a fence (moved: %s)" % moved, [_panel.watch().pieces.size(), _panel.watch().cobs, _panel.watch().wave], [0, Watch.START_COBS, 0])
+            _check("nor a fence (moved: %s)" % moved, [_panel.watch().pieces.size(), _panel.watch().acorns, _panel.watch().wave], [0, Watch.START_ACORNS, 0])
     _done()
 
 
@@ -514,7 +516,7 @@ func _test_let_go_over_a_button() -> void:
 func _test_the_window_changes() -> void:
     await _start(Vector2i(1024, 768), true)
     var w: Watch = _panel.watch()
-    w.cobs = 500
+    w.acorns = 500
     w.place("apples", _cell(20, 9))
     _panel.select(w.piece_at(_cell(20, 9)))
     await _settle()
@@ -552,10 +554,10 @@ func _test_refused() -> void:
         _tap(_at(23, 5))
         _check("beside the field, where the corn is", w.pieces.size(), 0)
         _take("duck")
-        w.cobs = 29
+        w.acorns = 29
         _tap(_at(5, 5))
-        _check("too dear", _panel.say_label.text, "Not enough cobs: a duck costs 30.")
-        w.cobs = 500
+        _check("too dear", _panel.say_label.text, "Not enough acorns: a duck costs 30.")
+        w.acorns = 500
         _take("fence")
         _press(_at(7, 1), true)
         _move(_at(7, 9))
@@ -575,56 +577,116 @@ func _test_too_dear() -> void:
     for touch in [false, true]:
         await _start(Vector2i(1280, 720), touch)
         var w: Watch = _panel.watch()
-        w.cobs = 29
+        w.acorns = 29
         _panel._process(0.0)
         _check("only the duck is too dear", _panel.cards.keys().filter(func(k: String) -> bool: return _panel.cards[k].disabled), ["duck"])
         _tap_on(_panel.cards["duck"])
         _check("it cannot be taken", _panel.chosen, "fence")
-        w.cobs = 30
+        w.acorns = 30
         _panel._process(0.0)
         _tap_on(_panel.cards["duck"])
-        _check("with the last cob it can", _panel.chosen, "duck")
+        _check("with the last acorn it can", _panel.chosen, "duck")
         _press(_at(5, 5), true)
         _check("it shows where it would stand", _panel._aiming(), true)
         _press(_at(5, 5), false)
-        _check("bought, and the card is dead", [_kind_at(5, 5), w.cobs, _panel.cards["duck"].disabled], ["duck", 0, true])
+        _check("bought, and the card is dead", [_kind_at(5, 5), w.acorns, _panel.cards["duck"].disabled], ["duck", 0, true])
         _press(_at(12, 5), true)
         _check("nothing is shown in red", _panel._aiming(), false)
         _press(_at(12, 5), false)
-        _check("the tap says why", [w.pieces.size(), _panel.say_label.text], [1, "Not enough cobs: a duck costs 30."])
-        w.cobs = 30
+        _check("the tap says why", [w.pieces.size(), _panel.say_label.text], [1, "Not enough acorns: a duck costs 30."])
+        w.acorns = 30
         _panel._process(0.0)
-        _check("still chosen when there are cobs", [_panel.chosen, _panel.cards["duck"].disabled], ["duck", false])
+        _check("still chosen when there are acorns", [_panel.chosen, _panel.cards["duck"].disabled], ["duck", false])
         _tap(_at(12, 5))
         _check("and it can be built", _kind_at(12, 5), "duck")
     _done()
 
 
-## The mouse does not move, so nothing but the cobs can bring the aim back.
-func _test_cobs_come_and_go_under_a_resting_mouse() -> void:
+## The mouse does not move, so nothing but the acorns can bring the aim back.
+func _test_acorns_come_and_go_under_a_resting_mouse() -> void:
     await _start()
     var w: Watch = _panel.watch()
-    w.cobs = 30
+    w.acorns = 30
     _panel._process(0.0)
     _take("duck")
-    w.cobs = 29
+    w.acorns = 29
     _move(_at(12, 5), false)
     _run(1.0)
     await _settle()
     _check("too dear, so nothing is shown", _panel._aiming(), false)
     var drawn := [0]
     _panel.aim.draw.connect(func() -> void: drawn[0] += 1)
-    w.cobs = 30
+    w.acorns = 30
     _run(0.4)
     await _settle()
     _check("paid for, it is drawn again", [_panel._aiming(), _panel.aim_why, drawn[0] > 0], [true, Why.OK, true])
-    # And with the cobs spent it goes, the mouse still in its place.
+    # And with the acorns spent it goes, the mouse still in its place.
     _press(_at(12, 5), true)
     await _settle()
     drawn[0] = 0
     _press(_at(12, 5), false)
     await _settle()
-    _check("spent, it is wiped away", [w.cobs, _panel._aiming(), drawn[0] > 0], [0, false, true])
+    _check("spent, it is wiped away", [w.acorns, _panel._aiming(), drawn[0] > 0], [0, false, true])
+    _done()
+
+
+## It says what is going on, once, and the game waits under it.
+func _test_the_page_at_the_start() -> void:
+    for window in [Vector2i(1280, 720), Vector2i(1920, 1080), Vector2i(1024, 768), Vector2i(800, 1280)]:
+        for touch in [false, true]:
+            await _start(window, touch)
+            var where := "%s, touch %s" % [window, touch]
+            _check("%s: only once" % where, _panel.page.is_open(), false)
+            _panel.close()
+            _panel.open()
+            _check("%s: not when he comes back" % where, _panel.page.is_open(), false)
+            # Somebody else logs in.
+            _panel.reset()
+            _panel.open()
+            _hold()
+            await _settle()
+            await _settle()
+            _check("%s: for the next player" % where, _panel.page.is_open(), true)
+            _check("%s: over the game" % where, _panel.page.layer > _panel.layer, true)
+            var sheet: Rect2 = _panel.page.sheet.get_global_rect()
+            _check("%s: all of it is on the screen" % where, root.get_visible_rect().encloses(sheet), true)
+            _check("%s: every picture is there" % where, _panel.page.pictures.values().all(func(p: TextureRect) -> bool: return p.texture != null), true)
+            _tap(sheet.position + Vector2(sheet.size.x / 2.0, 20.0))
+            _check("%s: a press on it builds nothing" % where, [_panel.watch().pieces.size(), _panel.page.is_open()], [0, true])
+            _tap_on(_panel.page.begin_button)
+            _check("%s: away, and the watch has not begun" % where, [_panel.page.is_open(), _panel.is_open(), _panel.watch().wave], [false, true, 0])
+            _tap(_at(9, 3))
+            _check("%s: then one can build" % where, _kind_at(9, 3), "fence")
+    # A press beside it does nothing, not in the game under it either.
+    for touch in [false, true]:
+        for at in ["the field", "the start"]:
+            await _start(Vector2i(1280, 720), touch)
+            _panel.reset()
+            _panel.open()
+            _hold()
+            await _settle()
+            await _settle()
+            var there: Vector2 = _at(1, 5) if at == "the field" else _panel.send_button.get_global_rect().end - Vector2(12, 12)
+            _check("%s is beside it" % at, _panel.page.sheet.get_global_rect().has_point(there), false)
+            _tap(there)
+            _check("beside it, on %s, touch %s" % [at, touch], [_panel.page.is_open(), _panel.watch().pieces.size(), _panel.watch().wave], [true, 0, 0])
+            _tap_on(_panel.page.begin_button)
+            _check("nor does putting it away", [_panel.page.is_open(), _panel.watch().pieces.size(), _panel.watch().wave], [false, 0, 0])
+            _tap(there)
+            _check("and then the game has it", _panel.watch().pieces.size() + _panel.watch().wave, 1)
+    # Escape puts the page away, and not the game with it.
+    _panel.reset()
+    _panel.open()
+    for down in [true, false]:
+        var key := InputEventKey.new()
+        key.keycode = KEY_ESCAPE
+        key.pressed = down
+        _send(key)
+    _check("Escape", [_panel.page.is_open(), _panel.is_open()], [false, true])
+    _panel.reset()
+    _panel.open()
+    _panel.close()
+    _check("it goes with the game", _panel.page.is_open(), false)
     _done()
 
 
@@ -665,11 +727,11 @@ func _test_a_piece_that_stands() -> void:
         _check("what he is", _panel.popup_label.text, "Boy with a sling, first level")
         _check("better, and what he brings", [_panel.better_button.text, _panel.sell_button.text], ["Better: 20", "Sell: 7"])
         _tap_on(_panel.better_button)
-        _check("he is better", [boy.level, w.cobs, _panel.popup_label.text], [1, 50, "Boy with a sling, second level"])
-        w.cobs = 44
+        _check("he is better", [boy.level, w.acorns, _panel.popup_label.text], [1, 50, "Boy with a sling, second level"])
+        w.acorns = 44
         _tick()
         _check("too dear to press", [_panel.better_button.text, _panel.better_button.disabled], ["Better: 45", true])
-        w.cobs = 45
+        w.acorns = 45
         _tick()
         await _settle()
         _tap_on(_panel.better_button)
@@ -679,7 +741,7 @@ func _test_a_piece_that_stands() -> void:
         _tap(_at(9, 5))
         await _settle()
         _tap_on(_panel.sell_button)
-        _check("sold", [w.pieces.size(), w.cobs, _panel.popup.visible], [0, floori(75 * 0.75), false])
+        _check("sold", [w.pieces.size(), w.acorns, _panel.popup.visible], [0, floori(75 * 0.75), false])
         _take("fence")
         _tap(_at(9, 5))
         _tap(_at(9, 5))
@@ -902,7 +964,7 @@ func _build_on(plan: Array) -> void:
         if there == kind or (there != "" and kind == "fence"):
             plan.pop_front()
             continue
-        if _panel.watch().cobs < int(Watch.PIECES[kind][0]["cost"]):
+        if _panel.watch().acorns < int(Watch.PIECES[kind][0]["cost"]):
             return
         if there != "":
             _tap(_at(x, y))
