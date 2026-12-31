@@ -361,7 +361,7 @@ func (w *World) homeHearsGoods(from string, goods []TripGoods, now time.Time) {
 		t := a.Away.Trip
 		t.HeardAt = now.UTC()
 		if g.Carries > t.Carries {
-			a.Away.Coins, a.Away.Pack, _ = w.whatComesHome(a, JourneyBody{Trip: g.Trip, Coins: g.Coins, Pack: g.Pack}, now)
+			a.Away.Coins, a.Away.Pack, a.Away.Kept, _ = w.whatComesHome(a, JourneyBody{Trip: g.Trip, Coins: g.Coins, Pack: g.Pack}, now)
 			t.Carries = g.Carries
 		}
 	}

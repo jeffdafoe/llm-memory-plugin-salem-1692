@@ -313,3 +313,57 @@ func (r *ItemKindsRepo) UpsertItemKind(ctx context.Context, def sim.ItemKindDef)
 	}
 	return nil
 }
+
+// learnItemKindSQL writes the entry of a good of another village (LLM-1683). The labels are those
+// without the village. It never touches a kind of our own.
+const learnItemKindSQL = `
+INSERT INTO item_kind (
+    name, display_label, display_label_singular, display_label_plural,
+    category, sort_order, capabilities, origin, origin_key, origin_village, told_by)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8::text::uuid, $9, $10, $11::text::uuid)
+ON CONFLICT (name) DO UPDATE SET
+    display_label          = EXCLUDED.display_label,
+    display_label_singular = EXCLUDED.display_label_singular,
+    display_label_plural   = EXCLUDED.display_label_plural,
+    category               = EXCLUDED.category,
+    capabilities           = EXCLUDED.capabilities,
+    origin_village         = EXCLUDED.origin_village,
+    told_by                = EXCLUDED.told_by
+WHERE item_kind.origin = EXCLUDED.origin AND item_kind.origin_key = EXCLUDED.origin_key`
+
+// LearnItemKinds writes entries for goods of other villages, all or none, before the world has
+// them (sim/journey_village_goods.go). An entry that is there already gets the new names and the
+// new food value.
+func (r *ItemKindsRepo) LearnItemKinds(ctx context.Context, defs []sim.ItemKindDef) error {
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("pg item_kinds LearnItemKinds: begin: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	for _, def := range defs {
+		o := def.Origin
+		if o == nil {
+			return fmt.Errorf("pg item_kinds LearnItemKinds: %s is no good of another village", def.Name)
+		}
+		done, err := tx.Exec(ctx, learnItemKindSQL, string(def.Name), o.Label, o.One, o.Many, string(def.Category), def.SortOrder,
+			def.Capabilities, o.Village, string(o.Key), o.VillageName, o.ToldBy)
+		if err != nil {
+			return fmt.Errorf("pg item_kinds LearnItemKinds: %s: %w", def.Name, err)
+		}
+		if done.RowsAffected() == 0 {
+			return fmt.Errorf("pg item_kinds LearnItemKinds: %s is another good", def.Name)
+		}
+		if _, err := tx.Exec(ctx, `DELETE FROM item_satisfies WHERE item_kind = $1`, string(def.Name)); err != nil {
+			return fmt.Errorf("pg item_kinds LearnItemKinds: %s: %w", def.Name, err)
+		}
+		for _, s := range def.Satisfies {
+			if _, err := tx.Exec(ctx, upsertItemSatisfiesSQL, string(def.Name), string(s.Attribute), s.Immediate); err != nil {
+				return fmt.Errorf("pg item_kinds LearnItemKinds: %s: %w", def.Name, err)
+			}
+		}
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("pg item_kinds LearnItemKinds: commit: %w", err)
+	}
+	return nil
+}

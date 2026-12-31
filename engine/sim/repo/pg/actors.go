@@ -830,6 +830,9 @@ func (r *ActorsRepo) LoadAll(ctx context.Context) (map[sim.ActorID]*sim.Actor, e
 	if err := r.loadAllJourneys(ctx, out); err != nil {
 		return nil, err
 	}
+	if err := r.loadAllKept(ctx, out); err != nil {
+		return nil, err
+	}
 	return out, nil
 }
 
@@ -2092,8 +2095,11 @@ func (r *ActorsRepo) SaveSnapshot(ctx context.Context, tx sim.Tx, actors map[sim
 		return fmt.Errorf("pg actors SaveSnapshot: delete stale known_place: %w", err)
 	}
 
-	// Step 35: the journeys of our own people, and the visits of guests.
+	// Step 35: the journeys of our own people, what is kept for them, and the visits of guests.
 	if err := saveJourneys(ctx, tx, persisted); err != nil {
+		return err
+	}
+	if err := saveKept(ctx, tx, persisted); err != nil {
 		return err
 	}
 	return saveVisits(ctx, tx, persisted)

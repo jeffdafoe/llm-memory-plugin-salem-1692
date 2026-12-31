@@ -24,7 +24,7 @@ func TestEndedTrips(t *testing.T) {
 		t.Fatalf("on the way he took %+v and has %d", p.Took, p.Coins)
 	}
 	trip := john.Away.Trip.ID
-	w.comeHome(john, EndBack, 60, PackOf(Lot{Kind: "ale", Qty: 2}, Lot{Kind: "axe", Qty: 1, Worn: []int{3}}), now)
+	w.comeHome(john, EndBack, 60, PackOf(Lot{Kind: "ale", Qty: 2}, Lot{Kind: "axe", Qty: 1, Worn: []int{3}}), nil, now)
 	if len(w.journeys.ended) != 1 || len(w.journeys.took) != 0 {
 		t.Fatalf("%d are over, and %d purses are kept", len(w.journeys.ended), len(w.journeys.took))
 	}
@@ -36,7 +36,7 @@ func TestEndedTrips(t *testing.T) {
 	// The one before stays as it is for whoever reads it, and each is told for ten minutes.
 	told := w.journeys.ended
 	now = now.Add(6 * time.Minute)
-	w.comeHome(goes("josiah"), EndSilent, 1, Goods{}, now)
+	w.comeHome(goes("josiah"), EndSilent, 1, Goods{}, nil, now)
 	if len(told) != 1 || len(w.journeys.ended) != 2 {
 		t.Errorf("%d and %d", len(told), len(w.journeys.ended))
 	}
@@ -46,7 +46,7 @@ func TestEndedTrips(t *testing.T) {
 		t.Errorf("after eleven minutes: %+v", w.journeys.ended)
 	}
 	for i := range endedTripsKept + 50 {
-		w.comeHome(goes(ActorID(fmt.Sprint(i))), EndBack, 1, Goods{}, now)
+		w.comeHome(goes(ActorID(fmt.Sprint(i))), EndBack, 1, Goods{}, nil, now)
 	}
 	if len(w.journeys.ended) != endedTripsKept {
 		t.Errorf("%d are kept", len(w.journeys.ended))

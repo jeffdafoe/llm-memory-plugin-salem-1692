@@ -37,6 +37,8 @@ type roadside struct {
 	dead         bool // its engine does not run
 	days         *visitDays
 	leaving      leavingRows // see leaving_rows_test.go
+	noCatalog    bool        // no good of another village can be stored
+	diesLearning bool        // the engine dies when it has stored the next one
 }
 
 // letter is a message on its way.
@@ -269,6 +271,20 @@ func (v *roadside) took(step sim.JourneyStep) {
 			v.j.t.Fatal(err)
 		}
 		v.do(sim.GuestDressed(*step.Dress, err == nil && !v.j.noLooks, v.j.now))
+	}
+	if step.Learn != nil {
+		stored := !v.noCatalog
+		if stored {
+			if err := pg.NewItemKindsRepo(v.pool).LearnItemKinds(v.j.t.Context(), step.Learn.Goods); err != nil {
+				v.j.t.Fatal(err)
+			}
+		}
+		if v.diesLearning {
+			v.diesLearning = false
+			v.crash()
+			return
+		}
+		v.do(sim.GoodsLearned(*step.Learn, stored, v.j.now))
 	}
 	for _, m := range step.Say {
 		body, err := json.Marshal(m.Body)

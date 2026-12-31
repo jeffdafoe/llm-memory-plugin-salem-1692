@@ -28,15 +28,20 @@ func ReadJourney(kind string, body []byte) (JourneyBody, error) {
 	case journeyAskTerms:
 		return JourneyBody{}, nil
 	case journeyTerms:
-		terms := JourneyBody{MaxCoins: b.MaxCoins, MaxGoods: b.MaxGoods, Players: b.Players}
+		terms := JourneyBody{MaxCoins: b.MaxCoins, MaxGoods: b.MaxGoods, Players: b.Players, VillageGoods: b.VillageGoods}
 		for _, k := range b.Kinds[:min(len(b.Kinds), maxKindsRead)] {
 			if len(k) <= maxWordRead {
 				terms.Kinds = append(terms.Kinds, k)
 			}
 		}
+		for _, k := range b.OwnKinds[:min(len(b.OwnKinds), maxKindsRead)] {
+			if len(k) <= maxWordRead {
+				terms.OwnKinds = append(terms.OwnKinds, k)
+			}
+		}
 		return terms, nil
 	}
-	b.Kinds = nil
+	b.Kinds, b.OwnKinds = nil, nil
 	var needs map[NeedKey]int // another map, because one keeps the room of what is taken out of it
 	for _, n := range Needs {
 		if v, ok := b.Needs[n.Key]; ok {
@@ -74,6 +79,7 @@ func readPack(pack []JourneyGoods) []JourneyGoods {
 		if len(g.Seller) > maxWordRead {
 			g.Seller = ""
 		}
+		g.Of = g.Of.asRead()
 		g.Worn = slices.Clone(g.Worn[:min(len(g.Worn), max(g.Qty, 0), maxWornCarried)])
 	}
 	return pack

@@ -215,6 +215,7 @@ type journeyEndDTO struct {
 	LostCoins int        `json:"lost_coins,omitempty"`
 	Lost      []goodsDTO `json:"lost,omitempty"`
 	MoreLost  bool       `json:"more_lost,omitempty"` // and goods that this village has no name for
+	Kept      int        `json:"kept,omitempty"`      // how many kinds wait for him
 }
 
 // refusedInWords is why another village did not let him in, by sim.Refused....
@@ -250,7 +251,7 @@ func (s *Server) journeyOf(resp *pcMeResponse, snap *sim.Snapshot, login string,
 	if !ok || pcID == "" {
 		return
 	}
-	dto := &journeyEndDTO{At: end.At, Village: end.VillageName, How: end.How, Reason: end.Reason, Fog: end.Fog, LostCoins: end.LostCoins, Lost: goodsToWire(snap, end.Lost), MoreLost: end.MoreLost}
+	dto := &journeyEndDTO{At: end.At, Village: end.VillageName, How: end.How, Reason: end.Reason, Fog: end.Fog, LostCoins: end.LostCoins, Lost: goodsToWire(snap, end.Lost), MoreLost: end.MoreLost, Kept: end.Kept}
 	switch end.How {
 	case sim.EndRefused:
 		dto.Message = end.VillageName + " did not let you in. " + refusedInWords[end.Reason]
@@ -264,6 +265,9 @@ func (s *Server) journeyOf(resp *pcMeResponse, snap *sim.Snapshot, login string,
 	}
 	if end.LostCoins > 0 || len(end.Lost) > 0 || end.MoreLost {
 		dto.Message += " Not all that you had with you could come home."
+	}
+	if end.Kept > 0 {
+		dto.Message += " Nobody here has a name yet for some of what you brought. It is put away for you, and you have it as soon as they do."
 	}
 	resp.JourneyEnd = dto
 }

@@ -301,6 +301,15 @@ func TestWhoIsBetweenVillages(t *testing.T) {
 	}
 	do(func(w *sim.World) error { _, err := sim.TendJourneys(time.Now()).Fn(w); return err })
 	is("who is held, for he has no lease", 1, 1)
+	do(func(w *sim.World) error {
+		clear(w.AwayActors)
+		clear(w.Actors)
+		w.Actors["ann"] = &sim.Actor{ID: "ann", DisplayName: "Ann Hale", Kept: []sim.KeptGood{{From: salem}}}
+		return nil
+	})
+	if world.AnybodyBetweenVillages() || idle(world, k.link) {
+		t.Error("something is kept for somebody, and nobody looks after it")
+	}
 }
 
 // keyIn is the key in the file.

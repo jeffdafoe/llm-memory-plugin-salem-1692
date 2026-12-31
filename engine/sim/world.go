@@ -802,6 +802,12 @@ type WorldSettings struct {
 	// taken: another village could send home a man with a million coins.
 	JourneyMaxCoins int
 	JourneyMaxGoods int
+	// ForeignGoods: guests may bring goods that belong to a village other than this one
+	// (LLM-1683). Our own people always may. ForeignGoodsPerVillage and ForeignGoodsMax are how
+	// many different ones this village learns, from one village and in all.
+	ForeignGoods           bool
+	ForeignGoodsPerVillage int
+	ForeignGoodsMax        int
 	// TravelerTurnsPerDay is how often one of our villagers may think on a day while he is in
 	// another village (traveler_mind.go). We pay for it, and that village decides how often it
 	// asks. 0 is never.
@@ -3144,6 +3150,7 @@ func (w *World) buildPublishedSnapshot() *Snapshot {
 	}
 	for id, a := range w.Actors {
 		snap.Actors[id] = w.publishedActorSnapshot(a, now, ledgerLoopHuddles, commerceHuddles)
+		snap.GoodsKept = snap.GoodsKept || a != nil && len(a.Kept) > 0
 	}
 	snap.Away = awayPeople(w)
 	snap.JourneysRefused, snap.JourneysOverdue = w.journeyCounts()

@@ -67,6 +67,9 @@ type JourneyEnd struct {
 	Lost      []ActorInventoryRow
 	// MoreLost: and other goods, that this village has no name for, or too many to list.
 	MoreLost bool
+	// Kept is how many kinds of goods wait for him, because this village cannot know them now
+	// (KeptGood).
+	Kept int
 }
 
 // playerOf finds the character of somebody who lives here, in the village or away.
@@ -116,14 +119,11 @@ func (w *World) planJourney(login, villageID string, now time.Time) (*Actor, Jou
 
 	plan.Coins = min(a.Coins, max(0, terms.MaxCoins), max(0, w.Settings.JourneyMaxCoins))
 	plan.StayCoins = a.Coins - plan.Coins
-	knows := map[ItemKind]bool{}
-	for _, kind := range terms.Kinds {
-		knows[kind] = true
-	}
+	letsIn := w.lettingIn(villageID, terms)
 	most := max(0, min(terms.MaxGoods, w.Settings.JourneyMaxGoods))
 	for kind, has := range a.Goods.Kinds() {
 		takes := 0
-		if knows[kind] && w.ItemKinds[kind] != nil && !w.staysAtHome(kind) && len(plan.Goods) < maxKindsCarried {
+		if most > 0 && len(plan.Goods) < maxKindsCarried && letsIn(kind) {
 			takes = min(has, most)
 		}
 		if takes > 0 {

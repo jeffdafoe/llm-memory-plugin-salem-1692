@@ -501,10 +501,10 @@ func TestTheLettersOfAList(t *testing.T) {
 	w := c.salem.w
 	c.salem.do(BringBackForTest(crowdID(1), c.now)) // N8: he is called home
 	a := w.AwayActors[crowdID(2)]
-	w.journeys.saved[a.ID].Away.Trip.Carries = 5 // what he has after a crash
-	w.comeHome(a, EndBack, 40, Goods{}, c.now)   // N9: he has just come home, and that is not saved
-	c.travel(c.salem, 5, 6)                      // and he is not saved either
-	delete(w.AwayActors, crowdID(3))             // nobody knows of him any more
+	w.journeys.saved[a.ID].Away.Trip.Carries = 5    // what he has after a crash
+	w.comeHome(a, EndBack, 40, Goods{}, nil, c.now) // N9: he has just come home, and that is not saved
+	c.travel(c.salem, 5, 6)                         // and he is not saved either
+	delete(w.AwayActors, crowdID(3))                // nobody knows of him any more
 	delete(w.journeys.saved, crowdID(3))
 	w.AwayActors[crowdID(4)].Away.Trip.VillageID = "33333333-3333-4333-8333-333333333333" // X9: he is in another village
 	w.journeys.saved[crowdID(4)] = w.AwayActors[crowdID(4)]

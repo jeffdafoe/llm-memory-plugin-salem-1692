@@ -1681,6 +1681,10 @@ type Actor struct {
 	// the actor may share it.
 	Guest *GuestMark
 
+	// Kept is what one of our own people has brought home from another village and cannot have
+	// yet (KeptGood, LLM-1683). Never changed in place.
+	Kept []KeptGood
+
 	// Visits are the stays in other villages of one of our own villagers, and for a guest his
 	// stays here, of the last days (LLM-1550, visit_days.go). Never changed in place either.
 	Visits []VillageVisit
