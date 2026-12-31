@@ -2001,6 +2001,9 @@ func commitResultContent(vc *ValidatedCall, cmdResult any) string {
 			if r.InputsUsed != "" {
 				msg += fmt.Sprintf(" You use %s.", r.InputsUsed)
 			}
+			if r.InputsSpared != "" {
+				msg += fmt.Sprintf(" You keep your %s for other work.", r.InputsSpared)
+			}
 			// Durable-tool wear (LLM-330): pre-phrased world-side, where the
 			// wear counter and catalog nouns live.
 			if r.ToolWear != "" {

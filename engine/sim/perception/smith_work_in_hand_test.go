@@ -228,3 +228,28 @@ func TestSmithWorkInHand_CountCutShortGivesNoLine(t *testing.T) {
 		t.Errorf("want nil, got %+v", v)
 	}
 }
+
+// TestSmithWorkInHand_NoBarIsCertain (LLM-1673): one shovel is owed, there is room for
+// more, and he holds two bars. Only the batch for the order is sure of its bar, and the
+// line says "at most", so with the workload rule on no batch is counted at the fast rate.
+func TestSmithWorkInHand_NoBarIsCertain(t *testing.T) {
+	work := func(byWorkload bool) *WorkInHand {
+		snap, smith := smithFixture(map[sim.ItemKind]int{"nail": 20, "shovel": 2, "whetstone": 4, "horseshoe": 2, "skillet": 5, "water": 2, "iron": 2})
+		snap.SpeedInputsByWorkload = byWorkload
+		soldThisWeek(snap, "ezekiel", "nail", "shovel", "whetstone", "horseshoe", "skillet")
+		snap.Orders = map[sim.OrderID]*sim.Order{1: {ID: 1, SellerID: "ezekiel", BuyerID: "moses", Item: "shovel", Qty: 1,
+			ConsumerIDs: []sim.ActorID{"moses"}, State: sim.OrderStateReady}}
+		v := buildIdleHand(snap, "ezekiel", smith)
+		if v == nil || v.InHand == nil {
+			t.Fatalf("by workload %v: no work in hand: %+v", byWorkload, v)
+		}
+		return v.InHand
+	}
+	always, byWorkload := work(false), work(true)
+	if always.AloneMinutes != 4*60 || always.AtMost {
+		t.Errorf("rule off: %d minutes, at most %v; want 240 for two hastened shovels, exact", always.AloneMinutes, always.AtMost)
+	}
+	if byWorkload.AloneMinutes != 8*60 || !byWorkload.AtMost {
+		t.Errorf("rule on: %d minutes, at most %v; want at most 480", byWorkload.AloneMinutes, byWorkload.AtMost)
+	}
+}

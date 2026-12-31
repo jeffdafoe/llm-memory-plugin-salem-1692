@@ -158,6 +158,7 @@ func buildProductionInputs(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *s
 	var items []ProductionInputView
 	var boosts []ProductionBoostView
 	var speeds []ProductionSpeedView
+	workload := snap.SpeedInputWorkload(actorID, actorSnap)
 	for _, pe := range actorSnap.RestockPolicy.ProduceEntries() {
 		recipe := snap.Recipes[pe.Item]
 		if recipe == nil || recipe.OutputQty <= 0 {
@@ -209,6 +210,9 @@ func buildProductionInputs(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *s
 		for _, si := range recipe.SpeedInputs {
 			if si.Qty <= 0 || si.RatePct <= 100 {
 				continue
+			}
+			if !workload.Wants(pe.Item) {
+				continue // time enough without it, and the batch would not take it (LLM-1673)
 			}
 			cap, isBuy := buyCaps[si.Item]
 			if !isBuy {

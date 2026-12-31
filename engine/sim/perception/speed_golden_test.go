@@ -3,6 +3,7 @@ package perception
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim"
 )
@@ -38,6 +39,19 @@ func init() {
 				"without bar iron to hasten it, and you have the makings.' Live, the model filled that gap from " +
 				"its prior ('Need two bars of iron for shovel work') and stalled the recipe.",
 			build: smithForgesShovelNoIronNoVendor,
+		},
+		perceptionScenario{
+			name: "smith_quiet_week_shovel_low_iron",
+			summary: "LLM-1673: smith_speeds_shovel_low_iron_vendor_stocked with speed_inputs_by_workload on, two " +
+				"shovels on the shelf and one sold this week. The shelf covers a day of custom, so a shovel would not " +
+				"take a bar and nothing tells him that bar iron makes shovels quick work. The trade line still says a batch " +
+				"goes ahead without iron.",
+			build: func() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) { return smithWorkload(2, 1) },
+		},
+		perceptionScenario{
+			name:    "smith_busy_week_shovel_low_iron",
+			summary: "LLM-1673: the same smith with no shovel left and 10 sold this week, so the speed line stands.",
+			build:   func() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) { return smithWorkload(0, 10) },
 		},
 	)
 }
@@ -202,6 +216,23 @@ func smithSpeedsShovelLowIron() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) 
 	return snap, smithID, nil
 }
 
+// smithWorkload is smithSpeedsShovelLowIron with the workload rule on, onShelf shovels in
+// hand and sold shovels sold a day ago.
+func smithWorkload(onShelf, sold int) (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
+	snap, smithID, warrants := smithSpeedsShovelLowIron()
+	snap.SpeedInputsByWorkload = true
+	snap.PublishedAt = time.Date(2026, 12, 30, 15, 0, 0, 0, time.UTC)
+	inv := snap.Actors[smithID].Inventory
+	delete(inv, "shovel")
+	if onShelf > 0 {
+		inv["shovel"] = onShelf
+	}
+	sales := sim.NewRingBuffer[sim.PriceObservation](4)
+	sales.Push(sim.PriceObservation{BuyerID: "moses", Amount: 10 * sold, Qty: sold, Consumers: 1, At: snap.PublishedAt.Add(-24 * time.Hour)})
+	snap.PriceBook = map[sim.PriceBookKey]*sim.RingBuffer[sim.PriceObservation]{{SellerID: smithID, Item: "shovel"}: sales}
+	return snap, smithID, warrants
+}
+
 // TestGoldensSpeedLineOnlyForSpeedBoostedRecipes is the LLM-511 cross-scenario
 // invariant: the speed motivate-line ("quick work") renders in EXACTLY the
 // scenario whose subject produces a good whose recipe defines a speed input that
@@ -212,7 +243,7 @@ func TestGoldensSpeedLineOnlyForSpeedBoostedRecipes(t *testing.T) {
 	for _, sc := range perceptionScenarios {
 		sc := sc
 		got := renderScenario(sc)
-		want := sc.name == "smith_speeds_shovel_low_iron_vendor_stocked"
+		want := sc.name == "smith_speeds_shovel_low_iron_vendor_stocked" || sc.name == "smith_busy_week_shovel_low_iron"
 		if has := strings.Contains(got, marker); has != want {
 			t.Errorf("scenario %q: speed line present=%v, want %v", sc.name, has, want)
 		}
