@@ -1045,10 +1045,11 @@ func _play(rng_seed: int, dt: float, seconds: float) -> Array:
 
 
 func _test_same_seed_same_watch() -> void:
-    var one := _play(7, Watch.STEP, 100.0)
-    _check("the same again", _play(7, Watch.STEP, 100.0), one)
-    _check("the same with a slow picture", _play(7, Watch.STEP * 3.0, 100.0), one)
-    _check("another seed is another watch", _play(8, Watch.STEP, 100.0) == one, false)
+    # In the middle of a wave: between two of them the field is empty in every watch.
+    var one := _play(7, Watch.STEP, 110.0)
+    _check("the same again", _play(7, Watch.STEP, 110.0), one)
+    _check("the same with a slow picture", _play(7, Watch.STEP * 3.0, 110.0), one)
+    _check("another seed is another watch", _play(8, Watch.STEP, 110.0) == one, false)
     _done()
 
 

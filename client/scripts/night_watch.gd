@@ -139,25 +139,27 @@ const PIECES := {
 }
 
 ## The watches: a list of waves, each a list of [animal, how many, seconds between two].
-## They come close together, which is what makes a maze worth building: a stream of single
-## animals is held just as well by a plain row of throwers.
+## The first come well apart and each wave comes quicker than the one before, because it is
+## the pace that makes a watch hard, more than the acorns at its start (Jeff, 2026-12-31).
+## Not slower than this at the end: a maze is worth building against animals that come close
+## together, and a stream of single ones is held just as well by a plain row of throwers.
 const WATCHES := {
     "short": [
-        [["rabbit", 5, 0.8]],
-        [["rabbit", 9, 0.5]],
-        [["crow", 5, 0.8]],
-        [["deer", 3, 0.8]],
-        [["rabbit", 14, 0.3]],
-        [["deer", 5, 0.7]],
-        [["crow", 9, 0.5]],
-        [["rabbit", 12, 0.3], ["deer", 3, 0.7]],
-        [["deer", 7, 0.6]],
-        [["rabbit", 20, 0.25]],
-        [["crow", 14, 0.4]],
-        [["deer", 7, 0.6], ["crow", 5, 0.5]],
-        [["rabbit", 25, 0.25]],
-        [["deer", 10, 0.6]],
-        [["deer", 6, 0.6], ["rabbit", 15, 0.25], ["crow", 8, 0.4]],
+        [["rabbit", 5, 1.2]],
+        [["rabbit", 9, 1.16]],
+        [["crow", 5, 1.11]],
+        [["deer", 3, 1.07]],
+        [["rabbit", 14, 1.03]],
+        [["deer", 5, 0.99]],
+        [["crow", 9, 0.94]],
+        [["rabbit", 12, 0.9], ["deer", 3, 0.9]],
+        [["deer", 7, 0.86]],
+        [["rabbit", 20, 0.81]],
+        [["crow", 14, 0.77]],
+        [["deer", 7, 0.73], ["crow", 5, 0.73]],
+        [["rabbit", 25, 0.69]],
+        [["deer", 10, 0.64]],
+        [["deer", 6, 0.6], ["rabbit", 15, 0.6], ["crow", 8, 0.6]],
     ],
 }
 
