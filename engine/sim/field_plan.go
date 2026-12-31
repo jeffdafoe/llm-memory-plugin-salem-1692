@@ -267,8 +267,10 @@ func footprintTiles(at TilePos, asset *Asset) []TilePos {
 
 // nameOf is what the owner of the village calls a thing. The four plants of a corn field are
 // all corn.
-func (s *fieldSite) nameOf(obj *VillageObject) string {
-	if asset := s.w.Assets[obj.AssetID]; asset != nil {
+func (s *fieldSite) nameOf(obj *VillageObject) string { return objectName(s.w, obj) }
+
+func objectName(w *World, obj *VillageObject) string {
+	if asset := w.Assets[obj.AssetID]; asset != nil {
 		if givesHarvest(asset) || slices.Contains([]AssetID{assetCorn3, assetCorn4}, asset.ID) {
 			return "Corn"
 		}

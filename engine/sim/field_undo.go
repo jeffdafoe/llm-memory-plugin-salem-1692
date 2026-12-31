@@ -157,11 +157,7 @@ func planUndo(w *World, id string) (fieldStep, UndoneField, error) {
 	for _, obj := range sortedObjects(w.VillageObjects) {
 		if step.after[obj.ID] == nil && step.after[obj.AttachedTo] != nil && step.before[obj.AttachedTo] == nil {
 			// It would go with the thing that it hangs on, and nobody was asked about it.
-			name := "Something"
-			if asset := w.Assets[obj.AssetID]; asset != nil {
-				name = obj.EffectiveDisplayName(asset.Name)
-			}
-			plan.problem(fieldThing, name+" was put onto a part of it since.", obj.Pos.Tile())
+			plan.problem(fieldThing, objectName(w, obj)+" was put onto a part of it since.", obj.Pos.Tile())
 		}
 	}
 	var err error

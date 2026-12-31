@@ -533,6 +533,9 @@ func TestUndoLeavesWhatWasPutOnIt(t *testing.T) {
 	}
 	before := f.all()
 	var refused sim.ErrFieldRefused
+	if _, err := f.w.Send(sim.ChangeField(f.changeTo(laid.FieldID, 2, 0, 22, 10, 35, 21), "tester")); !errors.As(err, &refused) || refused.Plan.Problems[0].Text != "Lamp Post hangs on a part of the field." || !slices.Equal(before, f.all()) {
+		t.Fatalf("a change with a lamp on the gate: %v", err)
+	}
 	if _, err := f.w.Send(sim.UndoField(f.last().ID)); !errors.As(err, &refused) || !strings.Contains(refused.Plan.Problems[0].Text, "Lamp Post") || !slices.Equal(before, f.all()) {
 		t.Fatalf("with a lamp on the gate: %v", err)
 	}

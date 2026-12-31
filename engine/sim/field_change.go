@@ -189,6 +189,12 @@ func planFieldChange(w *World, c FieldChange, placedBy string, now time.Time) (*
 	if crib != nil {
 		own = append(slices.Clone(own), crib.ID)
 	}
+	for _, obj := range sortedObjects(w.VillageObjects) {
+		if obj.AttachedTo != "" && slices.Contains(own, obj.AttachedTo) {
+			// It would go with a piece of the old fence, or stay behind when its plant moves.
+			p.problem(fieldThing, objectName(w, obj)+" hangs on a part of the field.", obj.Pos.Tile())
+		}
+	}
 	w.without(own, func() {
 		var site *fieldSite
 		if site, err = newFieldSite(w); err == nil {

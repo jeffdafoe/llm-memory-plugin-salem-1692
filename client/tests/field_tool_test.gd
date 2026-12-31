@@ -532,17 +532,20 @@ func _test_changed_meanwhile() -> void:
     await _until("how it stands", func(): return _tool._was.has_area())
     _tool.press(_at(8, 8))
     _tool.drag_to(_at(12, 8))
-    _answers = [[409, JSON.stringify({"code": "changed", "error": "x"})], _stands(4, 9)]
+    _answers = [[409, JSON.stringify({"code": "changed", "error": "x"})]]
     _tool.release()
+    await _until("it is asked how it stands", func(): return _tool._key == "")
+    _check("nobody draws until that is known", [_tool.press(_at(8, 8)), _tool.dragging(), _tool._go.disabled], [false, false, true])
+    _answers = [_stands(4, 9)]
     await _until("how it stands now", func(): return _tool._was == Rect2i(4, 3, 9, 10))
     _check("said, and nothing is moved", [_tool._said.text.begins_with(_tool.CHANGED), _tool._shift, _tool._go.disabled], [true, Vector2i.ZERO, true])
     # And gone.
     _tool.press(_at(8, 8))
     _tool.drag_to(_at(9, 8))
-    _answers = [[404, JSON.stringify({"error": "field not found"})]]
+    _answers = [[404, JSON.stringify({"error": "field not found"})], [404, JSON.stringify({"error": "field not found"})]]
     _tool.release()
     await _until("said", func(): return _tool._warned.visible)
-    _check("it is gone", [_tool._warned.text, _tool._go.disabled], ["This field is gone.", true])
+    _check("it is gone", [_tool._warned.text, _tool._go.disabled, _tool.press(_at(8, 8)), _tool.ground.has_outline()], ["This field is gone.", true, false, false])
     _completed["_test_changed_meanwhile"] = true
 
 
@@ -559,6 +562,17 @@ func _test_undo_that_is_lost() -> void:
     _tool._undo.pressed.emit()
     await _until("the next one", func(): return _tool._undo.text == "Undo: Field laid (corn)…")
     _check("no question", _tool._confirm.visible, false)
+    # The engine is asked again, and a newer change tells of itself before the answer comes.
+    _answers = [[409, JSON.stringify({"code": "undo_lost", "error": "it was changed"})]]
+    _asked = []
+    _tool._undo.pressed.emit()
+    await _until("asked", func(): return _asked.size() == 1)
+    await create_timer(0.1).timeout
+    _tool._note_undo({"undo": {"id": "s9", "what": "Field laid (wheat)"}})
+    _answers = [[200, JSON.stringify(options)]]
+    await _until("the late answer", func(): return _answers.is_empty())
+    await create_timer(0.1).timeout
+    _check("the newer one stays", _tool._undo_step["id"], "s9")
     _check("words", _tool.undo_words({"what": "Field laid (corn)", "go": 20, "baskets": 100}), "Undo this change? Field laid (corn)\n20 plants go.\nThe crib goes, with 100 baskets of corn.\nThe earth stays as it is now.")
     _completed["_test_undo_that_is_lost"] = true
 

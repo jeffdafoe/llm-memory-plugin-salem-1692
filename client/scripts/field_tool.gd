@@ -50,9 +50,10 @@ var _farmer := ""
 var _fence := NO_FENCE
 var _fence_chosen := false  # until then the engine's first fence is taken
 var _field_id := ""         # of the field that gets a fence or is changed
+var _undo_told := 0         # counts what the engine has said of that
 var _undo_step := {}        # what the engine would undo next: "id" and "what", {} for nothing
 var _was := Rect2i()        # the outline of the field that is changed, as it stands
-var _key := ""              # the engine's word for how it stands
+var _key := ""              # the engine's word for how it stands, "" while it is asked
 var _shift := Vector2i.ZERO # how far that field is moved
 var _shift_before := Vector2i.ZERO
 var _shift_shown := Vector2i.ZERO # in the plan that is on the ground
@@ -277,17 +278,20 @@ func _open(form: String, field_id: String) -> void:
 
 ## How the field stands that is to be changed. said and warning come before it.
 func _look_at_field(said := "", warning := "") -> void:
+    _drag = ""
+    _key = "" # nobody draws before the answer is here
     var mine := _new_question()
+    _show_buttons()
     var answer := await _send(HTTPClient.METHOD_POST, "look", {"field_id": _field_id})
     if mine != _asked:
         return
+    _undim()
+    ground.clear_plan()
     if not answer["ok"]:
         ground.outline = Rect2i()
         _say(said, _refusal(answer), true)
         return
     var body: Dictionary = answer["body"]
-    _undim()
-    ground.clear_plan()
     _was = _rect(body["outline"])
     _key = str(body.get("key", ""))
     _shift = Vector2i.ZERO
@@ -297,11 +301,16 @@ func _look_at_field(said := "", warning := "") -> void:
     _say(stands if said == "" else said + "\n" + stands, warning)
     _show_buttons()
 
+## Somebody has changed the field meanwhile, or it is gone.
+func _is_another(answer: Dictionary) -> bool:
+    return answer["body"].get("code", "") == "changed" or int(answer["status"]) == 404
+
 func _rect(o: Dictionary) -> Rect2i:
     return Rect2i(int(o["x"]), int(o["y"]), int(o["w"]), int(o["h"]))
 
 ## The engine says with each change what it would undo next.
 func _note_undo(body: Dictionary) -> void:
+    _undo_told += 1
     var step = body.get("undo", null)
     _undo_step = step if step is Dictionary else {}
 
@@ -491,6 +500,8 @@ func press(at: Vector2) -> bool:
     if _form not in ["lay", "change"] or _busy or _options.is_empty():
         return false
     var tile := VillageApi.world_to_tile(at)
+    if _form == "change" and _key == "":
+        return false
     if _form == "change" and ground.handle_at(at) == Vector2i.ZERO and not (ground.has_outline() and ground.outline.has_point(tile)):
         return false # there is one outline, and no other is drawn
     _before = ground.outline
@@ -625,7 +636,7 @@ func _look() -> void:
     var answer := await _send(HTTPClient.METHOD_POST, question[0], question[1])
     if mine != _asked:
         return
-    if _form == "change" and answer["body"].get("code", "") == "changed":
+    if _form == "change" and _is_another(answer):
         _look_at_field(CHANGED)
         return
     if not answer["ok"]:
@@ -747,7 +758,7 @@ func _change() -> void:
         else:
             Toast.warning(_refusal(answer))
         return
-    if answer["body"].get("code", "") == "changed":
+    if _form == "change" and _is_another(answer):
         _look_at_field(CHANGED)
         return
     if not answer["ok"]:
@@ -846,8 +857,9 @@ func _undo_now(id: String) -> void:
 func _refuse_undo(answer: Dictionary) -> void:
     var problems: Array = answer["body"].get("problems", [])
     Toast.warning(_problem_words(problems) if not problems.is_empty() else _refusal(answer))
+    var told := _undo_told
     var now := await _send(HTTPClient.METHOD_GET, "options", {})
-    if now["ok"]:
+    if now["ok"] and told == _undo_told: # or a newer change has said it
         _note_undo(now["body"])
         if not _busy:
             _undo.visible = not _undo_step.is_empty()
