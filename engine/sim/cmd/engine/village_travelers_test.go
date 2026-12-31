@@ -251,20 +251,33 @@ func whoTravels(t *testing.T, look func(path string, seen any), salem, beverly *
 	}}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := beverly.world.Send(sim.GuestArrives(sim.GuestArrival{
-		Mark: sim.GuestMark{
-			VillageID: salem.id, VillageName: "Salem",
-			HomeActorID: "aaaaaaaa-0000-4000-8000-000000000001", Trip: "bbbbbbbb-0000-4000-8000-000000000001",
-		},
-		Name: "Goodman Test", Coins: 5,
-	}, time.Now().UTC())); err != nil {
-		t.Fatal(err)
-	}
 	var seen struct {
 		Journeys []coordinator.Journey
 		Villages []struct{ Name, Problem string }
 	}
-	look("/api/travelers", &seen)
+	// Beverly soon asks Salem for the guest, and sends him home when Salem does not know him. If
+	// that is done before the coordinator has asked, the next one comes.
+	for try := 1; ; try++ {
+		home := sim.ActorID(fmt.Sprintf("aaaaaaaa-0000-4000-8000-%012d", try))
+		if _, err := beverly.world.Send(sim.GuestArrives(sim.GuestArrival{
+			Mark: sim.GuestMark{
+				VillageID: salem.id, VillageName: "Salem",
+				HomeActorID: home, Trip: fmt.Sprintf("bbbbbbbb-0000-4000-8000-%012d", try),
+			},
+			Name: "Goodman Test", Coins: 5,
+		}, time.Now().UTC())); err != nil {
+			t.Fatal(err)
+		}
+		seen.Journeys, seen.Villages = nil, nil
+		look("/api/travelers", &seen)
+		guest, err := sim.GuestActorID(salem.id, home)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if try == 5 || ask(beverly, func(w *sim.World) (bool, error) { return w.Actors[guest] != nil, nil }) {
+			break
+		}
+	}
 	var got []string
 	for _, j := range seen.Journeys {
 		got = append(got, fmt.Sprintf("%s: %s from %s to %s", j.Name, j.State, j.From, j.To))

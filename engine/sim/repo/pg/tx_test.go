@@ -79,14 +79,22 @@ func TestRowWrites_Integration(t *testing.T) {
 		t.Errorf("of the save that failed %q stays", got)
 	}
 
-	// A value that cannot be sent is in the second row, and the first one must not get the blame.
-	tx = begin()
-	add(&w, "b", "good")
-	add(&w, "b", make(chan int))
-	if err := w.send(t.Context(), tx); err == nil || strings.Contains(err.Error(), "the row") {
-		t.Errorf("the error is %v", err)
+	// The second row cannot even be sent, and the first one must not get the blame.
+	for _, bad := range []struct {
+		sql   string
+		value any
+	}{
+		{set, make(chan int)}, // pgx cannot encode it
+		{`INSERT INTO no_such_table (key, value) VALUES ($1, $2)`, "x"}, // PostgreSQL cannot prepare it
+	} {
+		tx = begin()
+		add(&w, "b", "good")
+		w.add(func(err error) error { return fmt.Errorf("the row that is bad: %w", err) }, bad.sql, "b", bad.value)
+		if err := w.send(t.Context(), tx); err == nil || !strings.HasPrefix(err.Error(), "pg: 2 writes sent together: ") {
+			t.Errorf("%s: the error is %v", bad.sql, err)
+		}
+		_ = tx.Rollback(t.Context()) // pgx can have closed this connection, and the pool opens a new one
 	}
-	_ = tx.Rollback(t.Context()) // pgx has closed this connection, and the pool opens a new one
 
 	// The engine ends a save that takes too long. The next one works.
 	tx = begin()

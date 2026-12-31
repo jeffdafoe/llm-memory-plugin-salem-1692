@@ -115,12 +115,12 @@ func (w *rowWrites) send(ctx context.Context, tx sim.Tx) error {
 	for _, row := range rows {
 		if _, err := results.Exec(); err != nil {
 			_ = results.Close() // it has the same error
-			// Only an answer of the database is about this row. When pgx cannot send the batch, for
-			// example because it cannot encode a value of a later row, it says so here too.
-			if pgErr := (*pgconn.PgError)(nil); errors.As(err, &pgErr) {
-				return row.failed(err)
+			// Before pgx sends anything, it prepares each statement and encodes all values. When
+			// that fails, for whichever row, it says so here too, with an error of this type.
+			if early := (pgx.ErrPreprocessingBatch{}); errors.As(err, &early) {
+				return fmt.Errorf("pg: %d writes sent together: %w", len(rows), err)
 			}
-			return fmt.Errorf("pg: %d writes sent together: %w", len(rows), err)
+			return row.failed(err)
 		}
 	}
 	return results.Close()
