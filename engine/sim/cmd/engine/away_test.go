@@ -4,8 +4,6 @@ import (
 	"cmp"
 	"context"
 	"errors"
-	"io"
-	"log"
 	"os"
 	"slices"
 	"strings"
@@ -32,14 +30,12 @@ func TestVillageWithoutItsShopkeeper(t *testing.T) {
 	if testing.Short() {
 		t.Skip("needs PostgreSQL")
 	}
+	t.Parallel()
 	part := 4 * time.Minute
 	if os.Getenv("FULL_DAY") != "" {
 		part = 12 * time.Hour
 	}
 	dsn := newBeverly(t)
-	old := log.Writer()
-	log.SetOutput(io.Discard)
-	defer log.SetOutput(old)
 
 	synctest.Test(t, func(t *testing.T) {
 		time.Sleep(time.Until(time.Date(2026, time.October, 6, 19, 0, 0, 0, time.UTC))) // 3 in the afternoon

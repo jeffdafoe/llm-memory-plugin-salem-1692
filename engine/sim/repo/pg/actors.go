@@ -1502,6 +1502,7 @@ func (r *ActorsRepo) loadAllKnownPlaces(ctx context.Context, actors map[sim.Acto
 // nil actor entries surface as an error (structures.go precedent;
 // silent skip would mask command-handler bugs).
 func (r *ActorsRepo) SaveSnapshot(ctx context.Context, tx sim.Tx, actors map[sim.ActorID]*sim.Actor) error {
+	var writes rowWrites
 	if tx == nil {
 		return fmt.Errorf("pg actors SaveSnapshot: nil tx")
 	}
@@ -1750,7 +1751,9 @@ func (r *ActorsRepo) SaveSnapshot(ctx context.Context, tx sim.Tx, actors map[sim
 		// A keeper up for a knock is saved as the sleeper he was (LLM-18).
 		rest := a.SavedRest()
 		guest := guestArgs(a.Guest)
-		if _, err := tx.Exec(ctx, upsertSQLA,
+		writes.add(func(err error) error {
+			return fmt.Errorf("pg actors SaveSnapshot: upsert actor id=%s: %w", a.ID, err)
+		}, upsertSQLA,
 			string(a.ID),                                 // $1 id
 			a.DisplayName,                                // $2 display_name
 			a.Pos.X,                                      // $3 current_x
@@ -1810,9 +1813,10 @@ func (r *ActorsRepo) SaveSnapshot(ctx context.Context, tx sim.Tx, actors map[sim
 			guest[0], guest[1], guest[2], guest[3],       // $57-$60 guest_* (LLM-1544)
 			guest[4], guest[5], guest[6], guest[7], // $61-$64 guest_* of this visit (LLM-1547)
 			nilOnEmpty(a.GuestSession), // $65 guest_session (LLM-1552)
-		); err != nil {
-			return fmt.Errorf("pg actors SaveSnapshot: upsert actor id=%s: %w", a.ID, err)
-		}
+		)
+	}
+	if err := writes.send(ctx, tx); err != nil {
+		return err
 	}
 
 	// Step 4: prune absent parents. FK CASCADE drops their needs +
@@ -1834,15 +1838,18 @@ func (r *ActorsRepo) SaveSnapshot(ctx context.Context, tx sim.Tx, actors map[sim
 	// while value=0 means "satisfied right now." Keep the row.)
 	for _, a := range persisted {
 		for k, v := range a.Needs {
-			if _, err := tx.Exec(ctx, upsertNeedSQLA,
+			writes.add(func(err error) error {
+				return fmt.Errorf("pg actors SaveSnapshot: upsert need actor=%s key=%s: %w", a.ID, k, err)
+			}, upsertNeedSQLA,
 				string(a.ID), // $1 actor_id
 				string(k),    // $2 key
 				v,            // $3 value
 				needGen,      // $4 snapshot_gen
-			); err != nil {
-				return fmt.Errorf("pg actors SaveSnapshot: upsert need actor=%s key=%s: %w", a.ID, k, err)
-			}
+			)
 		}
+	}
+	if err := writes.send(ctx, tx); err != nil {
+		return err
 	}
 
 	// Step 7: prune absent need rows.
@@ -1869,7 +1876,9 @@ func (r *ActorsRepo) SaveSnapshot(ctx context.Context, tx sim.Tx, actors map[sim
 			if err != nil {
 				return fmt.Errorf("pg actors SaveSnapshot: marshal salient_facts actor=%s peer=%s: %w", a.ID, peerID, err)
 			}
-			if _, err := tx.Exec(ctx, upsertRelationshipSQLA,
+			writes.add(func(err error) error {
+				return fmt.Errorf("pg actors SaveSnapshot: upsert relationship actor=%s peer=%s: %w", a.ID, peerID, err)
+			}, upsertRelationshipSQLA,
 				string(a.ID),           // $1 actor_id
 				string(peerID),         // $2 other_actor_id
 				rel.SummaryText,        // $3 summary_text
@@ -1881,10 +1890,11 @@ func (r *ActorsRepo) SaveSnapshot(ctx context.Context, tx sim.Tx, actors map[sim
 				rel.UpdatedAt,          // $9 updated_at
 				rel.DroppedFactCount,   // $10 dropped_fact_count
 				relGen,                 // $11 snapshot_gen
-			); err != nil {
-				return fmt.Errorf("pg actors SaveSnapshot: upsert relationship actor=%s peer=%s: %w", a.ID, peerID, err)
-			}
+			)
 		}
+	}
+	if err := writes.send(ctx, tx); err != nil {
+		return err
 	}
 
 	// Step 13: prune absent relationship rows.
@@ -1905,7 +1915,9 @@ func (r *ActorsRepo) SaveSnapshot(ctx context.Context, tx sim.Tx, actors map[sim
 		if a.Narrative == nil {
 			continue
 		}
-		if _, err := tx.Exec(ctx, upsertNarrativeSQLA,
+		writes.add(func(err error) error {
+			return fmt.Errorf("pg actors SaveSnapshot: upsert narrative actor=%s: %w", a.ID, err)
+		}, upsertNarrativeSQLA,
 			string(a.ID),                   // $1 actor_id
 			a.Narrative.SeedText,           // $2 seed_text
 			a.Narrative.EvolvingSummary,    // $3 evolving_summary
@@ -1914,9 +1926,10 @@ func (r *ActorsRepo) SaveSnapshot(ctx context.Context, tx sim.Tx, actors map[sim
 			a.Narrative.CreatedAt,          // $6 created_at
 			a.Narrative.UpdatedAt,          // $7 updated_at
 			narrGen,                        // $8 snapshot_gen
-		); err != nil {
-			return fmt.Errorf("pg actors SaveSnapshot: upsert narrative actor=%s: %w", a.ID, err)
-		}
+		)
+	}
+	if err := writes.send(ctx, tx); err != nil {
+		return err
 	}
 
 	// Step 16: prune absent narrative rows.
@@ -1933,15 +1946,18 @@ func (r *ActorsRepo) SaveSnapshot(ctx context.Context, tx sim.Tx, actors map[sim
 	// Step 18: upsert each acquaintance.
 	for _, a := range persisted {
 		for name, acq := range a.Acquaintances {
-			if _, err := tx.Exec(ctx, upsertAcquaintanceSQLA,
+			writes.add(func(err error) error {
+				return fmt.Errorf("pg actors SaveSnapshot: upsert acquaintance actor=%s name=%s: %w", a.ID, name, err)
+			}, upsertAcquaintanceSQLA,
 				string(a.ID),          // $1 actor_id
 				name,                  // $2 other_name
 				acq.FirstInteractedAt, // $3 first_interacted_at
 				acqGen,                // $4 snapshot_gen
-			); err != nil {
-				return fmt.Errorf("pg actors SaveSnapshot: upsert acquaintance actor=%s name=%s: %w", a.ID, name, err)
-			}
+			)
 		}
+	}
+	if err := writes.send(ctx, tx); err != nil {
+		return err
 	}
 
 	// Step 19: prune absent acquaintance rows.
@@ -1962,7 +1978,9 @@ func (r *ActorsRepo) SaveSnapshot(ctx context.Context, tx sim.Tx, actors map[sim
 			if dc == nil {
 				continue
 			}
-			if _, err := tx.Exec(ctx, upsertDwellCreditSQLA,
+			writes.add(func(err error) error {
+				return fmt.Errorf("pg actors SaveSnapshot: upsert dwell credit actor=%s obj=%s attr=%s: %w", a.ID, dk.ObjectID, dk.Attribute, err)
+			}, upsertDwellCreditSQLA,
 				string(a.ID),          // $1 actor_id
 				string(dk.ObjectID),   // $2 object_id
 				string(dk.Attribute),  // $3 attribute
@@ -1973,10 +1991,11 @@ func (r *ActorsRepo) SaveSnapshot(ctx context.Context, tx sim.Tx, actors map[sim
 				dc.DwellPeriodMinutes, // $8 dwell_period_minutes
 				dwellGen,              // $9 snapshot_gen
 				string(dc.Kind),       // $10 item_kind
-			); err != nil {
-				return fmt.Errorf("pg actors SaveSnapshot: upsert dwell credit actor=%s obj=%s attr=%s: %w", a.ID, dk.ObjectID, dk.Attribute, err)
-			}
+			)
 		}
+	}
+	if err := writes.send(ctx, tx); err != nil {
+		return err
 	}
 
 	// Step 22: prune absent dwell-credit rows.
@@ -2013,7 +2032,9 @@ func (r *ActorsRepo) SaveSnapshot(ctx context.Context, tx sim.Tx, actors map[sim
 				if ra == nil || ra.Active != active {
 					continue
 				}
-				if _, err := tx.Exec(ctx, upsertRoomAccessSQLA,
+				writes.add(func(err error) error {
+					return fmt.Errorf("pg actors SaveSnapshot: upsert room access actor=%s room=%d: %w", a.ID, rk.RoomID, err)
+				}, upsertRoomAccessSQLA,
 					int64(rk.RoomID),                     // $1 room_id
 					string(a.ID),                         // $2 actor_id
 					nilOnZero(ra.LedgerID),               // $3 granted_via_ledger_id
@@ -2022,11 +2043,12 @@ func (r *ActorsRepo) SaveSnapshot(ctx context.Context, tx sim.Tx, actors map[sim
 					string(roomKindForSource(rk.Source)), // $6 kind
 					ra.Active,                            // $7 active
 					roomGen,                              // $8 snapshot_gen
-				); err != nil {
-					return fmt.Errorf("pg actors SaveSnapshot: upsert room access actor=%s room=%d: %w", a.ID, rk.RoomID, err)
-				}
+				)
 			}
 		}
+	}
+	if err := writes.send(ctx, tx); err != nil {
+		return err
 	}
 
 	// Step 28: prune absent room-access rows.
@@ -2046,15 +2068,18 @@ func (r *ActorsRepo) SaveSnapshot(ctx context.Context, tx sim.Tx, actors map[sim
 	// schema default.
 	for _, a := range persisted {
 		for slug, params := range a.Attributes {
-			if _, err := tx.Exec(ctx, upsertAttributeSQLA,
+			writes.add(func(err error) error {
+				return fmt.Errorf("pg actors SaveSnapshot: upsert attribute actor=%s slug=%s: %w", a.ID, slug, err)
+			}, upsertAttributeSQLA,
 				string(a.ID),              // $1 actor_id
 				slug,                      // $2 slug
 				jsonOrEmptyObject(params), // $3 params (::jsonb)
 				attrGen,                   // $4 snapshot_gen
-			); err != nil {
-				return fmt.Errorf("pg actors SaveSnapshot: upsert attribute actor=%s slug=%s: %w", a.ID, slug, err)
-			}
+			)
 		}
+	}
+	if err := writes.send(ctx, tx); err != nil {
+		return err
 	}
 
 	// Step 31: prune absent attribute rows.
@@ -2079,7 +2104,9 @@ func (r *ActorsRepo) SaveSnapshot(ctx context.Context, tx sim.Tx, actors map[sim
 			if err != nil {
 				return fmt.Errorf("pg actors SaveSnapshot: marshal affordances actor=%s ref=%s: %w", a.ID, ref, err)
 			}
-			if _, err := tx.Exec(ctx, upsertKnownPlaceSQLA,
+			writes.add(func(err error) error {
+				return fmt.Errorf("pg actors SaveSnapshot: upsert known_place actor=%s ref=%s: %w", a.ID, ref, err)
+			}, upsertKnownPlaceSQLA,
 				string(a.ID),         // $1 actor_id
 				string(ref),          // $2 place_ref
 				string(kp.Kind),      // $3 place_kind
@@ -2087,10 +2114,11 @@ func (r *ActorsRepo) SaveSnapshot(ctx context.Context, tx sim.Tx, actors map[sim
 				kp.FirstLearnedAt,    // $5 first_learned_at
 				kp.LastExperiencedAt, // $6 last_experienced_at
 				knownPlaceGen,        // $7 snapshot_gen
-			); err != nil {
-				return fmt.Errorf("pg actors SaveSnapshot: upsert known_place actor=%s ref=%s: %w", a.ID, ref, err)
-			}
+			)
 		}
+	}
+	if err := writes.send(ctx, tx); err != nil {
+		return err
 	}
 
 	// Step 34: prune absent known-place rows.

@@ -72,9 +72,12 @@ const loadSettingsSQL = `SELECT key, value FROM setting WHERE value IS NOT NULL`
 // upsertSettingSQL writes one kv setting row. Used by SaveMutableSettings for
 // the runtime-tunable subset only (NOT a full settings replace). value is text;
 // callers format floats/bools to the same string shape the loader parses.
+// Each save has all of them and nearly none has changed. The WHERE leaves those
+// alone: else each save would write a new version of every row.
 const upsertSettingSQL = `
 INSERT INTO setting (key, value) VALUES ($1, $2)
-ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`
+ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value
+ WHERE setting.value IS DISTINCT FROM EXCLUDED.value`
 
 // upsertWorldStateSQL writes the singleton. Plain UPSERT — no gen
 // counter, the row is one-of-one by CHECK constraint.
@@ -1119,10 +1122,11 @@ func (r *EnvironmentRepo) SaveMutableSettings(ctx context.Context, tx sim.Tx, ms
 		keys = append(keys, k)
 	}
 	sort.Strings(keys)
+	var writes rowWrites
 	for _, key := range keys {
-		if _, err := tx.Exec(ctx, upsertSettingSQL, key, ms.Rows[key]); err != nil {
+		writes.add(func(err error) error {
 			return fmt.Errorf("pg environment SaveMutableSettings: upsert %s: %w", key, err)
-		}
+		}, upsertSettingSQL, key, ms.Rows[key])
 	}
-	return nil
+	return writes.send(ctx, tx)
 }

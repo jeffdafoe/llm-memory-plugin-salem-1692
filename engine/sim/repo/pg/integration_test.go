@@ -43,6 +43,8 @@ import (
 
 	embeddedpostgres "github.com/fergusstrange/embedded-postgres/v2"
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim/pgtest"
 )
 
 const (
@@ -207,7 +209,7 @@ func cloneDatabase(t *testing.T, template string) *integrationFixture {
 	ctx := t.Context()
 
 	if _, err := adminPool.Exec(ctx,
-		fmt.Sprintf("CREATE DATABASE %s TEMPLATE %s", quoteIdent(dbName), quoteIdent(template))); err != nil {
+		fmt.Sprintf("CREATE DATABASE %s TEMPLATE %s", quoteIdent(dbName), quoteIdent(template))+pgtest.CopyFiles); err != nil {
 		t.Fatalf("clone test db: %v", err)
 	}
 

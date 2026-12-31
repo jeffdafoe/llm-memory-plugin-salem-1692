@@ -582,6 +582,7 @@ func (r *VillageObjectsRepo) loadAllRefreshes(ctx context.Context, objects map[s
 // object's Refreshes slice are skipped at the upsert loop (matches
 // CloneVillageObject's defensive posture).
 func (r *VillageObjectsRepo) SaveSnapshot(ctx context.Context, tx sim.Tx, objects map[sim.VillageObjectID]*sim.VillageObject) error {
+	var writes rowWrites
 	if tx == nil {
 		return fmt.Errorf("pg village_objects SaveSnapshot: nil tx")
 	}
@@ -651,7 +652,9 @@ func (r *VillageObjectsRepo) SaveSnapshot(ctx context.Context, tx sim.Tx, object
 		if leadsTo == nil {
 			leadsTo = []string{} // nil would be NULL, and the column refuses that
 		}
-		if _, err := tx.Exec(ctx, upsertSQLVO,
+		writes.add(func(err error) error {
+			return fmt.Errorf("pg village_objects SaveSnapshot: upsert id=%s: %w", obj.ID, err)
+		}, upsertSQLVO,
 			string(obj.ID),          // $1 id (UUID)
 			string(obj.AssetID),     // $2 asset_id (UUID)
 			obj.CurrentState,        // $3 current_state
@@ -675,9 +678,10 @@ func (r *VillageObjectsRepo) SaveSnapshot(ctx context.Context, tx sim.Tx, object
 			expiresArg,              // $21 expires_at (LLM-678; NULL for a permanent placement)
 			leadsTo,                 // $22 leads_to (uuid[]; empty but for a road sign, LLM-1545)
 			obj.HomeWood,            // $23 home_wood (LLM-1581; NULL for all but a villager's home)
-		); err != nil {
-			return fmt.Errorf("pg village_objects SaveSnapshot: upsert id=%s: %w", obj.ID, err)
-		}
+		)
+	}
+	if err := writes.send(ctx, tx); err != nil {
+		return err
 	}
 
 	// Step 3: prune absent rows. The safer DELETE keeps stale parents
@@ -750,7 +754,10 @@ func (r *VillageObjectsRepo) SaveSnapshot(ctx context.Context, tx sim.Tx, object
 			if ref.Attribute == "" {
 				upsertQ = upsertYieldSQLOR
 			}
-			if _, err := tx.Exec(ctx, upsertQ,
+			writes.add(func(err error) error {
+				return fmt.Errorf("pg village_objects SaveSnapshot: upsert refresh oid=%s attr=%s: %w",
+					obj.ID, ref.Attribute, err)
+			}, upsertQ,
 				string(obj.ID),         // $1 object_id (UUID)
 				attrArg,                // $2 attribute (nullable — LLM-264)
 				ref.Amount,             // $3 amount
@@ -763,11 +770,11 @@ func (r *VillageObjectsRepo) SaveSnapshot(ctx context.Context, tx sim.Tx, object
 				ref.DwellPeriodMinutes, // $10 dwell_period_minutes (nullable)
 				gatherArg,              // $11 gather_item (nullable)
 				refreshGen,             // $12 snapshot_gen
-			); err != nil {
-				return fmt.Errorf("pg village_objects SaveSnapshot: upsert refresh oid=%s attr=%s: %w",
-					obj.ID, ref.Attribute, err)
-			}
+			)
 		}
+	}
+	if err := writes.send(ctx, tx); err != nil {
+		return err
 	}
 
 	// Step 7: prune absent refresh rows. Catches the "parent survived

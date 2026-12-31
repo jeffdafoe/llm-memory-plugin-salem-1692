@@ -44,6 +44,11 @@ func Database(t testing.TB) string {
 	return newDatabase(t, "")
 }
 
+// CopyFiles goes at the end of a CREATE DATABASE with a TEMPLATE. PostgreSQL then copies the
+// files of the template. As it is, it writes each page of it to the log too, which took four
+// times as long here.
+const CopyFiles = " STRATEGY FILE_COPY"
+
 // Copy returns the address of a new database that is a copy of the one called name. The first
 // test that asks for that name makes it with fill, and it stays until the server stops. So the
 // tests of a package share the work of a slow fill, and none sees what another one writes. Like
@@ -52,7 +57,7 @@ func Copy(t testing.TB, name string, fill func(dsn string)) string {
 	t.Helper()
 	start(t)
 	makeOnce(t, name, fill)
-	return newDatabase(t, " TEMPLATE "+name)
+	return newDatabase(t, " TEMPLATE "+name+CopyFiles)
 }
 
 // makeOnce makes the database that Copy copies. A sync.Once would count a fill that failed as
