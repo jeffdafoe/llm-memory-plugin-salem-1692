@@ -1,6 +1,7 @@
 package sim
 
 import (
+	"cmp"
 	"fmt"
 	"slices"
 	"strings"
@@ -10,19 +11,25 @@ import (
 
 // journey_goods.go — LLM-1546: what a person has with him on the road between two villages.
 //
-// The kinds of goods are ids of the village's own list. The one text in it is the name of
-// whoever sold him a good. Names mean other people in the other village: our John Ellis is
+// The kinds of goods are ids of the village's own list. A good that belongs to a village has its
+// names and what it is with it (journey_village_goods.go). The other text is the name of whoever
+// sold him a good. Names mean other people in the other village: our John Ellis is
 // "John Ellis" here and "John Ellis of Salem" there (guest.go). On the road each name is the
 // full one, and whoever gets it takes his own village off.
 
 // JourneyGoods is one kind of good on the road. It is one row for each kind, also when a pack has
 // several things of it, so that a village with an older engine understands it.
 type JourneyGoods struct {
-	Kind     ItemKind  `json:"kind"`
-	Qty      int       `json:"qty"`
-	Worn     []int     `json:"worn,omitempty"`
-	Seller   string    `json:"seller,omitempty"`
-	BoughtAt time.Time `json:"bought_at,omitzero"`
+	// Kind is the good's key, the same in every village. For one that belongs to a village it is
+	// a short name that no village has in its catalog (roadKey), because an engine from before
+	// LLM-1683 reads this field only: it does not take the good, and never takes it for its own.
+	Kind ItemKind `json:"kind"`
+	// Of says whose good it is and what it is. nil for a shared one.
+	Of       *VillageGood `json:"of,omitempty"`
+	Qty      int          `json:"qty"`
+	Worn     []int        `json:"worn,omitempty"`
+	Seller   string       `json:"seller,omitempty"`
+	BoughtAt time.Time    `json:"bought_at,omitzero"`
 }
 
 // maxKindsCarried is how many kinds of goods one person can have on the road.
@@ -75,14 +82,19 @@ func (w *World) goodsForTheRoad(pack Goods, names map[string]string) []JourneyGo
 			seller = w.nameForTheRoad(g.Bought.Seller)
 			names[g.Bought.Seller] = seller
 		}
-		out = append(out, JourneyGoods{Kind: kind, Qty: g.Qty, Worn: g.Spares[:min(len(g.Spares), maxWornCarried)], Seller: seller, BoughtAt: g.Bought.At})
+		line := JourneyGoods{Kind: kind, Qty: g.Qty, Worn: g.Spares[:min(len(g.Spares), maxWornCarried)], Seller: seller, BoughtAt: g.Bought.At}
+		if line.Of = w.villageGood(w.ItemKinds[kind]); line.Of != nil {
+			line.Kind = roadKey(line.Of.Village, line.Of.Key)
+		}
+		out = append(out, line)
 	}
 	return out
 }
 
 // goodsFromTheRoad reads a pack that another village sent. At most most of each kind are
-// taken. over is what was not.
-func (w *World) goodsFromTheRoad(goods []JourneyGoods, most int, now time.Time) (pack Goods, over []ActorInventoryRow) {
+// taken. over is what was not. strange are the goods of a village for which there is no entry in
+// the catalog: they are cut like the others, and none of them is in over.
+func (w *World) goodsFromTheRoad(goods []JourneyGoods, most int, now time.Time) (pack Goods, strange []JourneyGoods, over []ActorInventoryRow) {
 	most = min(most, maxOfKind)
 	seen := map[ItemKind]bool{}
 	no := func(qty int, kind ItemKind) {
@@ -91,31 +103,50 @@ func (w *World) goodsFromTheRoad(goods []JourneyGoods, most int, now time.Time) 
 		}
 	}
 	for _, g := range goods {
-		def := w.ItemKinds[g.Kind]
-		if pack.Len() >= maxKindsCarried || def == nil || g.Qty <= 0 || seen[g.Kind] || w.staysAtHome(g.Kind) {
-			no(g.Qty, g.Kind)
+		kind, known := w.goodFromTheRoad(g)
+		if !known { // seen needs one name for each good. The two sorts of names cannot be the same
+			if village, key, ok := g.Of.identity(); ok {
+				kind = roadKey(village, key)
+			} else {
+				kind = ""
+			}
+		}
+		if pack.Len()+len(strange) >= maxKindsCarried || kind == "" || g.Qty <= 0 || seen[kind] || w.staysAtHome(kind) {
+			no(g.Qty, cmp.Or(kind, g.Kind))
 			continue
 		}
-		seen[g.Kind] = true
+		seen[kind] = true
 		if g.Qty > most {
-			no(g.Qty-most, g.Kind)
+			no(g.Qty-most, kind)
 			if g.Qty = most; most <= 0 {
 				continue
 			}
 		}
-		full := max(def.DurabilityUses, def.WearMinutes)
-		worn := slices.DeleteFunc(slices.Clone(g.Worn), func(left int) bool { return left <= 0 || left > full })
-		taken := Lot{Kind: g.Kind, Qty: g.Qty, Bought: Purchase{Seller: w.nameFromTheRoad(g.Seller)}}
-		if worn = worn[:min(len(worn), g.Qty)]; len(worn) > 0 {
-			taken.Worn = worn
+		if !known {
+			g.Kind, g.Worn = kind, nil
+			strange = append(strange, g)
+			continue
 		}
-		// A time from the year 0 can be read here, and not be written again.
-		if ago := now.Sub(g.BoughtAt); taken.Bought.Seller != "" && ago >= 0 && ago < tenYears {
-			taken.Bought.At = g.BoughtAt.UTC()
-		}
-		pack.PutBack(taken)
+		pack.PutBack(w.lotFromTheRoad(kind, g, now))
 	}
-	return pack, over
+	return pack, strange, over
+}
+
+// lotFromTheRoad is a line of a pack from the road as goods of this village. kind is what the good
+// is called here.
+func (w *World) lotFromTheRoad(kind ItemKind, g JourneyGoods, now time.Time) Lot {
+	def := w.ItemKinds[kind]
+	full := max(def.DurabilityUses, def.WearMinutes)
+	worn := slices.DeleteFunc(slices.Clone(g.Worn), func(left int) bool { return left <= 0 || left > full })
+	taken := Lot{Kind: kind, Qty: g.Qty, Bought: Purchase{Seller: w.nameFromTheRoad(g.Seller)}}
+	if worn = worn[:min(len(worn), g.Qty)]; len(worn) > 0 {
+		taken.Worn = worn
+	}
+	// A time from the year 0 can be read here, and not be written again.
+	if ago := now.Sub(g.BoughtAt); taken.Bought.Seller != "" && ago >= 0 && ago < tenYears {
+		taken.Bought.At = g.BoughtAt.UTC()
+	}
+	return taken
 }
 
 // nameForTheRoad is the full name of somebody, as every village can read it. Guests have

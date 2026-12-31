@@ -72,7 +72,7 @@ func TestGoodsFromTheRoad(t *testing.T) {
 	w := guestVillage(t, "Beverly")
 	w.ItemKinds = map[ItemKind]*ItemKindDef{"bread": {Name: "bread"}, "hammer": {Name: "hammer", DurabilityUses: 40}}
 	now := time.Date(2026, 12, 29, 12, 0, 0, 0, time.UTC)
-	pack, over := w.goodsFromTheRoad([]JourneyGoods{
+	pack, _, over := w.goodsFromTheRoad([]JourneyGoods{
 		{Kind: "hammer", Qty: 2, Worn: []int{40, 41, 0, -3, 7, 9}, Seller: "John Ellis of Salem", BoughtAt: now.Add(time.Hour)},
 		{Kind: "bread", Qty: 12, Worn: []int{3}, Seller: "John Ellis of Beverly", BoughtAt: now.Add(-time.Hour)},
 		{Kind: "bread", Qty: 1}, {Kind: "gold", Qty: 1}, {Kind: "hammer", Qty: -1},
@@ -94,13 +94,13 @@ func TestGoodsFromTheRoad(t *testing.T) {
 		if err := json.Unmarshal([]byte(`{"kind":"bread","qty":1,"seller":"John Ellis of Salem","bought_at":`+at+`}`), &g); err != nil {
 			t.Fatal(err)
 		}
-		pack, _ := w.goodsFromTheRoad([]JourneyGoods{g}, 10, now)
+		pack, _, _ := w.goodsFromTheRoad([]JourneyGoods{g}, 10, now)
 		if _, err := json.Marshal(w.goodsForTheRoad(pack, map[string]string{})); err != nil || !pack.Row(g.Kind).Bought.At.IsZero() {
 			t.Errorf("bought at %s: %+v, %v", at, pack.Row(g.Kind).Bought, err)
 		}
 	}
 	long := append(make([]JourneyGoods, 100_000), JourneyGoods{Kind: "bread", Qty: 2})
-	if pack, over := w.goodsFromTheRoad(long, 10, now); len(over) != maxGoodsNotTaken+1 || pack.Len() != 1 || len(goodsInWords(over)) != 10 {
+	if pack, _, over := w.goodsFromTheRoad(long, 10, now); len(over) != maxGoodsNotTaken+1 || pack.Len() != 1 || len(goodsInWords(over)) != 10 {
 		t.Errorf("of a very long list %+v is taken, with %d lines", pack, len(over))
 	}
 	if got := w.goodsForTheRoad(PackOf(Lot{Kind: "hammer", Qty: 5000, Worn: slices.Repeat([]int{1}, 5000)}), map[string]string{}); len(got[0].Worn) != maxWornCarried || got[0].Qty != 5000 {

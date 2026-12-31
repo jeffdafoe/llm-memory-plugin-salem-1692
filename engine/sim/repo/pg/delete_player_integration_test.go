@@ -120,6 +120,7 @@ func plantPlayer(t *testing.T, f *integrationFixture) (villager string) {
 		`UPDATE village_terrain SET updated_by = '{login}'`,
 		`UPDATE actor SET estate_rate_paid_by = '{him}' WHERE id = '{npc}'`,
 		`INSERT INTO village_terrain_growth (grown_by, corner_x, corner_y, width, height, data) VALUES ('{login}', 0, 0, 1, 1, '\x00')`,
+		`INSERT INTO kept_good (actor_id, on_journey, n, good) VALUES ('{him}', false, 0, '{}')`,
 		`INSERT INTO thing (id, actor_id, kind, qty, place) SELECT 900002, '{him}', name, 1, 'journey' FROM item_kind LIMIT 1`,
 		`INSERT INTO actor_dwell_credit (actor_id, object_id, attribute, source, last_credited_at, dwell_delta, dwell_period_minutes) SELECT '{him}', id, (SELECT name FROM refresh_attribute LIMIT 1), 'object', now(), -1, 10 FROM village_object LIMIT 1`,
 		`INSERT INTO actor_known_place (actor_id, place_ref, place_kind) SELECT '{him}', id::uuid, 'structure' FROM structure LIMIT 1`,

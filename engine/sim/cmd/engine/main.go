@@ -925,6 +925,9 @@ func run(rt runtime, stop stopSignals) error {
 	if rt.SpriteWriter != nil { // a nil pointer in an interface is not nil
 		journeys.looks = rt.SpriteWriter
 	}
+	if rt.ItemKindWriter != nil {
+		journeys.goods = rt.ItemKindWriter
+	}
 	rt.VillageLink.SetBetween(journeys.between)
 	rt.VillageLink.SetHomeward(journeys.callEverybodyHome, journeys.saveNow)
 	// Whoever saves, the journeys hear of it: they say only what is saved.

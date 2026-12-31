@@ -51,6 +51,9 @@ type AwayRecord struct {
 	Since  time.Time
 	Coins  int
 	Pack   Goods
+	// Kept is what else he has there, by the last word: goods for which this village has no entry
+	// (KeptGood). Never changed in place.
+	Kept []KeptGood
 	// Trip is his journey to another village, nil for somebody whom an operator took out of
 	// the village without one.
 	Trip *Trip

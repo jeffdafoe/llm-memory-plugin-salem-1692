@@ -94,6 +94,10 @@ var noticeKindSamples = map[sim.NoticeKind]struct {
 		data:   sim.JourneyFogChange{Village: "Beverly", There: true},
 		stored: `{"village":"Beverly","there":true}`,
 	},
+	sim.NoticeKindGoodsKept: {
+		data:   sim.GoodsKeptChange{Village: "Beverly"},
+		stored: `{"village":"Beverly"}`,
+	},
 	sim.NoticeKindOperatorNews: {
 		data:   sim.NewOperatorNewsChange("Word has come from the selectmen: the town has raised your wage as constable."),
 		stored: `{"text":"Word has come from the selectmen: the town has raised your wage as constable."}`,

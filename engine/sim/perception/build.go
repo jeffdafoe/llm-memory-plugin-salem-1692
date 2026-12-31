@@ -470,6 +470,7 @@ func Build(snap *sim.Snapshot, actorID sim.ActorID, warrants []sim.WarrantMeta, 
 	// smith knows a nail's worth away from the forge — so it is gated on company,
 	// not on AtOwnBusiness like the forge/restock cues.
 	p.TradeValue = buildTradeValue(snap, actorID, actorSnap, len(p.Surroundings.HuddleMembers) > 0)
+	p.UnsoldForeignGoods = buildUnsoldForeignGoods(snap, &p, actorSnap, warrants)
 	// LLM-171: the buyer-side producer-awareness sets — the goods the subject makes
 	// itself, and the goods it already holds at cap. Render strips the actionable
 	// take from a buy-quote whose every line falls in these sets (buying back your

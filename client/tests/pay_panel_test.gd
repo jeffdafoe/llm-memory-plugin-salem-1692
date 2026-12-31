@@ -52,6 +52,7 @@ const TESTS := [
     "_test_opens_for_a_counter",
     "_test_closed_offer_stays_quiet",
     "_test_a_held_button_counts_on",
+    "_test_a_good_of_another_village",
 ]
 
 var _checks := 0
@@ -1115,5 +1116,29 @@ func _test_a_held_button_counts_on() -> void:
     minus.get_child(0).timeout.emit()
     _check("the line is gone", p.goods_box.get_child_count(), 0)
     _check("and counts no more", minus.get_child(0).is_stopped(), true)
+    _free(p)
+    _done()
+
+
+## LLM-1683: Hannah has come home with a pie that only Beverly has. The box has the
+## catalog from before, asks for it again, once, and then has the words.
+func _test_a_good_of_another_village() -> void:
+    var sent: Array = []
+    var p := _panel(sent)
+    p.host.pc_inventory = [{"item_kind": "eel_pie~beverly", "quantity": 2, "tradeable": 2, "actions": ["eat"]}]
+    var asked := func(): return _routes(sent).count("items")
+    for i in 3:
+        p.goods_count("eel_pie~beverly", 2)
+        p.item_label("eel_pie~beverly")
+    _check("asked for once", asked.call(), 1)
+    p.set_catalog(CATALOG + [{"name": "eel_pie~beverly", "display_label": "Eel pie of Beverly", "disposition": "choice",
+        "one": "slice of eel pie of Beverly", "many": "slices of eel pie of Beverly"}])
+    _check("the name", p.item_label("eel_pie~beverly"), "Eel pie of Beverly")
+    _check("two of them", p.goods_count("eel_pie~beverly", 2), "2 slices of eel pie of Beverly")
+    p.goods_count("eel_pie~lynn", 1)
+    p.goods_count("eel_pie~lynn", 1)
+    p.set_catalog(CATALOG) # it has no such good either
+    p.goods_count("eel_pie~lynn", 1)
+    _check("one that the catalog does not have is asked for once too", asked.call(), 2)
     _free(p)
     _done()

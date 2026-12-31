@@ -35,10 +35,24 @@ type carried struct {
 	number  int64
 }
 
-// termsForGuests is what a guest may bring.
-func (w *World) termsForGuests() JourneyBody {
-	kinds := slices.DeleteFunc(slices.Sorted(maps.Keys(w.ItemKinds)), w.staysAtHome)
-	return JourneyBody{Kinds: kinds, MaxCoins: w.Settings.GuestMaxCoins, MaxGoods: w.Settings.GuestMaxGoods, Players: true}
+// termsForGuests is what a guest from a village may bring.
+func (w *World) termsForGuests(village string) JourneyBody {
+	var kinds, own []ItemKind
+	for _, kind := range slices.Sorted(maps.Keys(w.ItemKinds)) {
+		switch def := w.ItemKinds[kind]; {
+		case w.staysAtHome(kind) || def.Learned():
+		case def.OfVillage:
+			own = append(own, kind)
+		default:
+			kinds = append(kinds, kind)
+		}
+	}
+	others := 0
+	if w.Settings.ForeignGoods {
+		// Not which of them we know already: when there is no room left, those stay at home too.
+		others = min((&lesson{w: w}).roomFor(village), maxKindsCarried)
+	}
+	return JourneyBody{Kinds: kinds, OwnKinds: own, VillageGoods: others, MaxCoins: w.Settings.GuestMaxCoins, MaxGoods: w.Settings.GuestMaxGoods, Players: true}
 }
 
 // guestOn finds the guest of a trip: here, held, or gone home from it. nil if there is none.
@@ -237,9 +251,22 @@ func (w *World) arrivalFrom(key tripKey, b JourneyBody, now time.Time) (GuestArr
 		in.Sprite = "" // a player has a look of his own, made of layers (dressFor)
 	}
 	var over []ActorInventoryRow
-	in.Pack, over = w.goodsFromTheRoad(b.Pack, w.Settings.GuestMaxGoods, now)
+	var strange []JourneyGoods
+	why := ""
+	in.Pack, strange, over = w.goodsFromTheRoad(b.Pack, w.Settings.GuestMaxGoods, now)
+	for _, g := range strange {
+		if why == "" { // refuseGuest writes it down, and not more often than it may
+			why = "; one good cannot come in: " + w.whyStrange(key.village, g.Of)
+		}
+		over = append(over, ActorInventoryRow{ItemKind: string(g.Kind), Quantity: g.Qty})
+	}
+	for kind, qty := range in.Pack.Kinds() {
+		if !w.Settings.ForeignGoods && w.ItemKinds[kind].Learned() {
+			over = append(over, ActorInventoryRow{ItemKind: string(kind), Quantity: qty})
+		}
+	}
 	if len(over) > 0 || b.Coins > w.Settings.GuestMaxCoins {
-		return in, refusal{RefusedTooMuch, fmt.Sprintf("they bring too much: %d coins, %q", b.Coins, goodsInWords(over))}
+		return in, refusal{RefusedTooMuch, fmt.Sprintf("they bring too much: %d coins, %q%s", b.Coins, goodsInWords(over), why)}
 	}
 	return in.check(w)
 }
