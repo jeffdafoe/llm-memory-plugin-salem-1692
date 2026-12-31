@@ -134,18 +134,19 @@ func (g Goods) Clone() Goods {
 }
 
 // With is g with the counts of more on top, for a question about all that somebody owns. The
-// wear and the sellers are those of g. To be read, never changed: it can share g's maps.
+// wear and the sellers are those of g. The caller only reads it: with nothing in more it is g.
 func (g Goods) With(more Goods) Goods {
 	if more.Len() == 0 {
 		return g
 	}
-	sum := make(map[ItemKind]int, len(g.Inventory)+len(more.Inventory))
-	maps.Copy(sum, g.Inventory)
-	for kind, n := range more.Inventory {
-		sum[kind] += n
+	all := g.Clone()
+	if all.Inventory == nil {
+		all.Inventory = make(map[ItemKind]int, len(more.Inventory))
 	}
-	g.Inventory = sum
-	return g
+	for kind, n := range more.Inventory {
+		all.Inventory[kind] += n
+	}
+	return all
 }
 
 // --- Coming in ---
@@ -272,6 +273,9 @@ func (g *Goods) Spend(kind ItemKind, n int) bool {
 func (g *Goods) MoveTo(to *Goods, kind ItemKind, n int) bool {
 	if !g.has(kind, n) {
 		return false
+	}
+	if g == to {
+		return true
 	}
 	tool, garment := g.ToolWear[kind], g.GarmentWear[kind]
 	lot := Lot{Kind: kind, Qty: n, Bought: g.BoughtFrom[kind], Worn: g.cutSpares(kind, n)}
@@ -511,7 +515,7 @@ func withRows[V any](g Goods, values map[ItemKind]V, set func(*StoredGood, V)) G
 // a wrong row is seen by the check before the next save and not hidden here.
 func (g *Goods) Restore(kind ItemKind, row StoredGood) {
 	g.forget(kind)
-	if row.Qty == 0 && row.ToolLeft == 0 && row.GarmentLeft == 0 && len(row.Spares) == 0 {
+	if row.Qty == 0 && row.ToolLeft == 0 && row.GarmentLeft == 0 && len(row.Spares) == 0 && row.Bought == (Purchase{}) {
 		return
 	}
 	if g.Inventory == nil {
@@ -536,7 +540,7 @@ func (g *Goods) Restore(kind ItemKind, row StoredGood) {
 		}
 		g.WornSpares[kind] = slices.Clone(row.Spares)
 	}
-	if row.Bought.Seller != "" {
+	if row.Bought != (Purchase{}) {
 		if g.BoughtFrom == nil {
 			g.BoughtFrom = make(map[ItemKind]Purchase)
 		}

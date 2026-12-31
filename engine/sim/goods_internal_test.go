@@ -540,6 +540,25 @@ func TestGoods_CloneSharesNothing(t *testing.T) {
 	}
 }
 
+// Goods on their way belong to nobody: what the old pack or the new one does next does not
+// change them, and a change of the lot changes neither.
+func TestGoods_ALotSharesNothing(t *testing.T) {
+	from, to := aWornPack(), Goods{}
+	lot, _ := from.Take(testCoat, 1)
+	from.Put(Lot{Kind: testCoat, Qty: 1, Worn: []int{33}}) // writes where the lot's one was
+	if !slices.Equal(lot.Worn, []int{20}) {
+		t.Errorf("the lot has %v, want the coat with 20 left", lot.Worn)
+	}
+	to.PutBack(lot)
+	lot.Worn[0] = 1
+	_, read := to.Worn(testCoat)
+	read[0] = 2
+	to.Row(testCoat).Spares[0] = 3
+	if _, worn := to.Worn(testCoat); !slices.Equal(worn, []int{20}) {
+		t.Errorf("he has %v, want the coat with 20 left", worn)
+	}
+}
+
 // The kinds come in one order, and a loop may use up what it finds.
 func TestGoods_Kinds(t *testing.T) {
 	g := GoodsOf(map[ItemKind]int{"wheat": 1, "ale": 2, "bread": 3, "none": 0})
@@ -558,6 +577,11 @@ func TestGoods_Kinds(t *testing.T) {
 func TestGoods_With(t *testing.T) {
 	g := aWornPack()
 	all := g.With(GoodsOf(map[ItemKind]int{testCoat: 2, "ale": 3}))
+	all.Take(testCoat, 7)
+	if fmt.Sprint(g.Rows()) != fmt.Sprint(aWornPack().Rows()) {
+		t.Errorf("his pack changed with the view: %v", g.Rows())
+	}
+	all = g.With(GoodsOf(map[ItemKind]int{testCoat: 2, "ale": 3}))
 	if want := map[ItemKind]int{testCoat: 7, testNail: 4, "ale": 3}; !maps.Equal(all.Counts(), want) || g.Count(testCoat) != 5 {
 		t.Errorf("he owns %v, want %v; his pack has %d coats", all.Counts(), want, g.Count(testCoat))
 	}
