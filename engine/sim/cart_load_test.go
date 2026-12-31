@@ -636,12 +636,12 @@ func TestCartLoad_ToAHouse(t *testing.T) {
 		t.Errorf("purses after the sale: %v", got)
 	}
 	// It is the order that the rounds of cart_round_internal_test.go and
-	// town_lays_in_internal_test.go begin with (orderLoad there).
+	// town_lays_in_internal_test.go begin with (orderLoad there, which marks the goods ready too).
 	orders := openOrders(t, w)
 	if len(orders) != 1 {
 		t.Fatalf("orders %+v", orders)
 	}
-	if o := orders[0]; o.BuyerID != "joseph" || o.SellerID != "jotham" || o.Item != "firewood" || o.Qty != 12 || o.Amount != 16 || o.CartFee != 2 || o.GoodsReadyAt == nil ||
+	if o := orders[0]; o.BuyerID != "joseph" || o.SellerID != "jotham" || o.Item != "firewood" || o.Qty != 12 || o.Amount != 16 || o.CartFee != 2 ||
 		!slices.Equal(o.ConsumerIDs, []sim.ActorID{"joseph"}) || !o.ExpiresAt.Equal(at.Add(48*time.Hour)) {
 		t.Errorf("the order is %+v", o)
 	}
