@@ -277,6 +277,10 @@ func TestAcceptPay_PurchaseKeepsWhatHeHadOffOthers(t *testing.T) {
 			}
 		}
 		buy(1, "josiah", nil)
+		// Asked at once: the next purchase would cut a count that is too high.
+		if got := visitorReceivedFromForTest(t, w, trader); got["josiah"]["stew"] != 3 {
+			t.Fatalf("ReceivedFrom = %v after he ate one of Josiah's four stew, want josiah:stew=3", got)
+		}
 		buy(2, "hannah", []sim.QuoteLine{{ItemKind: "stew", Qty: 4}, {ItemKind: "bread", Qty: 4}})
 		got := visitorReceivedFromForTest(t, w, trader)
 		want := map[sim.ActorID]map[sim.ItemKind]int{"josiah": {"stew": 3}, "hannah": {"stew": 3, "bread": 3}}
