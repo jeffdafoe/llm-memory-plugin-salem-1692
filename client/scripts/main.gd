@@ -490,6 +490,7 @@ func _on_authenticated() -> void:
     # re-pull the saved terrain — covers the case where the boot-time
     # _load_terrain ran before the user authenticated.
     _flush_unsaved_terrain_or_reload()
+    world.load_seen_ground()
     # Same for the world read: the boot-time one got a 401 before a fresh
     # login, leaving the season (summer ground), the date refresh and the
     # role's zoom floor unset.
@@ -534,6 +535,7 @@ func _on_ws_reconnected() -> void:
     _camera_to_pc = true
     world.reset_world_state()
     _flush_unsaved_terrain_or_reload()
+    world.load_seen_ground()
     world._load_world_phase()
     if Catalog.loaded:
         world.load_objects()
@@ -1207,6 +1209,7 @@ func _on_edit_toggled(active: bool) -> void:
     # A school's home shows only in the editor (LLM-1269).
     world.roaming_fish.editing = active
     world.village_edge.set_editing(active)
+    world.seen_ground.set_editing(active)
     if top_bar != null:
         top_bar.set_cursor_tile_visible(active)
     if active:
@@ -1287,6 +1290,7 @@ func _show_login_screen(message: String) -> void:
     camera.editor_active = false
     world.roaming_fish.editing = false
     world.village_edge.set_editing(false)
+    world.seen_ground.set_editing(false)
     _put_out_loading_lamp()
     if login_screen != null:
         login_screen.modulate = Color(1, 1, 1, 1)
@@ -1910,6 +1914,8 @@ func _post_pc_move_to_screen(screen_pos: Vector2, repair_probed: bool = false) -
         # Empty-ground click → walk to that tile.
         var world_pos: Vector2 = world.get_global_mouse_position()
         var tile: Vector2i = VillageApi.world_to_tile(world_pos)
+        if world.is_dark(world_pos):
+            _pc_move_purpose = "dark"
         payload = JSON.stringify({
             "destination": {"kind": "position", "position": {"x": tile.x, "y": tile.y}},
         })
@@ -1946,7 +1952,11 @@ func _ensure_pc_http_move() -> void:
             # A walk-out that waited for this answer goes next (LLM-787).
             call_deferred("_send_queued_leave")
             if c < 200 or c >= 300:
-                _tell_refused_walk(b)
+                # Of a place in the dark nobody hears what stands there (LLM-1693).
+                if _pc_move_purpose == "dark" and c == 422:
+                    Toast.notice("You cannot see a way there.")
+                else:
+                    _tell_refused_walk(b)
                 # Server rejected the move. Roll back any side-effects
                 # the in-flight click set up — today the only one is the
                 # ZBBS-112 pending-notice flag. Without this, a 4xx/5xx

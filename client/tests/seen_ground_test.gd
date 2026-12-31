@@ -1,0 +1,445 @@
+extends SceneTree
+
+## Headless harness for LLM-1693 (client/scripts/seen_ground.gd): the parts of the
+## village where the player has not been are dark, and nothing tells him what is there.
+##
+## Run headless (CI and local):
+##   godot --headless --path client --script res://tests/seen_ground_test.gd
+## Exits 0 when every check passes, 1 if any check fails.
+
+const SeenGround := preload("res://scripts/seen_ground.gd")
+const VillageEdge := preload("res://scripts/village_edge.gd")
+
+const TESTS := [
+    "_test_the_rule_of_the_engine",
+    "_test_dark_only_with_a_login",
+    "_test_the_record",
+    "_test_a_record_that_is_no_record",
+    "_test_the_land_changes",
+    "_test_walking_opens",
+    "_test_a_tile_opens_slowly",
+    "_test_squares_without_dark_are_not_drawn",
+    "_test_a_building_opens_as_one",
+    "_test_nothing_is_named_in_the_dark",
+    "_test_words_in_the_dark",
+    "_test_the_colour_of_the_hour",
+    "_test_the_answers_of_the_engine",
+    "_test_a_press_in_the_dark_walks",
+]
+
+const TILE := 32.0
+const FIRST := Vector2i(-20, -10)
+const W := 100
+const H := 70
+
+const QUIET_WORLD := """extends "res://scripts/world.gd"
+var asked := 0
+func _ready() -> void:
+    pass
+func _process(_delta: float) -> void:
+    pass
+func _ask_seen_ground_again(_http: HTTPRequest) -> void:
+    asked += 1
+"""
+
+var _world: Node2D = null
+var _dark: Node2D = null
+var _failures := 0
+var _checks := 0
+var _completed := {}
+
+
+func _initialize() -> void:
+    process_frame.connect(_run_once, CONNECT_ONE_SHOT)
+
+
+func _run_once() -> void:
+    root.size = Vector2i(1280, 720)
+    for t in TESTS:
+        _check("harness — %s exists" % t, has_method(t), true)
+    for m in get_method_list():
+        if str(m["name"]).begins_with("_test_"):
+            _check("harness — %s is registered in TESTS" % m["name"], TESTS.has(m["name"]), true)
+    var script := GDScript.new()
+    script.source_code = QUIET_WORLD
+    script.reload()
+    for t in TESTS:
+        _world = script.new()
+        var objects := Node2D.new()
+        objects.name = "Objects"
+        _world.add_child(objects)
+        root.add_child(_world)
+        _world.pc_actor_id = "me"
+        _dark = SeenGround.new()
+        _dark.world = _world
+        _world.seen_ground = _dark
+        _world.add_child(_dark)
+        _dark.set_land(FIRST, W, H)
+        _dark.begin()
+        await call(t)
+        _check("harness — %s ran to completion" % t, _completed.has(t), true)
+        _world.free()
+    print("\n[seen_ground_test] %d checks, %d failure(s)" % [_checks, _failures])
+    if _failures == 0:
+        print("[seen_ground_test] ALL PASS")
+    quit(1 if _failures > 0 else 0)
+
+
+func _check(label: String, got, want) -> void:
+    _checks += 1
+    if got == want:
+        return
+    _failures += 1
+    printerr("[FAIL] %s: got %s, want %s" % [label, got, want])
+
+
+func _done(t: String) -> void:
+    _completed[t] = true
+
+
+static func _middle(tile: Vector2i) -> Vector2:
+    return (Vector2(tile) + Vector2(0.5, 0.5)) * TILE
+
+
+func _dark_at(x: int, y: int) -> bool:
+    return _world.is_dark(_middle(Vector2i(x, y)))
+
+
+## The engine's answer for a land where these tiles are seen.
+static func _answer(first: Vector2i, w: int, h: int, tiles: Array, sight := 11) -> Dictionary:
+    var bits := PackedByteArray()
+    bits.resize((w * h + 7) >> 3)
+    for tile: Vector2i in tiles:
+        var i := (tile.y - first.y) * w + tile.x - first.x
+        bits[i >> 3] |= 1 << (i & 7)
+    return {"first_x": first.x, "first_y": first.y, "map_w": w, "map_h": h, "sight": sight, "seen": Marshalls.raw_to_base64(bits)}
+
+
+## Somebody who stands on a tile.
+func _person(id: String, tile: Vector2i) -> Node2D:
+    var who := Node2D.new()
+    who.set_meta("npc_id", id)
+    who.position = _middle(tile)
+    var sprite := Sprite2D.new()
+    sprite.texture = ImageTexture.create_from_image(Image.create(32, 32, false, Image.FORMAT_RGBA8))
+    sprite.position = Vector2(-16, -32)
+    sprite.centered = false
+    who.add_child(sprite)
+    _world.get_node("Objects").add_child(who)
+    _world.placed_npcs[id] = who
+    return who
+
+
+## A thing whose picture is w x h tiles, and stands with the middle of its foot at
+## the south edge of a tile (its anchor is 0.5, 0.85, as without a catalog).
+func _thing(id: String, tile: Vector2i, w: int, h: int, building := true) -> Node2D:
+    var thing := Node2D.new()
+    thing.set_meta("object_id", id)
+    thing.set_meta("has_interior", building)
+    thing.position = Vector2(tile.x + 0.5, tile.y + 1.0) * TILE
+    var sprite := Sprite2D.new()
+    sprite.texture = ImageTexture.create_from_image(Image.create(w * 32, h * 32, false, Image.FORMAT_RGBA8))
+    thing.add_child(sprite)
+    _world.get_node("Objects").add_child(thing)
+    _world.placed_objects[id] = thing
+    _dark.buildings_changed()
+    return thing
+
+
+## The same tiles as TestInSight in engine/sim/seen_ground_internal_test.go.
+func _test_the_rule_of_the_engine() -> void:
+    var at := Vector2i(-7, 3)
+    for one in [[0, 0, true], [11, 0, true], [-11, 0, true], [0, 11, true], [11, 3, true],
+            [12, 0, false], [0, -12, false], [11, 4, false], [9, 9, false], [8, 8, true]]:
+        _check("%d, %d" % [one[0], one[1]], SeenGround.in_sight(at, at + Vector2i(one[0], one[1]), 11), one[2])
+    _done("_test_the_rule_of_the_engine")
+
+
+func _test_dark_only_with_a_login() -> void:
+    var other := SeenGround.new()
+    other.set_land(FIRST, W, H)
+    _check("behind the login screen", [other.visible, other.is_dark(Vector2.ZERO)], [false, false])
+    other.set_editing(true)
+    other.begin()
+    _check("a login while the editor is open", other.visible, false)
+    other.set_editing(false)
+    _check("after the editor", [other.visible, other.is_dark(Vector2.ZERO)], [true, true])
+    other.free()
+    _check("everything is dark before the engine has answered", [_dark_at(0, 0), _dark_at(79, 59)], [true, true])
+    _dark.set_editing(true)
+    _check("nothing is dark in the editor", _dark_at(0, 0), false)
+    _dark.set_editing(false)
+    _dark.set_land(FIRST, 0, 0)
+    _check("a village without land", _dark_at(0, 0), false)
+    _done("_test_dark_only_with_a_login")
+
+
+func _test_the_record() -> void:
+    var tiles := [Vector2i(-20, -10), Vector2i(0, 0), Vector2i(7, 0), Vector2i(8, 0), Vector2i(79, 59)]
+    _dark.take_record(_answer(FIRST, W, H, tiles, 9))
+    for y in range(FIRST.y, FIRST.y + H):
+        for x in range(FIRST.x, FIRST.x + W):
+            if _dark_at(x, y) == tiles.has(Vector2i(x, y)):
+                _check("tile %d, %d" % [x, y], _dark_at(x, y), not tiles.has(Vector2i(x, y)))
+    _check("how far he sees", _dark.sight, 9)
+    _check("it is open at once", _dark._shown[_dark._nearest(Vector2i(0, 0))], 255)
+    _check("past the map as on its last tile", [_dark_at(-90, -80), _dark_at(-90, 0), _dark_at(200, 200)], [false, true, false])
+    # The next one takes its place: another login, or a new connection.
+    _dark.take_record(_answer(FIRST, W, H, [Vector2i(3, 3)]))
+    _check("a new record", [_dark_at(3, 3), _dark_at(0, 0)], [false, true])
+    _dark.take_record({})
+    _check("no character", _dark_at(3, 3), true)
+    _done("_test_the_record")
+
+
+func _test_a_record_that_is_no_record() -> void:
+    var short := _answer(FIRST, W, H, [Vector2i(3, 3)])
+    short["map_h"] = H + 30
+    _dark.take_record(short)
+    _check("too few bits: all is dark", _dark_at(3, 3), true)
+    _dark.take_record({"map_w": "x", "seen": 4})
+    _check("nonsense", _dark_at(3, 3), true)
+    _done("_test_a_record_that_is_no_record")
+
+
+func _test_the_land_changes() -> void:
+    # The record is of an older, smaller land.
+    var tiles := [Vector2i(0, 0), Vector2i(29, 19)]
+    _dark.take_record(_answer(Vector2i(-3, -5), 33, 25, tiles))
+    _check("an older land", [_dark_at(0, 0), _dark_at(29, 19), _dark_at(30, 19)], [false, false, true])
+    _dark.sight = 3
+    _dark.look_from(Vector2i(50, 40))
+    # And the land comes after the record, and grows while the page is open.
+    _dark.set_land(FIRST - Vector2i(13, 9), W + 13, H + 9)
+    _check("the land has grown", [_dark_at(0, 0), _dark_at(29, 19), _dark_at(50, 43), _dark_at(-30, -15)], [false, false, false, true])
+    _dark.set_land(FIRST, W, H)
+    _check("and was taken back", [_dark_at(0, 0), _dark_at(50, 43), _dark_at(30, 19)], [false, false, true])
+    _done("_test_the_land_changes")
+
+
+func _test_walking_opens() -> void:
+    _dark.take_record(_answer(FIRST, W, H, [], 5))
+    var me := _person("me", Vector2i(10, 10))
+    _person("npc", Vector2i(60, 40))
+    _dark.tick(0.016)
+    _check("round him", [_dark_at(10, 10), _dark_at(15, 10), _dark_at(16, 10)], [false, false, true])
+    _check("not round anybody else", _dark_at(60, 40), true)
+    for step in 80:
+        me.position.x += 8.0
+        _dark.tick(0.016)
+    _check("where he goes", [_dark_at(30, 10), _dark_at(35, 10), _dark_at(36, 10)], [false, false, true])
+    _check("and where he was", _dark_at(6, 10), false)
+    me.position = _middle(Vector2i(79, 59)) # the last tile of the land
+    _dark.tick(0.016)
+    _check("at the corner", [_dark_at(79, 59), _dark_at(73, 59)], [false, true])
+    _world.placed_npcs.erase("me")
+    _dark.tick(0.016)
+    _check("without a character nothing closes", _dark_at(79, 59), false)
+    _done("_test_walking_opens")
+
+
+func _test_a_tile_opens_slowly() -> void:
+    _dark.take_record(_answer(FIRST, W, H, [], 5))
+    _person("me", Vector2i(10, 10))
+    var i: int = _dark._nearest(Vector2i(10, 10))
+    var last := 0
+    var most := 0
+    for frame in 60:
+        _dark.tick(1.0 / 60.0)
+        most = maxi(most, _dark._shown[i] - last)
+        last = _dark._shown[i]
+    _check("it is open in the end", [last, _dark._opening.size()], [255, 0])
+    _check("without a jump", most <= 10, true)
+    _check("the picture has it", _dark._image.get_pixel(30, 20).r, 1.0)
+    _check("and the dark beside it", _dark._image.get_pixel(50, 20).r, 0.0)
+    _done("_test_a_tile_opens_slowly")
+
+
+func _test_squares_without_dark_are_not_drawn() -> void:
+    var all := []
+    for y in range(FIRST.y, FIRST.y + 48):
+        for x in range(FIRST.x, FIRST.x + 48):
+            if Vector2i(x, y) != Vector2i(0, 5):
+                all.append(Vector2i(x, y))
+    _dark.take_record(_answer(FIRST, W, H, all, 2))
+    _check("one dark tile", [_dark._dark_at_block(0), _dark._dark_in_block[1]], [true, 1])
+    _dark.look_from(Vector2i(0, 5))
+    _check("it has opened", [_dark._dark_in_block[1], _dark._dark_at_block(0), _dark._redraw_after], [0, false, true])
+    _check("beside the dark", _dark._dark_at_block(2), true)
+    _dark.tick(1.0)
+    _check("drawn anew when the tile is open", _dark._redraw_after, false)
+    var count := 0
+    for n in _dark._dark_in_block:
+        count += n
+    _check("the count of dark tiles", count, _dark._open.count(0))
+    _done("_test_squares_without_dark_are_not_drawn")
+
+
+func _test_a_building_opens_as_one() -> void:
+    # Six tiles wide and eight high. Its foot is at (20, 20), so it reaches up to row 14.
+    _thing("house", Vector2i(20, 20), 6, 8)
+    _thing("far", Vector2i(60, 40), 6, 8)
+    _thing("oak", Vector2i(40, 20), 6, 8, false)
+    _dark.take_record(_answer(FIRST, W, H, [Vector2i(20, 21), Vector2i(40, 21)], 3))
+    _dark.tick(0.016)
+    _check("its whole picture", [_dark_at(18, 15), _dark_at(22, 15), _dark_at(22, 20)], [false, false, false])
+    _check("not the ground further off", _dark_at(26, 18), true)
+    _check("not the other house", _dark_at(60, 38), true)
+    _check("a tree is no house", _dark_at(41, 16), true)
+    var me := _person("me", Vector2i(60, 48))
+    _dark.tick(0.016)
+    _check("too far off yet", _dark_at(60, 34), true)
+    me.position = _middle(Vector2i(60, 44))
+    _dark.tick(0.016)
+    _check("a part of it is in sight", [_dark_at(60, 34), _dark_at(62, 40)], [false, false])
+    _check("what is open round a house is not seen ground", _dark._seen[_dark._nearest(Vector2i(60, 34))], 0)
+    # One that is built where he can see it.
+    _thing("new", Vector2i(60, 47), 4, 12)
+    _dark.tick(0.016)
+    _check("a new house", _dark._dark_buildings.size(), 0)
+    _done("_test_a_building_opens_as_one")
+
+
+func _test_nothing_is_named_in_the_dark() -> void:
+    _thing("house", Vector2i(10, 10), 4, 4)
+    _person("npc", Vector2i(20, 10))
+    var people := CanvasLayer.new()
+    people.set_script(load("res://scripts/actor_tooltip.gd"))
+    var things := CanvasLayer.new()
+    things.set_script(load("res://scripts/object_tooltip.gd"))
+    for tip in [people, things]:
+        root.add_child(tip)
+        tip.world = _world
+    var on_house := _middle(Vector2i(10, 9))
+    var on_npc := _middle(Vector2i(20, 10)) - Vector2(0, 10)
+    var all := func() -> Array:
+        return [_world.find_object_at(on_house).get("id", ""), things._find_object_at(on_house) != null, people.is_press_over_actor(on_npc)]
+    _check("in the dark", all.call(), ["", false, false])
+    _dark.set_editing(true)
+    _check("in the editor", all.call(), ["house", true, true])
+    _dark.set_editing(false)
+    _dark.take_record(_answer(FIRST, W, H, [Vector2i(10, 9), Vector2i(20, 9), Vector2i(20, 10)]))
+    _check("in the light", all.call(), ["house", true, true])
+    people.free()
+    things.free()
+    _done("_test_nothing_is_named_in_the_dark")
+
+
+func _test_words_in_the_dark() -> void:
+    var npc := _person("npc", Vector2i(20, 10))
+    _dark.take_record(_answer(FIRST, W, H, [Vector2i(21, 10)]))
+    _world._spawn_speech_bubble("npc", "Good day to you, neighbor. It is cold for the time of the year.")
+    var bubble: Node2D = npc.get_node(NodePath(_world.SPEECH_BUBBLE_NODE_NAME))
+    _check("no bubble in the dark, not for one frame", bubble.visible, false)
+    npc.position = _middle(Vector2i(21, 10))
+    _dark.tick(0.016)
+    _check("he comes out of it", bubble.visible, true)
+    npc.position = _middle(Vector2i(22, 10))
+    _dark.tick(0.016)
+    _check("and goes in again", bubble.visible, false)
+    _done("_test_words_in_the_dark")
+
+
+func _test_the_colour_of_the_hour() -> void:
+    _world.canvas_modulate = CanvasModulate.new()
+    _world.add_child(_world.canvas_modulate)
+    _world.village_edge = VillageEdge.new()
+    _world.add_child(_world.village_edge)
+    for look in VillageEdge.DARK:
+        for tint in [Color.WHITE, Color(0.125, 0.165, 0.208)]:
+            _world.village_edge.look = look
+            _world.canvas_modulate.color = tint
+            _dark.tick(0.016)
+            var end: Color = VillageEdge.DARK[look]["end"]
+            _check("%s, %s" % [look, tint], (_dark.material.get_shader_parameter("colour") as Color).is_equal_approx(Color(end.r * tint.r, end.g * tint.g, end.b * tint.b)), true)
+    _done("_test_the_colour_of_the_hour")
+
+
+func _test_the_answers_of_the_engine() -> void:
+    var http := HTTPRequest.new()
+    _world.add_child(http)
+    _world._seen_http = http
+    var tell := func(code: int, body: String, from: HTTPRequest = http, result := HTTPRequest.RESULT_SUCCESS) -> void:
+        _world._on_seen_ground_loaded(result, code, PackedStringArray(), body.to_utf8_buffer(), from)
+    tell.call(200, JSON.stringify(_answer(FIRST, W, H, [Vector2i(3, 3)])))
+    _check("the record", [_dark_at(3, 3), _world.asked], [false, 0])
+    for bad in [[503, ""], [429, "{}"], [403, "{\"code\":\"held\"}"], [200, "[1]"]]:
+        tell.call(bad[0], bad[1])
+    tell.call(0, "", http, HTTPRequest.RESULT_CANT_CONNECT)
+    _check("what is no answer is asked again, and nothing closes", [_world.asked, _dark_at(3, 3)], [5, false])
+    var old := HTTPRequest.new()
+    _world.add_child(old)
+    tell.call(404, "", old)
+    _check("an old answer", _dark_at(3, 3), false)
+    tell.call(404, "")
+    _check("no character here", [_dark_at(3, 3), _world.asked], [true, 5])
+    _done("_test_the_answers_of_the_engine")
+
+
+## Through main.gd and over a real connection: what the page asks the engine for, and
+## what it tells the player when the engine refuses.
+func _test_a_press_in_the_dark_walks() -> void:
+    var server := TCPServer.new()
+    _check("harness — a port", server.listen(0, "127.0.0.1"), OK)
+    var auth: Node = root.get_node("Auth")
+    var base: String = auth.api_base
+    auth.api_base = "http://127.0.0.1:%d" % server.get_local_port()
+    var script := GDScript.new()
+    script.source_code = "extends \"res://scripts/main.gd\"\nfunc _ready() -> void:\n    pass\n"
+    script.reload()
+    var main: Node2D = script.new()
+    for part in [[Node2D.new(), "World"], [Camera2D.new(), "Camera"], [CanvasLayer.new(), "Editor"]]:
+        part[0].name = part[1]
+        main.add_child(part[0])
+    root.add_child(main)
+    main.world = _world
+    _thing("house", Vector2i(10, 10), 4, 4)
+    # main.gd asks where the pointer is, and without a screen that is always its corner.
+    # So the camera brings the house there.
+    var at: Vector2 = root.get_mouse_position()
+    var camera: Camera2D = main.get_node("Camera")
+    camera.anchor_mode = Camera2D.ANCHOR_MODE_FIXED_TOP_LEFT
+    camera.position = _middle(Vector2i(10, 9)) - at
+    camera.force_update_scroll()
+    await process_frame
+
+    var dark: Dictionary = await _press(main, server, at)
+    _check("a press in the dark walks to the ground there", dark.get("destination", {}), {"kind": "position", "position": {"x": 10.0, "y": 9.0}})
+    _check("and knows that it was dark", main._pc_move_purpose, "dark")
+    for i in 100:
+        if main._pc_move_purpose == "":
+            break
+        await create_timer(0.02).timeout
+    var words := root.get_node("Toast").find_children("*", "Label", true, false).map(func(l: Label) -> String: return l.text)
+    _check("the refusal does not say what is there", words, ["You cannot see a way there."])
+    _dark.take_record(_answer(FIRST, W, H, [Vector2i(10, 9)]))
+    var light: Dictionary = await _press(main, server, at)
+    _check("in the light it goes into the house", light.get("destination", {}), {"kind": "structure_enter", "structure_id": "house"})
+    auth.api_base = base
+    main.world = null
+    main.free()
+    server.stop()
+    _done("_test_a_press_in_the_dark_walks")
+
+
+## Press there, and return what came to the engine. It refuses.
+func _press(main: Node2D, server: TCPServer, at: Vector2) -> Dictionary:
+    main._post_pc_move_to_screen(at)
+    var peer: StreamPeerTCP = null
+    var text := ""
+    for i in 200:
+        await create_timer(0.02).timeout
+        if peer == null and server.is_connection_available():
+            peer = server.take_connection()
+        if peer == null:
+            continue
+        peer.poll()
+        if peer.get_available_bytes() > 0:
+            text += peer.get_utf8_string(peer.get_available_bytes())
+        var body := text.get_slice("\r\n\r\n", 1) if text.contains("\r\n\r\n") else ""
+        if body.ends_with("}"):
+            var answer := "{\"error\":\"a house stands there\"}"
+            peer.put_data(("HTTP/1.1 422 No\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: %d\r\n\r\n%s" % [answer.length(), answer]).to_utf8_buffer())
+            var json = JSON.parse_string(body)
+            return json if json is Dictionary else {}
+    return {}

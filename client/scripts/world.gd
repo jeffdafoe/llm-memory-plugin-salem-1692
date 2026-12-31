@@ -53,6 +53,7 @@ const TreelineFigureScript = preload("res://scripts/treeline_figure.gd")
 const ForestTree = preload("res://scripts/forest_tree.gd")
 const FrameRateScript = preload("res://scripts/frame_rate.gd")
 const TerrainSaverScript = preload("res://scripts/terrain_saver.gd")
+const SeenGroundScript := preload("res://scripts/seen_ground.gd")
 const WorkAim = preload("res://scripts/work_aim.gd")
 const WorkChipsScript = preload("res://scripts/work_chips.gd")
 const WellBucket = preload("res://scripts/well_bucket.gd")
@@ -174,6 +175,8 @@ var carts: Node = null
 var treeline_figure: Node = null
 # Measures how smoothly the village runs here (LLM-1527, frame_rate.gd).
 var frame_rate: Node = null
+# The dark where the player has not been (LLM-1693, seen_ground.gd).
+var seen_ground: Node2D = null
 # Saves the painted land (LLM-1489, terrain_saver.gd).
 var terrain_saver: Node = null
 
@@ -366,6 +369,11 @@ func build_terrain() -> void:
     # Splash layer under the modulate too — ground contact darkens with the
     # world at night / in the storm tint, unlike the screen-space overlay.
     _create_rain_splashes()
+
+    seen_ground = SeenGroundScript.new()
+    seen_ground.name = "SeenGround"
+    seen_ground.world = self
+    add_child(seen_ground)
 
     terrain_saver = Node.new()
     terrain_saver.set_script(TerrainSaverScript)
@@ -2486,6 +2494,8 @@ func _process(delta: float) -> void:
     stall_doors.tick(delta)
     light_ramps.tick(delta)     # before the doors, which take their building's level
     building_doors.tick(delta)
+    if seen_ground != null:
+        seen_ground.tick(delta) # after the walks
     outhouse_door.tick(delta)
     roaming_fish.tick(delta)
 
@@ -3219,6 +3229,9 @@ func find_object_at(screen_pos: Vector2) -> Dictionary:
     # there is one on the ground, and the engine says why one cannot walk there (LLM-1629).
     if village_edge != null and village_edge.lies_on_a_road(world_pos):
         return {}
+    # In the dark there is only ground (LLM-1693).
+    if is_dark(world_pos):
+        return {}
 
     var best_id: String = ""
     var best_asset_id: String = ""
@@ -3269,6 +3282,8 @@ func look_object_at(screen_pos: Vector2, exact := false) -> String:
     var world_pos: Vector2 = canvas_transform.affine_inverse() * screen_pos
     var best := ""
     var best_dist := INF
+    if is_dark(world_pos):
+        return best
     for obj_id in placed_objects:
         var node: Node2D = placed_objects[obj_id]
         if node == null or not LookSpots.can_look(node):
@@ -3357,7 +3372,51 @@ func _sync_renderer() -> void:
     terrain_renderer.rebuild()
     _refresh_edge()
 
+## Whether the player cannot see a place in the village, in world pixels.
+func is_dark(at: Vector2) -> bool:
+    return seen_ground != null and seen_ground.is_dark(at)
+
+const SEEN_AGAIN_SECONDS := 3.0
+var _seen_http: HTTPRequest = null
+
+## Ask the engine what ground the player has seen, after a login and after a lost
+## connection. Until the answer comes there is only what is round his character.
+func load_seen_ground() -> void:
+    if seen_ground == null:
+        return
+    seen_ground.begin()
+    # An answer that is still on its way is an old one.
+    if _seen_http != null:
+        _seen_http.queue_free()
+    var http := HTTPRequest.new()
+    http.accept_gzip = false
+    http.timeout = 15.0
+    _seen_http = http
+    add_child(http)
+    http.request_completed.connect(_on_seen_ground_loaded.bind(http))
+    if http.request(api_base + "/api/village/pc/seen", Auth.auth_headers(false)) != OK:
+        _ask_seen_ground_again(http)
+
+func _on_seen_ground_loaded(result: int, code: int, _headers: PackedStringArray, body: PackedByteArray, http: HTTPRequest) -> void:
+    if http != _seen_http or not Auth.check_response(code):
+        return
+    if result == HTTPRequest.RESULT_SUCCESS and code == 404:
+        seen_ground.take_record({}) # no character here, or he is away
+        return
+    var answer = JSON.parse_string(body.get_string_from_utf8()) if result == HTTPRequest.RESULT_SUCCESS and code == 200 else null
+    if answer is Dictionary:
+        seen_ground.take_record(answer)
+    else:
+        _ask_seen_ground_again(http)
+
+func _ask_seen_ground_again(http: HTTPRequest) -> void:
+    get_tree().create_timer(SEEN_AGAIN_SECONDS).timeout.connect(func() -> void:
+        if http == _seen_http:
+            load_seen_ground())
+
 func _refresh_edge() -> void:
+    if seen_ground != null:
+        seen_ground.set_land(first_tile, map_width, map_height)
     if village_edge == null:
         return
     village_edge.set_land(map_data, map_width, map_height, first_tile, objects_node, OBJECT_Z)
@@ -3590,6 +3649,8 @@ func _place_object(data: Dictionary) -> void:
             _refresh_closed_roads()
 
     placed_objects[obj_id] = container
+    if seen_ground != null:
+        seen_ground.buildings_changed()
     # An unread door note (LLM-19) pins a paper to the door; live changes ride
     # door_note_changed (apply_door_note_changed).
     container.set_meta("has_note", bool(data.get("has_note", false)))
@@ -4793,7 +4854,9 @@ func _spawn_speech_bubble(npc_id: String, text: String) -> void:
     var container: Node2D = placed_npcs.get(npc_id, null)
     if container == null:
         return
-    SpeechBubbleScript.say_over(container, SPEECH_BUBBLE_NODE_NAME, text)
+    var bubble := SpeechBubbleScript.say_over(container, SPEECH_BUBBLE_NODE_NAME, text)
+    if is_dark(container.position):
+        bubble.visible = false # seen_ground.gd shows it when he comes out
 
 ## WS event — generic narration-worthy thing happened in a room.
 ## Covers act/departure/(future arrival, pay, ...). Subscribers filter
