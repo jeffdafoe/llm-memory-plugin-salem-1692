@@ -282,6 +282,7 @@ func expectLoadAllSlice3Empty(mock pgxmock.PgxPoolIface) {
 	mock.ExpectQuery(`FROM actor_known_place\b`).WillReturnRows(emptyKnownPlaceRows())
 	mock.ExpectQuery(`FROM actor_visit\b`).WillReturnRows(pgxmock.NewRows([]string{"actor_id", "trip", "village_id", "village", "began_at", "ended_at", "told", "met", "let_in_at"}))
 	mock.ExpectQuery(`FROM actor_journey\b`).WillReturnRows(pgxmock.NewRows([]string{"actor_id", "trip", "village_id", "village", "nights", "carries", "heard_at"}))
+	mock.ExpectQuery(`FROM kept_good\b`).WillReturnRows(pgxmock.NewRows([]string{"actor_id", "on_journey", "good"}))
 }
 
 // expectActorSlice3TailsEmpty programs the dwell-credit + room-access +
@@ -313,6 +314,7 @@ func expectActorSlice3TailsEmpty(mock pgxmock.PgxPoolIface, dwellGen, roomGen, a
 		WithArgs(knownPlaceGen).
 		WillReturnResult(pgconn.NewCommandTag("DELETE 0"))
 	mock.ExpectExec(`DELETE FROM actor_journey`).WillReturnResult(pgconn.NewCommandTag("DELETE 0"))
+	mock.ExpectExec(`DELETE FROM kept_good`).WillReturnResult(pgconn.NewCommandTag("DELETE 0"))
 	mock.ExpectExec(`DELETE FROM actor_visit`).WillReturnResult(pgconn.NewCommandTag("DELETE 0"))
 }
 
@@ -1821,6 +1823,7 @@ func TestActorsRepo_LoadAll_Slice3(t *testing.T) {
 
 	mock.ExpectQuery(`FROM actor_visit\b`).WillReturnRows(pgxmock.NewRows([]string{"actor_id", "trip", "village_id", "village", "began_at", "ended_at", "told", "met", "let_in_at"}))
 	mock.ExpectQuery(`FROM actor_journey\b`).WillReturnRows(pgxmock.NewRows([]string{"actor_id", "trip", "village_id", "village", "nights", "carries", "heard_at"}))
+	mock.ExpectQuery(`FROM kept_good\b`).WillReturnRows(pgxmock.NewRows([]string{"actor_id", "on_journey", "good"}))
 
 	actors, err := repo.LoadAll(context.Background())
 	if err != nil {
@@ -2082,6 +2085,7 @@ func TestActorsRepo_SaveSnapshot_Slice3(t *testing.T) {
 	}
 
 	mock.ExpectExec(`DELETE FROM actor_journey`).WillReturnResult(pgconn.NewCommandTag("DELETE 0"))
+	mock.ExpectExec(`DELETE FROM kept_good`).WillReturnResult(pgconn.NewCommandTag("DELETE 0"))
 	mock.ExpectExec(`DELETE FROM actor_visit`).WillReturnResult(pgconn.NewCommandTag("DELETE 0"))
 
 	if err := repo.SaveSnapshot(context.Background(), fakeTx{mock: mock}, actors); err != nil {
