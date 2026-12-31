@@ -77,6 +77,9 @@ func _windows() -> Dictionary:
     var question: CanvasLayer = load("res://scripts/confirm_box.gd").new()
     out["a question"] = [question, func(): question.ask("Remove the whole field?", "Remove the field", func(): pass)]
     var form: CanvasLayer = load("res://scripts/form_box.gd").new()
+    var fetching: CanvasLayer = load("res://scripts/subgame_window.gd").new()
+    fetching.folders = {"none": "res://no/such/folder"}
+    out["a subgame"] = [fetching, func(): fetching.bring("none", "The Night Watch", func(): pass)]
     out["a form"] = [form, func(): form.open("Edit refresh")]
     var model: Node = load("res://scripts/village_settings.gd").new()
     model.send = func(_method, _route, _body, answer): answer.call(200, FileAccess.get_file_as_string("res://tests/fixtures/village_settings.json"))

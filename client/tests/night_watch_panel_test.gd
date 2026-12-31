@@ -35,6 +35,7 @@ const TESTS := [
     "_test_sending",
     "_test_pause",
     "_test_closing_keeps_the_watch",
+    "_test_closing_frees_the_pictures",
     "_test_the_season",
     "_test_the_end",
     "_test_a_whole_watch_by_mouse",
@@ -906,6 +907,27 @@ func _test_closing_keeps_the_watch() -> void:
     _panel.open()
     _hold()
     _check("one that has not begun is kept too, and need not wait", [_panel.watch() == w, _panel.paused, _panel.stage.playing], [true, false, true])
+    _done()
+
+
+## The sheet takes about 40 MB, so nobody may hold it while the panel is shut.
+func _test_closing_frees_the_pictures() -> void:
+    var sheet: String = load("res://scripts/night_watch_cells.gd").SHEET
+    for season in ["winter", "summer"]:
+        await _start(Vector2i(1280, 720), false, season, false)
+        _panel.stage._texture(sheet)  # as drawing does, which a headless run leaves out
+        _check("%s: the sheet is in use" % season, ResourceLoader.has_cached(sheet), true)
+        var corn: Rect2 = _panel.corn_icon.texture.region
+        _panel.close()
+        await _settle()
+        _check("%s: nobody holds the sheet" % season, ResourceLoader.has_cached(sheet), false)
+        _panel.open()
+        _hold()
+        _check("%s: the corn is back on the bar" % season, _panel.corn_icon.texture.region, corn)
+        for kind in _panel.cards:
+            _check("%s: %s is back on its card" % [season, kind], _panel.cards[kind].get_meta("picture").texture != null, true)
+        for acorn in _panel._acorns:
+            _check("%s: the acorn is back" % season, acorn.texture != null, true)
     _done()
 
 

@@ -248,6 +248,14 @@ jobs:
                       echo "$path $code"
                       test "$code" = 200
                   done
+                  # The big subgames have files of their own (LLM-1674).
+                  subgames="$(sudo find /var/www -path '*/client/dist/subgames/*.pck' -printf '/subgames/%f\n')"
+                  test -n "$subgames"
+                  for path in $subgames; do
+                      code="$(get "$path")"
+                      echo "$path $code"
+                      test "$code" = 200
+                  done
                   # A village alone has no coordinator (LLM-1543).
                   test ! -e /etc/systemd/system/salem-coordinator.service
                   test ! -e /usr/local/bin/salem-coordinator
