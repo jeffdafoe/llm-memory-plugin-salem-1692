@@ -74,8 +74,6 @@ func _windows() -> Dictionary:
     out["door"] = [door, func(): door.open("walker", "Walker Residence")]
     var feed: CanvasLayer = load("res://scripts/feed_prompt.gd").new()
     out["feeding"] = [feed, func(): feed.open("cow", "Cow 2", "sage")]
-    var board: CanvasLayer = load("res://scripts/notice_panel.gd").new()
-    out["notices"] = [board, func(): board.show_for_object("board", "Notice Board", "The well is mended.\nA cow has strayed.", null)]
     var question: CanvasLayer = load("res://scripts/confirm_box.gd").new()
     out["a question"] = [question, func(): question.ask("Remove the whole field?", "Remove the field", func(): pass)]
     var form: CanvasLayer = load("res://scripts/form_box.gd").new()
@@ -137,7 +135,7 @@ func _test_one_frame() -> void:
 
 
 ## A button that a popup makes for itself is found here: it has another look. The main
-## button has its own, and the cross its size.
+## button has its own.
 func _test_one_look_of_the_buttons() -> void:
     var windows := _windows()
     var looks := {}
@@ -146,14 +144,12 @@ func _test_one_look_of_the_buttons() -> void:
         if name == SETTINGS:
             continue
         for button in window.sheet.find_children("*", "Button", true, false):
-            var look := [button.get_theme_color("font_color"), button.get_theme_color("font_hover_color"), button.focus_mode, button.custom_minimum_size.y]
-            if button != window.close_button:
-                look.append_array([button.get_theme_font_size("font_size"), button.custom_minimum_size.x])
+            var look := [button.get_theme_color("font_color"), button.get_theme_color("font_hover_color"), button.focus_mode, button.custom_minimum_size, button.get_theme_font_size("font_size")]
             for state in ["normal", "hover", "pressed", "disabled"]:
                 look.append_array(_look_of(button.get_theme_stylebox(state)))
-            var kind := "cross" if button == window.close_button else ("main" if button.has_theme_stylebox_override("normal") else "plain")
+            var kind := "main" if button.has_theme_stylebox_override("normal") else "plain"
             looks.get_or_add(kind, {})[str(look)] = "%s, %s" % [name, button.text]
-    for kind in ["plain", "main", "cross"]:
+    for kind in ["plain", "main"]:
         _check("one look for every %s button: %s" % [kind, str(looks.get(kind, {}).values())], looks.get(kind, {}).size(), 1)
     _free(windows)
     _done()

@@ -2774,7 +2774,7 @@ func _on_event_npc_arrived(npc_id: String, _x: float, _y: float, _facing: String
     var display_name: String = str(node.get_meta("display_name", ""))
     var posted_at = node.get_meta("content_posted_at", null)
     if notice_panel_layer != null and notice_panel_layer.has_method("show_for_object"):
-        notice_panel_layer.show_for_object(target_id, display_name, content, posted_at)
+        notice_panel_layer.show_for_object(target_id, display_name, content, posted_at, int(node.get_meta("content_pinned", 0)))
 
 
 # Refresh the selection panel if the changed NPC is the one we have selected.

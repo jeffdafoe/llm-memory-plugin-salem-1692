@@ -198,6 +198,7 @@ func TestTranslateEvent_NoticeboardContentChanged(t *testing.T) {
 	frame, ok := TranslateEvent(&sim.NoticeboardContentChanged{
 		ObjectID: "board-1",
 		Text:     "Town meeting at dusk.",
+		Pinned:   2,
 		PostedAt: postedAt,
 		At:       time.Now().UTC(),
 	})
@@ -208,7 +209,7 @@ func TestTranslateEvent_NoticeboardContentChanged(t *testing.T) {
 		t.Fatalf("type = %q, want noticeboard_content_changed", frame.Type)
 	}
 	d := frame.Data.(noticeboardContentChangedWireDTO)
-	want := noticeboardContentChangedWireDTO{ID: "board-1", ContentText: "Town meeting at dusk.", ContentPostedAt: postedAt}
+	want := noticeboardContentChangedWireDTO{ID: "board-1", ContentText: "Town meeting at dusk.", ContentPostedAt: postedAt, ContentPinned: 2}
 	if d != want {
 		t.Errorf("payload = %+v, want %+v", d, want)
 	}

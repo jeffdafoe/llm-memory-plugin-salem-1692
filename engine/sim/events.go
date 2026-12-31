@@ -371,6 +371,8 @@ type NoticeboardContentChanged struct {
 	EventBase
 	ObjectID VillageObjectID
 	Text     string
+	// Pinned is NoticeboardContent.Pinned: how many leading lines are the town's.
+	Pinned   int
 	PostedAt time.Time
 	At       time.Time
 }

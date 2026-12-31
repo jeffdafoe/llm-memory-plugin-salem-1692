@@ -372,6 +372,10 @@ type ObjectDTO struct {
 	// the wire — the client just renders the current text. Additive, no version bump.
 	ContentText     string     `json:"content_text,omitempty"`
 	ContentPostedAt *time.Time `json:"content_posted_at,omitempty"`
+	// ContentPinned is how many leading lines of ContentText are the town's own
+	// notices, which are two lines each (sim.TownNoticeLines). The client shows one
+	// notice at a time and cannot see from the text which lines go together (LLM-1672).
+	ContentPinned int `json:"content_pinned,omitempty"`
 
 	// HasNote (LLM-19): an unread door note waits at this structure — the
 	// client pins a paper to its door. No text: every client reads it. Live

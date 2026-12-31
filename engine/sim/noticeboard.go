@@ -173,6 +173,13 @@ type SaveNoticeboardContentResult struct {
 // MUST be invoked on the world goroutine. The cascade authoring
 // goroutine routes through w.SendContext.
 func SaveNoticeboardContent(id VillageObjectID, text, atState string, at time.Time) Command {
+	return savePinnedNoticeboardContent(id, text, atState, 0, at)
+}
+
+// savePinnedNoticeboardContent is SaveNoticeboardContent for a board whose first
+// `pinned` lines are the town's (NoticeboardContent.Pinned). The count is stored
+// with the text, before the event goes out, so that the event carries it too.
+func savePinnedNoticeboardContent(id VillageObjectID, text, atState string, pinned int, at time.Time) Command {
 	return Command{
 		Fn: func(w *World) (any, error) {
 			trimmed := strings.TrimSpace(text)
@@ -200,10 +207,12 @@ func SaveNoticeboardContent(id VillageObjectID, text, atState string, at time.Ti
 				Text:     trimmed,
 				PostedAt: at,
 				AtState:  atState,
+				Pinned:   pinned,
 			}
 			w.emit(&NoticeboardContentChanged{
 				ObjectID: id,
 				Text:     trimmed,
+				Pinned:   pinned,
 				PostedAt: at,
 				At:       at,
 			})
