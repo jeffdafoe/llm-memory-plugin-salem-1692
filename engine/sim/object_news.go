@@ -37,7 +37,7 @@ func announceRemoved(w *World, removed []VillageObjectID, now time.Time) {
 type objectNews struct {
 	changed []*VillageObject
 	has     map[VillageObjectID]bool
-	places  bool // the place where people stand at them is news too
+	places  bool // where they stand, and where people stand at them, is news too
 }
 
 func (n *objectNews) add(obj *VillageObject) {
@@ -62,8 +62,9 @@ func (n *objectNews) tell(w *World, now time.Time) {
 		for _, obj := range some {
 			evt.Objects = append(evt.Objects, ChangedObject{ID: obj.ID, State: obj.CurrentState, Tags: append([]string{}, obj.Tags...)})
 			if n.places {
-				one := &evt.Objects[len(evt.Objects)-1]
-				one.LoiterOffsetX, one.LoiterOffsetY = copyIntPtr(obj.LoiterOffsetX), copyIntPtr(obj.LoiterOffsetY)
+				place := &ChangedPlace{Pos: obj.Pos, LoiterOffsetX: copyIntPtr(obj.LoiterOffsetX), LoiterOffsetY: copyIntPtr(obj.LoiterOffsetY)}
+				place.EffectiveX, place.EffectiveY = EffectiveLoiterOffset(obj, w.Assets[obj.AssetID])
+				evt.Objects[len(evt.Objects)-1].Place = place
 			}
 		}
 		w.emit(evt)

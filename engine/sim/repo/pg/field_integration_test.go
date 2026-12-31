@@ -101,6 +101,23 @@ func TestFields_Integration(t *testing.T) {
 	if len(laid) != 3 || len(laid[2].Warnings) != 1 || laid[2].Crib != nil {
 		t.Fatalf("laid %d fields; the corn warns %v", len(laid), laid[len(laid)-1].Warnings)
 	}
+	// One is made larger, one is moved over its own place, and one is removed and saved like that
+	// and comes back. All of it is saved again (LLM-1668).
+	change := func(p *sim.FieldPlan, dx, x2 int) {
+		t.Helper()
+		o := send(sim.LookAtField(p.FieldID)).(sim.StandingField).Outline
+		begun := time.Now()
+		c := send(sim.ChangeField(sim.FieldChange{FieldID: p.FieldID, Was: o, Shift: sim.TileOffset{DX: dx}, From: sim.TilePos{X: o.X + dx, Y: o.Y}, To: sim.TilePos{X: o.X + o.W - 1 + dx + x2, Y: o.Y + o.H - 1}}, "tester")).(*sim.FieldPlan)
+		t.Logf("changed to %+v: %d kept, %d new, %d gone, %v", c.Outline, len(c.Kept), len(c.Plants), len(c.Gone), time.Since(begun))
+		p.Plants, p.Fence, p.Gate, p.Crib = append(c.Kept, c.Plants...), c.Fence, c.Gate, nil
+	}
+	change(laid[0], 0, -3)
+	change(laid[2], 1, 0)
+	send(sim.RemoveField(laid[1].FieldID))
+	if err := SaveWorld(t.Context(), NewRepository(f.Pool), send(sim.Command{Fn: func(w *sim.World) (any, error) { return w.BuildCheckpointSnapshot(), nil }}).(*sim.CheckpointSnapshot)); err != nil {
+		t.Fatal(err)
+	}
+	send(sim.UndoField(send(sim.LastFieldStep()).(sim.FieldStep).ID))
 	was := w.Published()
 	restart()
 	snap := w.Published()
@@ -115,7 +132,7 @@ func TestFields_Integration(t *testing.T) {
 			if len(o.Refreshes) > 0 && (*now.Refreshes[0].AvailableQuantity != *o.Refreshes[0].AvailableQuantity || *now.Refreshes[0].RefreshPeriodHours != *o.Refreshes[0].RefreshPeriodHours) {
 				t.Errorf("after a restart a plant has the stock %+v, had %+v", now.Refreshes[0], o.Refreshes[0])
 			}
-			if name := map[sim.AssetID]string{laid[0].Plants[0].AssetID: "Wheat", laid[1].Plants[0].AssetID: "Carrots"}[o.AssetID]; now.DisplayName != name {
+			if name := map[string]string{"Wheat": "Wheat", "Carrots": "Carrots"}[snap.Assets[o.AssetID].Name]; now.DisplayName != name {
 				t.Errorf("a part of the field is called %q, want %q", now.DisplayName, name)
 			}
 		}

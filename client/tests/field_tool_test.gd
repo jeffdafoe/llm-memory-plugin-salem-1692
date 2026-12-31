@@ -16,6 +16,9 @@ const TESTS := [
     "_test_the_outline",
     "_test_a_part_with_another_crop",
     "_test_plants_in_no_field",
+    "_test_change_a_field",
+    "_test_changed_meanwhile",
+    "_test_undo_that_is_lost",
     "_test_problems",
     "_test_an_older_answer",
     "_test_refused_after_the_look",
@@ -52,6 +55,9 @@ const LAY := "POST admin/field/lay"
 const FENCE := "POST admin/field/fence"
 const DELETE := "POST admin/field/delete"
 const MAKE := "POST admin/field/make"
+const LOOK := "POST admin/field/look"
+const CHANGE := "POST admin/field/change"
+const UNDO := "POST admin/field/undo"
 const FIELD := "f1"
 
 var _auth: Node = null
@@ -223,38 +229,39 @@ func _test_look_lay_and_take_back() -> void:
     _check("the earth", _tool.ground._earth, [Vector2i(4, 5)])
 
     _asked = []
-    _answers = [_plan({"dry_run": false})]
+    _answers = [_plan({"dry_run": false, "undo": {"id": "s1", "what": "Field laid (wheat)"}})]
     _tool._go.pressed.emit()
     _check("nobody presses twice", [_tool._go.disabled, _tool._close.disabled], [true, true])
     _check("nor chooses", [_tool._crop_row.get_child(1).disabled, _tool._fence_row.get_child(1).disabled, _tool._farmer_box.disabled], [true, true, true])
     _tool._go.pressed.emit()
     _tool._change()
     _check("nor draws", _tool.press(_at(1, 1)), false)
-    await _until("it is laid", func(): return _tool._laid_id == FIELD)
+    await _until("it is laid", func(): return _tool._said.text.begins_with("The field is laid"))
     _check("one field", [_asked.size(), _asked[0][1]["dry_run"]], [1, false])
     _check("ready for the next one", [_tool.ground.has_outline(), _tool._go.disabled, _tool._undo.visible, _saver.held], [false, true, true, false])
     _check("what the owner reads", _tool._said.text, "The field is laid, with 45 plants. Draw the next one, or close.")
 
     _asked = []
-    _answers = [[200, JSON.stringify({"plants": 45, "fence": 36, "gate": true})]]
+    _answers = [[200, JSON.stringify({"what": "Field laid (wheat)", "go": 45})]]
     _tool._undo.pressed.emit()
     var open: Array = []
     _tool.asking.connect(func(is_open: bool) -> void: open.append(is_open))
     await _until("the question", func(): return _tool._confirm.visible)
-    _check("it only asks", _asked, [[DELETE, {"field_id": FIELD, "dry_run": true}]])
-    _check("the button says what it does", _tool._confirm._yes.text, "Remove the field")
+    _check("it only asks", _asked, [[UNDO, {"id": "s1", "dry_run": true}]])
+    _check("in words", [_tool._confirm._label.text, _tool._confirm._yes.text], ["Undo this change? Field laid (wheat)\n45 plants go.\nThe earth stays as it is now.", "Undo it"])
     var escape := InputEventKey.new()
     escape.keycode = KEY_ESCAPE
     escape.pressed = true
     _tool._confirm._input(escape)
     _check("Escape is a no", [_tool._confirm.visible, _asked.size(), open], [false, 1, [true, false]])
-    _answers = [[200, JSON.stringify({"plants": 45, "fence": 36, "gate": true})]]
+    _answers = [[200, JSON.stringify({"what": "Field laid (wheat)", "go": 45})]]
     _tool._undo.pressed.emit()
     await _until("the question again", func(): return _tool._confirm.visible)
-    _answers = [[200, JSON.stringify({"plants": 45})]]
+    _answers = [[200, JSON.stringify({"what": "Field laid (wheat)", "go": 45, "undo": {"id": "s0", "what": "Field removed (corn)"}})]]
     _tool._confirm._yes.pressed.emit()
-    await _until("it is gone", func(): return _tool._laid_id == "")
-    _check("the removal", _asked[2], [DELETE, {"field_id": FIELD, "only_fence": false}])
+    await _until("it is gone", func(): return _tool._said.text == "The change is undone.")
+    _check("undone", _asked[2], [UNDO, {"id": "s1", "dry_run": false}])
+    _check("and the one before it is next", _tool._undo.text, "Undo: Field removed (corn)…")
     _tool.close()
     _check("closed again", [_opened, _panel._catalog_scroll.visible, _tool.ground.visible], [[true, false], true, false])
     _completed["_test_look_lay_and_take_back"] = true
@@ -415,6 +422,140 @@ func _test_plants_in_no_field() -> void:
     _completed["_test_plants_in_no_field"] = true
 
 
+func _stands(x := 2, w := 12) -> Array:
+    return [200, JSON.stringify({"field_id": FIELD, "outline": {"x": x, "y": 3, "w": w, "h": 10}, "fence": "zigzag",
+        "crops": [{"crop": "wheat", "name": "Wheat", "plants": 30}, {"crop": "carrots", "name": "Carrots", "plants": 15}]})]
+
+
+## A thing that stands, with the tags and the asset.
+func _thing(id: String, asset: String, tags: Array) -> Node2D:
+    var node := Node2D.new()
+    node.set_meta("tags", tags)
+    node.set_meta("asset_id", asset)
+    _world.add_child(node)
+    _world.placed_objects[id] = node
+    return node
+
+
+## A field that stands is pulled larger and moved. What stands is faint while the plan shows it
+## elsewhere.
+func _test_change_a_field() -> void:
+    var catalog := root.get_node("Catalog")
+    var kept: Dictionary = catalog.assets
+    catalog.assets = {"wheat": {"id": "wheat", "category": "crops", "field_crop": "wheat"}, "crib": {"id": "crib", "category": "prop"}, "rail": {"id": "rail", "category": "fence"}}
+    var plant := _thing("w1", "wheat", ["field:" + FIELD])
+    plant.modulate.a = 0.9
+    var crib := _thing("c1", "crib", ["field:" + FIELD])
+    var post := _thing("p1", "rail", ["field:" + FIELD, "fence-run:" + FIELD])
+    var shared := _thing("p2", "rail", ["field:" + FIELD, "fence-run:" + FIELD, "field:b", "fence-run:b"])
+    var other := _thing("w2", "wheat", ["field:b"])
+    var clear := func() -> Array: return [plant, crib, post, shared, other].map(func(node): return snappedf(node.modulate.a, 0.01))
+    _tool.show_selected(["field:" + FIELD])
+    _check("offered", _tool._alter.visible, true)
+    _answers = [_options(), _stands()]
+    _tool._alter.pressed.emit()
+    await _until("how it stands", func(): return _tool._was.has_area())
+    _check("asked", _asked[1], [LOOK, {"field_id": FIELD}])
+    _check("its outline, with handles", [_tool.ground.outline, _tool.ground.handles, _tool._go.disabled, _tool._go.text], [Rect2i(2, 3, 12, 10), true, true, "Change the field"])
+    _check("no choices", [_tool._choices.visible, _tool._fence_box.visible], [false, false])
+    _check("in words", _tool._said.text.begins_with("30 wheat and 15 carrots, 12 x 10 tiles."), true)
+    _check("a press beside it is the camera's", [_tool.press(_at(30, 20)), _tool.dragging()], [false, false])
+
+    _asked = []
+    _tool.press(_tool.ground.handle_places()[Vector2i(1, 0)])
+    _tool.drag_to(_at(17, 8))
+    _answers = [_plan({"outline": {"x": 2, "y": 3, "w": 16, "h": 10}, "plants": 60, "new": 15, "gone": 0})]
+    _tool.release()
+    await _until("the plan", func(): return not _tool._go.disabled)
+    var was := {"x": 2.0, "y": 3.0, "w": 12.0, "h": 10.0}
+    _check("larger", _asked, [[CHANGE, {"field_id": FIELD, "was": was, "dx": 0.0, "dy": 0.0, "x1": 2.0, "y1": 3.0, "x2": 17.0, "y2": 12.0, "dry_run": true}]])
+    _check("in words", _tool._said.text, "16 x 10 tiles, 60 plants. New: 15. The gate is at the top.")
+    _check("what the plan shows is faint, the crib and the neighbor's are not", clear.call(), [0.3, 1.0, 0.3, 1.0, 1.0])
+
+    # Then moved. The plan goes along with the hand, and a drag that is given up changes nothing.
+    _tool.press(_at(8, 8))
+    _tool.drag_to(_at(11, 7))
+    _check("along with the hand", [_tool._shift, _tool.ground._parts.position], [Vector2i(3, -1), Vector2(96, -32)])
+    _tool.cancel_drag()
+    _check("put back", [_tool._shift, _tool.ground.outline, _tool.ground._parts.position], [Vector2i.ZERO, Rect2i(2, 3, 16, 10), Vector2.ZERO])
+    _tool.press(_at(8, 8))
+    _tool.drag_to(_at(11, 7))
+    _asked = []
+    _answers = [_plan({"outline": {"x": 5, "y": 2, "w": 16, "h": 10}, "plants": 58, "new": 15, "gone": 2,
+        "parts": [{"kind": "crib", "asset_id": "crib", "state": "", "x": 0.0, "y": 0.0}]})]
+    _tool.release()
+    await _until("the plan", func(): return not _tool._go.disabled)
+    _check("moved and larger", [_asked[-1][1]["dx"], _asked[-1][1]["dy"], _asked[-1][1]["x1"], _asked[-1][1]["x2"]], [3.0, -1.0, 5.0, 20.0])
+    _check("in words", _tool._said.text, "16 x 10 tiles, 58 plants. New: 15. Taken away: 2. The crib stands beside it.")
+    _check("the crib goes along", clear.call(), [0.3, 0.3, 0.3, 1.0, 1.0])
+
+    _asked = []
+    _answers = [_plan({"dry_run": false, "undo": {"id": "s2", "what": "Field changed (wheat and carrots)"}}), _stands(5, 16)]
+    _tool._go.pressed.emit()
+    await _until("it is changed", func(): return _tool._said.text.begins_with("The field is changed."))
+    _check("once, and then how it stands", _asked.map(func(a): return a[0]), [CHANGE, LOOK])
+    _check("all is clear again", [clear.call(), _tool._was, _tool._shift, _tool._go.disabled], [[0.9, 1.0, 1.0, 1.0, 1.0], Rect2i(5, 3, 16, 10), Vector2i.ZERO, true])
+    _check("to undo", [_tool._undo.visible, _tool._undo.text], [true, "Undo: Field changed (wheat and carrots)…"])
+
+    # Pulled and pulled back: nobody is asked, and it cannot be pressed.
+    _asked = []
+    _tool.press(_at(8, 8))
+    _tool.drag_to(_at(9, 8))
+    _tool.drag_to(_at(8, 8))
+    _tool.release()
+    await create_timer(0.1).timeout
+    _check("as it stands", [_asked, _tool._go.disabled, _tool._said.text], [[], true, "16 x 10 tiles, as it stands."])
+
+    # Left in the middle: what stands is clear.
+    _tool.press(_at(8, 8))
+    _tool.drag_to(_at(12, 8))
+    _answers = [_plan()]
+    _tool.release()
+    await _until("the plan", func(): return not _tool._go.disabled)
+    _check("faint", plant.modulate.a < 0.5, true)
+    _tool.close()
+    _check("clear", clear.call(), [0.9, 1.0, 1.0, 1.0, 1.0])
+    catalog.assets = kept
+    _completed["_test_change_a_field"] = true
+
+
+func _test_changed_meanwhile() -> void:
+    _answers = [_options(), _stands()]
+    _tool.open_change(FIELD)
+    await _until("how it stands", func(): return _tool._was.has_area())
+    _tool.press(_at(8, 8))
+    _tool.drag_to(_at(12, 8))
+    _answers = [[409, JSON.stringify({"code": "changed", "error": "x"})], _stands(4, 9)]
+    _tool.release()
+    await _until("how it stands now", func(): return _tool._was == Rect2i(4, 3, 9, 10))
+    _check("said, and nothing is moved", [_tool._said.text.begins_with(_tool.CHANGED), _tool._shift, _tool._go.disabled], [true, Vector2i.ZERO, true])
+    # And gone.
+    _tool.press(_at(8, 8))
+    _tool.drag_to(_at(9, 8))
+    _answers = [[404, JSON.stringify({"error": "field not found"})]]
+    _tool.release()
+    await _until("said", func(): return _tool._warned.visible)
+    _check("it is gone", [_tool._warned.text, _tool._go.disabled], ["This field is gone.", true])
+    _completed["_test_changed_meanwhile"] = true
+
+
+## A step that cannot be undone any more is said, and the one before it is next.
+func _test_undo_that_is_lost() -> void:
+    var options: Dictionary = JSON.parse_string(_options()[1])
+    options["undo"] = {"id": "s5", "what": "Field changed (corn)"}
+    _answers = [[200, JSON.stringify(options)]]
+    _tool.open_lay()
+    await _until("the choices", func(): return _tool._said.text.begins_with("Draw the outline"))
+    _check("a change of before", _tool._undo.text, "Undo: Field changed (corn)…")
+    options["undo"] = {"id": "s4", "what": "Field laid (corn)"}
+    _answers = [[409, JSON.stringify({"code": "undo_lost", "error": "it was changed"})], [200, JSON.stringify(options)]]
+    _tool._undo.pressed.emit()
+    await _until("the next one", func(): return _tool._undo.text == "Undo: Field laid (corn)…")
+    _check("no question", _tool._confirm.visible, false)
+    _check("words", _tool.undo_words({"what": "Field laid (corn)", "go": 20, "baskets": 100}), "Undo this change? Field laid (corn)\n20 plants go.\nThe crib goes, with 100 baskets of corn.\nThe earth stays as it is now.")
+    _completed["_test_undo_that_is_lost"] = true
+
+
 func _test_problems() -> void:
     await _open()
     var problems: Array = []
@@ -464,7 +605,7 @@ func _test_refused_after_the_look() -> void:
     _answers = [[409, JSON.stringify({"code": "refused", "error": "the field cannot be laid: Oak.", "problems": [{"code": "on_line", "text": "On the line of the fence: Oak.", "tiles": [{"x": 2, "y": 5}]}]})]]
     _tool._go.pressed.emit()
     await _until("the refusal", func(): return _tool._warned.visible)
-    _check("said, and shown", [_tool._warned.text, _tool.ground._bad, _tool._laid_id, _tool.ground.has_outline()], ["On the line of the fence: Oak.", [Vector2i(2, 5)], "", true])
+    _check("said, and shown", [_tool._warned.text, _tool.ground._bad, _tool._undo.visible, _tool.ground.has_outline()], ["On the line of the fence: Oak.", [Vector2i(2, 5)], false, true])
     for c in [[409, {"code": "farmer", "error": "x"}, "The farmer does not harvest that any more. Open the form again."], [403, {}, "Only an admin of this village can do that."],
             [500, {"error": "the village did not answer"}, "The village did not answer."]]:
         await _draw(Vector2i(20, 3), Vector2i(25, 12), [c[0], JSON.stringify(c[1])])
@@ -498,7 +639,7 @@ func _test_unsaved_strokes_are_saved_first() -> void:
     _asked = []
     _answers = [[200, "{\"version\":\"v2\"}"], _plan({"dry_run": false})]
     _tool._go.pressed.emit()
-    await _until("it is laid", func(): return _tool._laid_id != "")
+    await _until("it is laid", func(): return _tool._said.text.begins_with("The field is laid"))
     _check("first the painting", _asked.map(func(a): return a[0]), ["PUT terrain", LAY])
     # A painting that cannot be saved: nothing is laid.
     await _draw(Vector2i(20, 3), Vector2i(31, 12))
@@ -507,7 +648,7 @@ func _test_unsaved_strokes_are_saved_first() -> void:
     _answers = [[500, "{}"]]
     _tool._go.pressed.emit()
     await _until("the words", func(): return _tool._warned.visible)
-    _check("not laid", [_asked.size(), _tool._laid_id, _saver.held], [1, "", false])
+    _check("not laid", [_asked.size(), _tool._said.text.begins_with("The field is laid"), _saver.held], [1, false, false])
     _check("he can try again", _tool._go.disabled, false)
     _completed["_test_unsaved_strokes_are_saved_first"] = true
 
@@ -517,7 +658,7 @@ func _test_the_ground_could_not_be_painted() -> void:
     await _draw()
     _answers = [_plan({"dry_run": false, "ground": "the earth is not painted"})]
     _tool._go.pressed.emit()
-    await _until("it is laid", func(): return _tool._laid_id != "")
+    await _until("it is laid", func(): return _tool._said.text.begins_with("The field is laid"))
     _check("said", [_tool._warned.visible, _tool._warned.text.contains("Dirt brush")], [true, true])
     _completed["_test_the_ground_could_not_be_painted"] = true
 
@@ -559,7 +700,7 @@ func _test_words_of_a_removal() -> void:
     for c in [[{"plants": 59, "fence": 52, "gate": true, "crib": true, "baskets": 400}, "Remove the whole field: 59 plants, the fence, the gate and the crib with 400 baskets of corn?"],
             [{"plants": 20}, "Remove the whole field: 20 plants?"], [{"plants": 20, "crib": true, "baskets": 0}, "Remove the whole field: 20 plants and the empty crib?"],
             [{"plants": 20, "crib_stays": true}, "Remove the whole field: 20 plants?\nThe crib stays, for the farmer's other corn."]]:
-        _check("%s" % c[0], _tool.remove_words(c[0]), c[1] + "\nThe earth stays bare. This cannot be undone.")
+        _check("%s" % c[0], _tool.remove_words(c[0]), c[1] + "\nThe earth stays bare. The rest can be undone: Scenes, Field…")
     _completed["_test_words_of_a_removal"] = true
 
 
@@ -668,10 +809,11 @@ func _test_many_things_in_one_frame() -> void:
     tell.call("objects_created", {"objects": things}) # told twice
     _check("they stand", [_world.placed_objects.size(), _world.placed_objects["w1"].get_meta("display_name")], [3, "Wheat"])
     tell.call("objects_changed", {"objects": [{"id": "w1", "state": "b", "tags": ["field:f1", "field:f2"]}, {"id": "gone", "state": "b", "tags": []},
-        {"id": "w2", "state": "a", "tags": [], "loiter_offset_x": 0, "loiter_offset_y": 1, "effective_loiter_offset_x": 0, "effective_loiter_offset_y": 1}]})
+        {"id": "w2", "state": "a", "tags": [], "x": 96.0, "y": 32.0, "loiter_offset_x": 0, "loiter_offset_y": 1, "effective_loiter_offset_x": 0, "effective_loiter_offset_y": 1}]})
     _check("where people stand at it", [_world.placed_objects["w1"].has_meta("loiter_offset_y"), _world.placed_objects["w2"].get_meta("loiter_offset_y"),
         _world.placed_objects["w2"].get_meta("effective_loiter_offset_y")], [false, 1.0, 1.0])
     _check("changed", [_world.placed_objects["w1"].get_meta("tags"), _world.placed_objects["w1"].get_meta("current_state")], [["field:f1", "field:f2"], "b"])
+    _check("where it stands", [_world.placed_objects["w1"].position, _world.placed_objects["w2"].position], [Vector2(32, 64), Vector2(96, 32)])
     tell.call("objects_deleted", {"ids": ["w0", "w1", "gone"]})
     _check("one is left", _world.placed_objects.keys(), ["w2"])
     events.free()

@@ -188,6 +188,13 @@ type FieldPlan struct {
 	Problems []FieldProblem
 	Warnings []string
 
+	// For a change of a field that stands (field_change.go): the plants that stay, as they would
+	// stand then, and those that would go. Plants has only the new ones. CribStands says that Crib
+	// is the field's old one at the place that it would have.
+	Kept       []*VillageObject
+	Gone       []VillageObjectID
+	CribStands bool
+
 	fenceAsset *Asset
 	occupied   map[TilePos]*VillageObject // the tiles of the fence, new and old
 	fresh      []TilePos
@@ -288,11 +295,15 @@ func staysInField(obj *VillageObject, asset *Asset) bool {
 }
 
 // checkInside looks for what is in the way inside of the outline. mine is the field that
-// stands there already, "" for a new one.
-func (s *fieldSite) checkInside(p *FieldPlan, inside Area, mine string) {
+// stands there already, "" for a new one. The tiles of was are a field already, and what stands
+// among its plants is in nobody's way.
+func (s *fieldSite) checkInside(p *FieldPlan, inside Area, mine string, was Area) {
 	seen := map[VillageObjectID]bool{}
 	for i := range inside.Size() {
 		t := inside.Tile(i)
+		if was.Has(t.X, t.Y) {
+			continue
+		}
 		if mine == "" {
 			s.checkGround(p, t)
 		}
@@ -323,7 +334,7 @@ func (s *fieldSite) checkInside(p *FieldPlan, inside Area, mine string) {
 	}
 	animals := 0
 	for _, a := range s.w.Actors {
-		if a != nil && inside.Has(a.Pos.X, a.Pos.Y) && actorIsGrazer(s.w, a) {
+		if a != nil && inside.Has(a.Pos.X, a.Pos.Y) && !was.Has(a.Pos.X, a.Pos.Y) && actorIsGrazer(s.w, a) {
 			animals++
 		}
 	}
@@ -780,7 +791,7 @@ func planField(w *World, spec FieldSpec, placedBy string, now time.Time) (*Field
 	if err != nil {
 		return nil, err
 	}
-	site.checkInside(p, inside, "")
+	site.checkInside(p, inside, "", Area{})
 	var tiles []TilePos
 	for i := range inside.Size() {
 		tiles = append(tiles, inside.Tile(i))
@@ -871,7 +882,6 @@ func fieldLots(o Area, beds []sownBed) *rand.Rand {
 // sow puts the plants inside, bed by bed, and the earth under them.
 func (s *fieldSite) sow(p *FieldPlan, beds []sownBed, inside Area, farmer *Actor, placedBy string, now time.Time) {
 	lots := fieldLots(p.Outline, beds)
-	planted := map[TilePos]bool{}
 	ground := make([][]TilePos, len(beds)) // the tiles of each bed
 	for i := range inside.Size() {
 		bed := bedAt(beds, inside.Tile(i))
@@ -881,9 +891,6 @@ func (s *fieldSite) sow(p *FieldPlan, beds []sownBed, inside Area, farmer *Actor
 		before := len(p.Plants)
 		s.sowBed(p, beds, i, lots, farmer, placedBy, now)
 		sown := p.Plants[before:]
-		for _, plant := range sown {
-			planted[plant.Pos.Tile()] = true
-		}
 		if len(sown) == 0 {
 			if i > 0 {
 				p.problem(fieldTooSmall, "There is no room for "+strings.ToLower(bed.crop.Name)+" in the part that you drew.", ground[i]...)
@@ -896,50 +903,77 @@ func (s *fieldSite) sow(p *FieldPlan, beds []sownBed, inside Area, farmer *Actor
 			p.Crops = append(p.Crops, PlantedCrop{Crop: bed.crop.Item, Name: bed.crop.Name, Plants: len(sown)})
 		}
 	}
-	// The earth has a ragged edge, as that of the old fields has.
+	p.Earth = raggedEarth(inside, p.Plants, lots)
+}
+
+// raggedEarth is the ground under a field: all of inside, with an edge that has gaps where no
+// plant stands, as that of the old fields has.
+func raggedEarth(inside Area, plants []*VillageObject, lots *rand.Rand) []TilePos {
+	planted := map[TilePos]bool{}
+	for _, plant := range plants {
+		planted[plant.Pos.Tile()] = true
+	}
+	var earth []TilePos
 	for i := range inside.Size() {
 		t := inside.Tile(i)
 		edge := t.X == inside.X || t.Y == inside.Y || t.X == inside.X+inside.W-1 || t.Y == inside.Y+inside.H-1
 		corner := (t.X == inside.X || t.X == inside.X+inside.W-1) && (t.Y == inside.Y || t.Y == inside.Y+inside.H-1)
 		bare := lots.IntN(5) > 0
 		if !edge || planted[t] || bare && !corner {
-			p.Earth = append(p.Earth, t)
+			earth = append(earth, t)
 		}
 	}
+	return earth
 }
 
 // sowBed puts the plants of one bed inside, where no later bed lies over it.
 func (s *fieldSite) sowBed(p *FieldPlan, beds []sownBed, mine int, lots *rand.Rand, farmer *Actor, placedBy string, now time.Time) {
 	crop, others := beds[mine].crop, p.Plants
-	for _, at := range fieldSpots(crop, beds[mine].area, lots) {
+	for _, at := range fieldSpots(crop, beds[mine].area, lots, nil) {
 		// The lots of a plant are drawn before it is asked if there is room, so that a tree
 		// more or less does not change all the others.
-		kind, age := lots.Float64(), lots.Float64()
-		period, isShock := lots.IntN(5), lots.IntN(3) == 0
+		lot := drawPlant(lots)
 		if bedAt(beds, at.Tile()) != mine || !s.roomForPlant(p, at) || slices.ContainsFunc(others, func(o *VillageObject) bool {
 			return math.Abs(o.Pos.X-at.X) < bedGap && math.Abs(o.Pos.Y-at.Y) < bedGap
 		}) {
 			continue
 		}
-		id := assetWheat
-		switch crop.Item {
-		case "carrots":
-			id = assetCarrots
-		case CornItem:
-			id = cornKind(isShock, kind)
-		}
-		asset := s.w.Assets[id]
-		if asset == nil {
-			continue
-		}
-		plant := newVillageObject(id, asset, at, "", placedBy, asset.DefaultState)
-		plant.OwnerActorID = farmer.ID
-		plant.Tags = []string{FieldTagPrefix + p.FieldID}
-		standAtPlant(plant)
-		nameSourceFromAsset(nil, plant, asset)
-		s.age(plant, asset, kind, age, period, now)
-		p.Plants = append(p.Plants, plant)
+		s.plant(p, crop, at, lot, farmer.ID, placedBy, now)
 	}
+}
+
+// plantLots is what is drawn for one plant.
+type plantLots struct {
+	kind, age float64
+	period    int
+	isShock   bool
+}
+
+func drawPlant(lots *rand.Rand) plantLots {
+	kind, age := lots.Float64(), lots.Float64()
+	return plantLots{kind, age, lots.IntN(5), lots.IntN(3) == 0}
+}
+
+// plant puts one new plant into the plan.
+func (s *fieldSite) plant(p *FieldPlan, crop fieldCrop, at WorldPos, lot plantLots, owner ActorID, placedBy string, now time.Time) {
+	id := assetWheat
+	switch crop.Item {
+	case "carrots":
+		id = assetCarrots
+	case CornItem:
+		id = cornKind(lot.isShock, lot.kind)
+	}
+	asset := s.w.Assets[id]
+	if asset == nil {
+		return
+	}
+	plant := newVillageObject(id, asset, at, "", placedBy, asset.DefaultState)
+	plant.OwnerActorID = owner
+	plant.Tags = []string{FieldTagPrefix + p.FieldID}
+	standAtPlant(plant)
+	nameSourceFromAsset(nil, plant, asset)
+	s.age(plant, asset, lot.kind, lot.age, lot.period, now)
+	p.Plants = append(p.Plants, plant)
 }
 
 // cornKind is which of the four plants stands in one place. In autumn "Corn" and "Corn 2" are
@@ -956,8 +990,9 @@ func cornKind(isShock bool, lot float64) AssetID {
 	return assetCorn4
 }
 
-// fieldSpots is where the plants would stand if nothing were in the way, in world pixels.
-func fieldSpots(crop fieldCrop, inside Area, lots *rand.Rand) []WorldPos {
+// fieldSpots is where the plants would stand if nothing were in the way, in world pixels. line
+// is where one of the rows or columns is, across them. nil puts them all into the middle.
+func fieldSpots(crop fieldCrop, inside Area, lots *rand.Rand, line *float64) []WorldPos {
 	from, to := inside.Pixels()
 	// A plant's anchor stays this far inside, so that it stands on the field's own tiles.
 	from.X, to.X, from.Y, to.Y = from.X+10, to.X-10, from.Y+12, to.Y-4
@@ -967,6 +1002,14 @@ func fieldSpots(crop fieldCrop, inside Area, lots *rand.Rand) []WorldPos {
 	}
 	lines := int(between/crop.Between) + 1
 	first := (between - float64(lines-1)*crop.Between) / 2 // what is left over goes to both sides
+	if line != nil {
+		edge := from.X
+		if crop.Rows {
+			edge = from.Y
+		}
+		first = math.Mod(math.Mod(*line-edge, crop.Between)+crop.Between, crop.Between)
+		lines = max(0, int(math.Floor((between-first)/crop.Between))+1)
+	}
 	either := func(most float64) float64 { return math.Round((2*lots.Float64() - 1) * most) }
 	var spots []WorldPos
 	for i := range lines {
@@ -997,6 +1040,12 @@ func (s *fieldSite) roomForPlant(p *FieldPlan, at WorldPos) bool {
 			return false
 		}
 	}
+	return s.clearOfThings(at)
+}
+
+// clearOfThings says if nothing stands on the tile of at, or close to it.
+func (s *fieldSite) clearOfThings(at WorldPos) bool {
+	tile := at.Tile()
 	if len(s.on[tile]) > 0 {
 		return false
 	}
@@ -1047,10 +1096,13 @@ func (s *fieldSite) age(plant *VillageObject, asset *Asset, lot, age float64, pe
 func (s *fieldSite) planCrib(p *FieldPlan, farmer *Actor, placedBy string, now time.Time) {
 	room, baskets := cribSize, 0
 	row := cribOf(s.w, farmer.ID)
+	if row == nil && p.Crib != nil { // the field's own, which the plan has taken up
+		row, _ = gatherableSupply(p.Crib)
+	}
 	if row != nil {
 		room = *row.MaxQuantity
 	}
-	for _, obj := range slices.Concat(slices.Collect(maps.Values(s.w.VillageObjects)), p.Plants) {
+	for _, obj := range slices.Concat(slices.Collect(maps.Values(s.w.VillageObjects)), p.Kept, p.Plants) {
 		if obj != nil && obj.OwnerActorID == farmer.ID && s.w.Assets[obj.AssetID] != nil {
 			baskets += mostHarvest(s.w.Assets[obj.AssetID])
 		}
@@ -1067,7 +1119,7 @@ func (s *fieldSite) planCrib(p *FieldPlan, farmer *Actor, placedBy string, now t
 		p.problem(fieldNoCrib, "The catalog has no crib.")
 		return
 	}
-	spot := s.cribSpot(p, asset, farmer)
+	spot := s.cribSpot(p, asset, farmer, nil)
 	if spot == nil {
 		p.problem(fieldNoCrib, "There is no room for the crib near the field.")
 		return
@@ -1096,8 +1148,9 @@ func mostHarvest(asset *Asset) int {
 
 // cribSpot finds the free place for the crib that is nearest to the gate, outside of the
 // outline and out of the way through the gate. Without a gate it is the one nearest to the
-// side of the field where the farmer works.
-func (s *fieldSite) cribSpot(p *FieldPlan, asset *Asset, farmer *Actor) *TilePos {
+// side of the field where the farmer works. wish is a place that is better than all of them, if
+// it is free.
+func (s *fieldSite) cribSpot(p *FieldPlan, asset *Asset, farmer *Actor, wish *TilePos) *TilePos {
 	o, work := p.Outline, workTile(s.w, farmer)
 	door := TilePos{X: o.X + o.W/2, Y: o.Y + o.H - 1}
 	if top := (TilePos{X: door.X, Y: o.Y}); work != nil && top.Manhattan(*work) < door.Manhattan(*work) {
@@ -1113,23 +1166,28 @@ func (s *fieldSite) cribSpot(p *FieldPlan, asset *Asset, farmer *Actor) *TilePos
 		}
 	}
 	reach := max(cribReach, o.W/2+asset.FootprintLeft+asset.FootprintRight+1)
+	free := func(at TilePos) bool {
+		// The tiles it covers and the row before it, where the farmer stands.
+		tiles := footprintTiles(at, asset)
+		for dx := -asset.FootprintLeft; dx <= asset.FootprintRight; dx++ {
+			tiles = append(tiles, TilePos{X: at.X + dx, Y: at.Y + asset.FootprintBottom + 1})
+		}
+		return !slices.ContainsFunc(tiles, func(t TilePos) bool {
+			return o.Has(t.X, t.Y) || !s.grid.CanWalk(t.X, t.Y) || len(s.on[t]) > 0 || slices.Contains(way, t)
+		})
+	}
 	var spots []TilePos
 	for y := door.Y - cribReach; y <= door.Y+cribReach; y++ {
 		for x := door.X - reach; x <= door.X+reach; x++ {
-			at := TilePos{X: x, Y: y}
-			// The tiles it covers and the row before it, where the farmer stands.
-			tiles := footprintTiles(at, asset)
-			for dx := -asset.FootprintLeft; dx <= asset.FootprintRight; dx++ {
-				tiles = append(tiles, TilePos{X: x + dx, Y: y + asset.FootprintBottom + 1})
-			}
-			if !slices.ContainsFunc(tiles, func(t TilePos) bool {
-				return o.Has(t.X, t.Y) || !s.grid.CanWalk(t.X, t.Y) || len(s.on[t]) > 0 || slices.Contains(way, t)
-			}) {
+			if at := (TilePos{X: x, Y: y}); free(at) {
 				spots = append(spots, at)
 			}
 		}
 	}
 	slices.SortStableFunc(spots, func(a, b TilePos) int { return cmp.Compare(a.Manhattan(door), b.Manhattan(door)) })
+	if wish != nil && free(*wish) {
+		spots = slices.Insert(spots, 0, *wish)
+	}
 	village := s.village(p)
 	for _, spot := range spots[:min(len(spots), 12)] { // each look walks over the whole land
 		p.Crib = &VillageObject{Pos: spot.Center()}
@@ -1157,33 +1215,16 @@ func planFieldFence(w *World, fieldID string, fence AssetID, placedBy string, no
 	if err := fenceAssetCheck(asset); err != nil {
 		return nil, err
 	}
-	var plants []TilePos
-	var farmer *Actor
-	fenced := false
-	for _, id := range objectsTagged(w, FieldTagPrefix+fieldID) {
-		obj := w.VillageObjects[id]
-		a := w.Assets[obj.AssetID]
-		switch {
-		case isCropAsset(a):
-			plants = append(plants, obj.Pos.Tile())
-			farmer = w.Actors[obj.OwnerActorID]
-		case isFenceAsset(a) || isFenceGateAsset(a):
-			fenced = true
-		}
+	f, err := findField(w, fieldID)
+	if err != nil {
+		return nil, err
 	}
-	if fieldID == "" || len(plants) == 0 {
-		return nil, ErrFieldNotFound
-	}
-	first, last := plants[0], plants[0]
-	for _, t := range plants {
-		first = TilePos{X: min(first.X, t.X), Y: min(first.Y, t.Y)}
-		last = TilePos{X: max(last.X, t.X), Y: max(last.Y, t.Y)}
-	}
+	farmer := w.Actors[f.Owner]
 	plan := func(o Area) *FieldPlan {
 		return &FieldPlan{FieldID: fieldID, Outline: o, fenceAsset: asset}
 	}
-	closest := Area{X: first.X - 1, Y: first.Y - 1, W: last.X - first.X + 3, H: last.Y - first.Y + 3}
-	if fenced {
+	closest := Area{X: f.planted.X - 1, Y: f.planted.Y - 1, W: f.planted.W + 2, H: f.planted.H + 2}
+	if f.fenced {
 		p := plan(closest)
 		p.problem(fieldHasFence, "This field has a fence already.")
 		return p, nil
@@ -1235,7 +1276,7 @@ func planFieldFence(w *World, fieldID string, fence AssetID, placedBy string, no
 // there is no problem with it.
 func (s *fieldSite) fenceStanding(p *FieldPlan, farmer *Actor, placedBy string, now time.Time) bool {
 	o := p.Outline
-	s.checkInside(p, Area{X: o.X + 1, Y: o.Y + 1, W: o.W - 2, H: o.H - 2}, p.FieldID)
+	s.checkInside(p, Area{X: o.X + 1, Y: o.Y + 1, W: o.W - 2, H: o.H - 2}, p.FieldID, Area{})
 	s.planFence(p, farmer, placedBy, now)
 	return len(p.Problems) == 0
 }

@@ -2026,6 +2026,10 @@ type World struct {
 	// World-goroutine-only.
 	stateNews *objectNews
 
+	// fieldSteps is the last changes of the field tool, the newest last, to take them back
+	// (field_undo.go). They are not kept over a restart.
+	fieldSteps []fieldStep
+
 	// tickAdmission gates the reactor evaluator — consulted before an
 	// actor's warrants are consumed (Option A — admit before consume).
 	// Never nil: NewWorld sets alwaysAdmit, and PR 3's worker pool installs

@@ -135,13 +135,13 @@ func TestAdminField_Refused(t *testing.T) {
 	}
 
 	inWorld(t, srv.world, func(w *sim.World) { w.Actors["the-owner"].IsAdmin = false })
-	for _, path := range []string{"/lay", "/make", "/fence", "/delete"} {
+	for _, path := range []string{"/lay", "/make", "/look", "/change", "/undo", "/fence", "/delete"} {
 		post(path, layBody(30, false), http.StatusForbidden)
 	}
 	if rec := req(t, srv.Handler(), fieldRoute+"/options", "tok"); rec.Code != http.StatusForbidden {
 		t.Errorf("the options for no admin: %d", rec.Code)
 	}
-	for _, path := range []string{"/lay", "/make", "/fence", "/delete"} {
+	for _, path := range []string{"/lay", "/make", "/look", "/change", "/undo", "/fence", "/delete"} {
 		if rec := postReq(t, srv.Handler(), fieldRoute+path, "", layBody(30, false)); rec.Code != http.StatusUnauthorized {
 			t.Errorf("%s without a login: %d", path, rec.Code)
 		}
@@ -202,6 +202,58 @@ func TestAdminField_SeveralCrops(t *testing.T) {
 	post("/fence", fmt.Sprintf(`{"field_id":%q,"fence":"fence"}`, made["field_id"]), http.StatusOK)
 }
 
+// A field that stands is looked at, made larger and moved, and all of it is taken back.
+func TestAdminField_ChangeAndUndo(t *testing.T) {
+	srv, store, post := fieldServer(t)
+	laid := post("/lay", layBody(10, false), http.StatusOK)
+	id := fmt.Sprint(laid["field_id"])
+	stands := post("/look", fmt.Sprintf(`{"field_id":%q}`, id), http.StatusOK)
+	was, _ := json.Marshal(stands["outline"])
+	if string(was) != `{"h":12,"w":12,"x":10,"y":10}` || stands["fence"] != "fence" || len(stands["crops"].([]any)) != 1 {
+		t.Fatalf("it stands as %v", stands)
+	}
+	body := func(was string, dry bool) string {
+		return fmt.Sprintf(`{"field_id":%q,"was":%s,"dx":3,"dy":1,"x1":13,"y1":11,"x2":30,"y2":22,"dry_run":%v}`, id, was, dry)
+	}
+	look := post("/change", body(string(was), true), http.StatusOK)
+	if len(store.writes) != 1 || look["undo"] != nil || look["new"].(float64) < 10 || look["gone"] != 0.0 || look["plants"].(float64) != laid["plants"].(float64)+look["new"].(float64) {
+		t.Errorf("the look: %v plants, %v new, %v gone, writes %v", look["plants"], look["new"], look["gone"], store.writes)
+	}
+	if out := post("/change", body(`{"x":1,"y":2,"w":3,"h":4}`, false), http.StatusConflict); out["code"] != "changed" {
+		t.Errorf("an outline that it has not: %v", out)
+	}
+	for _, bad := range []string{strings.Replace(body(string(was), false), `"x1":13,`, "", 1), strings.Replace(body(string(was), false), `"was"`, `"were"`, 1)} {
+		post("/change", bad, http.StatusBadRequest)
+	}
+	post("/change", strings.Replace(body(string(was), false), id, "nothing", 1), http.StatusNotFound)
+	done := post("/change", body(string(was), false), http.StatusOK)
+	if fmt.Sprint(done["parts"]) != fmt.Sprint(look["parts"]) || len(store.writes) != 2 || done["ground"] != nil {
+		t.Errorf("the look was not what happened, writes %v, ground %v", store.writes, done["ground"])
+	}
+	on, _ := srv.world.Published().Terrain.At(28, 17)
+	if on != sim.TerrainDirt {
+		t.Errorf("the new ground is %d", on)
+	}
+
+	for _, want := range []string{"Field changed (wheat)", "Field laid (wheat)"} {
+		var options fieldOptionsDTO
+		if err := json.Unmarshal(req(t, srv.Handler(), fieldRoute+"/options", "tok").Body.Bytes(), &options); err != nil || options.Undo == nil || options.Undo.What != want {
+			t.Fatalf("to undo: %+v, want %q", options.Undo, want)
+		}
+		undo := fmt.Sprintf(`{"id":%q,"dry_run":`, options.Undo.ID)
+		if out := post("/undo", undo+`true}`, http.StatusOK); out["what"] != want || out["go"].(float64) < 10 {
+			t.Errorf("asked before the undo: %v", out)
+		}
+		post("/undo", undo+`false}`, http.StatusOK)
+		if out := post("/undo", undo+`false}`, http.StatusConflict); out["code"] != "changed" && out["code"] != "undo_lost" {
+			t.Errorf("the same undo again: %v", out)
+		}
+	}
+	if n := objectCount(t, srv); n != 0 {
+		t.Errorf("%d things are left", n)
+	}
+}
+
 // Two editors, or two presses on the button, at one moment: one field.
 func TestAdminField_Twice(t *testing.T) {
 	srv, store, _ := fieldServer(t)
@@ -258,9 +310,9 @@ func TestFieldFrames(t *testing.T) {
 	if data, _ := json.Marshal(frame); !strings.Contains(string(data), `{"objects":[{"id":"a","state":"h","tags":[]}]}`) {
 		t.Errorf("changed: %s", data)
 	}
-	frame, _ = TranslateEvent(&sim.VillageObjectsChanged{Objects: []sim.ChangedObject{{ID: "a", State: "h", LoiterOffsetX: &x, LoiterOffsetY: &y}}})
-	if data, _ := json.Marshal(frame); !strings.Contains(string(data), `"tags":[],"loiter_offset_x":0,"loiter_offset_y":1,"effective_loiter_offset_x":0,"effective_loiter_offset_y":1}`) {
-		t.Errorf("another place to stand: %s", data)
+	frame, _ = TranslateEvent(&sim.VillageObjectsChanged{Objects: []sim.ChangedObject{{ID: "a", State: "h", Place: &sim.ChangedPlace{Pos: sim.WorldPos{X: 5, Y: 6}, LoiterOffsetX: &x, LoiterOffsetY: &y, EffectiveY: 1}}}})
+	if data, _ := json.Marshal(frame); !strings.Contains(string(data), `"tags":[],"x":5,"y":6,"loiter_offset_x":0,"loiter_offset_y":1,"effective_loiter_offset_x":0,"effective_loiter_offset_y":1}`) {
+		t.Errorf("another place: %s", data)
 	}
 	frame, _ = TranslateEvent(&sim.VillageObjectsRemoved{ObjectIDs: []sim.VillageObjectID{"a", "b"}})
 	if data, _ := json.Marshal(frame); !strings.Contains(string(data), `{"ids":["a","b"]}`) {

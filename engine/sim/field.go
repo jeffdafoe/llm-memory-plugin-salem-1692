@@ -106,14 +106,14 @@ func PlanField(spec FieldSpec, placedBy string) Command {
 // second press on the button finds the plants of the first one there and is refused. The
 // farmer knows the field at once.
 func LayField(spec FieldSpec, placedBy string) Command {
-	return Command{Fn: func(w *World) (any, error) {
+	return fieldCommand("Field laid", "", func(w *World) (any, error) {
 		now := time.Now().UTC()
 		p, err := planField(w, spec, placedBy, now)
 		if err != nil {
 			return nil, err
 		}
 		return lay(w, p, now)
-	}}
+	})
 }
 
 // PlanFieldFence is the plan of a fence around a field that stands, for the preview.
@@ -125,14 +125,14 @@ func PlanFieldFence(fieldID string, fence AssetID, placedBy string) Command {
 
 // FenceField puts a fence with a gate around a field that stands, all of it or nothing.
 func FenceField(fieldID string, fence AssetID, placedBy string) Command {
-	return Command{Fn: func(w *World) (any, error) {
+	return fieldCommand("Fence put up", fieldID, func(w *World) (any, error) {
 		now := time.Now().UTC()
 		p, err := planFieldFence(w, fieldID, fence, placedBy, now)
 		if err != nil {
 			return nil, err
 		}
 		return lay(w, p, now)
-	}}
+	})
 }
 
 // lay puts what p has into the village.
@@ -140,6 +140,15 @@ func lay(w *World, p *FieldPlan, now time.Time) (*FieldPlan, error) {
 	if len(p.Problems) > 0 {
 		return nil, ErrFieldRefused{Plan: p}
 	}
+	var news objectNews
+	p.putUp(w, &news, now)
+	news.tell(w, now)
+	return p.detached(), nil
+}
+
+// putUp puts the new things of p into the village and tells of them. What it does to a fence that
+// stands goes into news.
+func (p *FieldPlan) putUp(w *World, news *objectNews, now time.Time) {
 	laid := p.Parts()
 	for _, obj := range laid {
 		w.VillageObjects[obj.ID] = obj
@@ -147,11 +156,8 @@ func lay(w *World, p *FieldPlan, now time.Time) (*FieldPlan, error) {
 	}
 	announceLaid(w, laid, now)
 	if p.fenceAsset != nil {
-		var news objectNews
-		joinFenceRun(w, &news, p.fenceAsset, p.occupied, p.fresh, p.shared, []string{FieldTagPrefix + p.FieldID, FenceRunTagPrefix + p.FieldID})
-		news.tell(w, now)
+		joinFenceRun(w, news, p.fenceAsset, p.occupied, p.fresh, p.shared, []string{FieldTagPrefix + p.FieldID, FenceRunTagPrefix + p.FieldID})
 	}
-	return p.detached(), nil
 }
 
 // detached is the plan with copies of its objects. The objects themselves belong to the
@@ -166,16 +172,18 @@ func (p *FieldPlan) detached() *FieldPlan {
 		return out
 	}
 	return &FieldPlan{FieldID: p.FieldID, Crops: p.Crops, Outline: p.Outline, Plants: clones(p.Plants), Fence: clones(p.Fence),
-		Gate: CloneVillageObject(p.Gate), Crib: CloneVillageObject(p.Crib), Earth: p.Earth, Problems: p.Problems, Warnings: p.Warnings}
+		Gate: CloneVillageObject(p.Gate), Crib: CloneVillageObject(p.Crib), Earth: p.Earth, Problems: p.Problems, Warnings: p.Warnings,
+		Kept: clones(p.Kept), Gone: p.Gone, CribStands: p.CribStands}
 }
 
-// Parts is everything that the plan lays.
+// Parts is everything new that the plan lays.
 func (p *FieldPlan) Parts() []*VillageObject {
 	parts := slices.Concat(p.Plants, p.Fence)
-	for _, one := range []*VillageObject{p.Gate, p.Crib} {
-		if one != nil {
-			parts = append(parts, one)
-		}
+	if p.Gate != nil {
+		parts = append(parts, p.Gate)
+	}
+	if p.Crib != nil && !p.CribStands {
+		parts = append(parts, p.Crib)
 	}
 	return parts
 }
@@ -188,9 +196,9 @@ const plantReach = 96
 // it is part of a field already.
 var ErrNoLoosePlant = errors.New("this is no plant that a field can be made of")
 
-// ErrFieldChanged: other plants stand together than those that the owner of the village was asked
-// about.
-var ErrFieldChanged = errors.New("other plants stand here than a moment ago")
+// ErrFieldChanged: the field, or the plants for one, are not as the owner of the village has seen
+// them.
+var ErrFieldChanged = errors.New("the field has been changed a moment ago")
 
 // MadeField is what MakeField made one field of, or would make.
 type MadeField struct {
@@ -292,7 +300,7 @@ func PlanMakeField(id VillageObjectID) Command {
 // key is the Key of PlanMakeField. With another one than now, a plant has come or gone since the
 // question, and it is ErrFieldChanged.
 func MakeField(id VillageObjectID, key string) Command {
-	return Command{Fn: func(w *World) (any, error) {
+	return fieldCommand("Plants made a field", "", func(w *World) (any, error) {
 		out, plants, err := planMakeField(w, id)
 		if err != nil {
 			return nil, err
@@ -309,7 +317,7 @@ func MakeField(id VillageObjectID, key string) Command {
 		}
 		news.tell(w, time.Now().UTC())
 		return out, nil
-	}}
+	})
 }
 
 // standAtPlant lets who harvests a plant stand at it. Two tiles south of it, where people stand
@@ -407,7 +415,7 @@ func CheckRemoveField(fieldID string) Command {
 // because it is the only place that corn goes to (cribOf); it is then part of that field. The
 // earth stays bare. What the villagers knew of the parts, they know no more.
 func RemoveField(fieldID string) Command {
-	return Command{Fn: func(w *World) (any, error) {
+	return fieldCommand("Field removed", fieldID, func(w *World) (any, error) {
 		now := time.Now().UTC()
 		out, parts, crib, err := fieldRemoval(w, fieldID)
 		if err != nil {
@@ -435,7 +443,7 @@ func RemoveField(fieldID string) Command {
 		announceRemoved(w, removed, now)
 		news.tell(w, now)
 		return out, nil
-	}}
+	})
 }
 
 // fieldFence counts the fence of a field for its removal.
@@ -466,7 +474,7 @@ func CheckRemoveFieldFence(fieldID string) Command {
 // RemoveFieldFence takes the fence and the gate of a field away and leaves the plants. The
 // result is a RemovedField with what went and what a neighbor's fence keeps.
 func RemoveFieldFence(fieldID string) Command {
-	return Command{Fn: func(w *World) (any, error) {
+	return fieldCommand("Fence removed", fieldID, func(w *World) (any, error) {
 		now := time.Now().UTC()
 		out, err := fieldFence(w, fieldID)
 		if err != nil {
@@ -480,5 +488,5 @@ func RemoveFieldFence(fieldID string) Command {
 		announceRemoved(w, removed, now)
 		news.tell(w, now)
 		return out, nil
-	}}
+	})
 }
