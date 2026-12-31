@@ -5,7 +5,8 @@
 --
 --   1. The kind `map`. of_village: each village has its own one, so a map that somebody takes to
 --      another village stays the map of this one. The capability `map` (sim.CapabilityMap) opens
---      it. The labels are without the village, and the engine adds it: "Map of Salem".
+--      it. The labels are without the village, and the engine adds it: "Map of Salem". One person
+--      carries up to 5 (LLM-1658), as with lanterns; a second run keeps a limit that was changed.
 --   2. A price: 4 in the trade and 8 at the counter, like the witch bottle. The recipe without
 --      inputs is only the price, nobody makes one.
 --   3. The distributor (in our village Josiah Thorne) buys it from the traders who come through,
@@ -28,9 +29,9 @@ BEGIN
 END $$;
 
 INSERT INTO public.item_kind
-    (name, display_label, display_label_singular, display_label_plural, category, sort_order, capabilities, of_village, description)
+    (name, display_label, display_label_singular, display_label_plural, category, sort_order, capabilities, of_village, carry_max, description)
 VALUES
-    ('map', 'Map', 'map', 'maps', 'gear', 403, '{portable,map}', true,
+    ('map', 'Map', 'map', 'maps', 'gear', 403, '{portable,map}', true, 5,
      'The whole village on one sheet: the houses, the roads and the water. Press a place on it to look there.')
 ON CONFLICT (name) DO UPDATE SET
     display_label          = EXCLUDED.display_label,

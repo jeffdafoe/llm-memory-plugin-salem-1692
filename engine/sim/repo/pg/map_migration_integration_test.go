@@ -34,7 +34,7 @@ func TestMapMigration_Integration(t *testing.T) {
 		t.Fatal(err)
 	}
 	def := w.ItemKinds[sim.VillageMapKind]
-	if !def.IsOurMap() || def.DisplayLabel != "Map of "+w.VillageName() || def.CountNoun(2) != "maps of "+w.VillageName() || def.Ours.Label != "Map" {
+	if !def.IsOurMap() || def.DisplayLabel != "Map of "+w.VillageName() || def.CountNoun(2) != "maps of "+w.VillageName() || def.Ours.Label != "Map" || def.CarryMax != 5 {
 		t.Errorf("the engine has %+v", def)
 	}
 	if r := w.Recipes[sim.VillageMapKind]; r == nil || r.WholesalePrice != 4 || r.RetailPrice != 8 || len(r.Inputs) != 0 {
