@@ -74,10 +74,10 @@ type pcMeResponse struct {
 	// (LLM-1618). The client shows the editor and the config to him too: the owner of a
 	// village need not be an operator.
 	Admin bool `json:"admin"`
-	// NightWatch lets the client show the way into the night watch (LLM-1622). Set by the
-	// login name, with or without a PC, and left out for everybody else.
-	NightWatch bool `json:"night_watch,omitempty"`
-	Exists     bool `json:"exists"`
+	// TestGames are the games in test that this player may open, for which the client shows a
+	// way in (LLM-1699). By the login name, with or without a PC, and left out when there is none.
+	TestGames []string `json:"test_games,omitempty"`
+	Exists    bool     `json:"exists"`
 	// ActorID is the PC's actor id, surfaced so the client can recognize its
 	// own PC in WS broadcasts (npc_arrived etc., which carry actor id, not
 	// login). Empty when the PC hasn't been created yet.
@@ -278,7 +278,7 @@ func (s *Server) handlePCMe(w http.ResponseWriter, r *http.Request) {
 		LoginUsername: user.Username,
 		CanEdit:       hasPermission(user, permResourcePlugins, permActionAdminister),
 		Admin:         publishedAdmin(snap, user.Username),
-		NightWatch:    sim.MayPlayNightWatch(snap.NightWatchPlayers, user.Username),
+		TestGames:     sim.TestGamesOf(snap.TestGames, user.Username),
 		HuddleMembers: []pcHuddleMember{},
 		Inventory:     []pcInventoryEntry{},
 		Needs:         map[string]int{},
