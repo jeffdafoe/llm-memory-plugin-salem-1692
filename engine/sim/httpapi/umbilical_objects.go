@@ -123,6 +123,12 @@ type UmbilicalObjectDTO struct {
 	// never on value: a past timestamp is kept, because a dead fire and a hearth
 	// nobody has ever stoked are different answers to an operator.
 	HearthLitUntil *time.Time `json:"hearth_lit_until,omitempty"`
+
+	// HomeWoodMinutes is the firewood of a villager's home, in minutes of full fire
+	// (LLM-1581); absent for what was never given any. HomeFireOut: its fire is out for want
+	// of wood, or to save it.
+	HomeWoodMinutes *int `json:"home_wood_minutes,omitempty"`
+	HomeFireOut     bool `json:"home_fire_out,omitempty"`
 }
 
 // UmbilicalObjectsDTO is the GET /api/village/umbilical/objects response. Objects
@@ -224,6 +230,11 @@ func umbilicalObjectsFromSnapshot(snap *sim.Snapshot, filter objectsFilter) Umbi
 			DamagedAt:       ptrTimeIfSet(o.DamagedAt),
 			UseSinceRepair:  o.UseSinceRepair,
 			HearthLitUntil:  ptrTimeIfSet(o.HearthLitUntil),
+			HomeFireOut:     o.HomeWood != nil && sim.HomeFireOut(snap.VillageObjects, sim.StructureID(id), snap.HomeWood, snap.Household()),
+		}
+		if o.HomeWood != nil {
+			minutes := *o.HomeWood / 100
+			dto.HomeWoodMinutes = &minutes
 		}
 		if o.LoiterOffsetX != nil || o.LoiterOffsetY != nil {
 			dto.LoiterOffset = &UmbilicalObjectLoiterOffsetDTO{

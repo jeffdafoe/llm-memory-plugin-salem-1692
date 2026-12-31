@@ -431,6 +431,8 @@ func Render(p Payload, cfg RenderConfig) RenderedPrompt {
 	renderStallRepairBuy(&ephemeral, p.StallRepairBuy)
 	renderHearth(&ephemeral, p.Hearth)
 	renderHearthCooking(&ephemeral, p.HearthCooking)
+	renderHomeWood(&ephemeral, p.HomeWood)
+	renderTownPile(&ephemeral, p.TownPile)
 	renderFarmUpkeep(&ephemeral, p.FarmUpkeep)
 	renderWorkClothes(&ephemeral, p.WorkClothes)
 	renderEstateRateCollector(&ephemeral, p.EstateRateCollector)

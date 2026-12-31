@@ -868,6 +868,11 @@ type Payload struct {
 	// `stoke` tool. LLM-412.
 	Hearth *HearthView
 
+	// HomeWood is the worry of a family whose firewood runs out, read at home; TownPile the
+	// law at the town's woodpile, which also gates the `take_wood` tool. LLM-1581.
+	HomeWood *HomeWoodView
+	TownPile *TownPileView
+
 	// HearthCooking is the cook's stake in that same fire (LLM-474) — what a live
 	// hearth is worth to the batch. Independent of Hearth: it renders while a fire
 	// burns well (when Hearth is nil) and gates no tool.

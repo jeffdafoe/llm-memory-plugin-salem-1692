@@ -556,6 +556,7 @@ func TestGoldensColdAlwaysShowsFreeRelief(t *testing.T) {
 		"You do best under it until the storm has passed", // indoors unheated: already sheltering, and it ends
 		"working the chill out of you",                    // by a lit fire: already warming
 		"the chill is easing off you on its own",          // clear sky: passing on its own
+		"the day will ease it",                            // in a house without fire on a frost night: the roof bounds it, and it passes
 	}
 	for _, sc := range perceptionScenarios {
 		sc := sc

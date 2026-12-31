@@ -1181,6 +1181,9 @@ type Actor struct {
 	// loses a fraction of a unit, and may tell a player once more.
 	ColdWearyCarryX100 int
 	ColdToldTier       NeedTier
+	// SleptCold: the cold came in on this villager while asleep in a home without a fire
+	// (LLM-1581), and they still feel it. Transient.
+	SleptCold bool
 
 	// LastPCInputAt is the wall-clock instant of this PC's last deliberate
 	// action (move / speak / pay), stamped by touchPCInput. It drives two PC
@@ -2169,6 +2172,9 @@ type ActorSnapshot struct {
 	// The hard re-pitch gate in SpeakTo widens by the same value read off live
 	// state, so the rendered line and the reject agree.
 	ReplyPacingWindow time.Duration
+
+	// SleptCold mirrors Actor.SleptCold (LLM-1581).
+	SleptCold bool
 
 	// PartyAt is the tavern an operator has called this villager to, or ""
 	// (tavern_party.go, LLM-1214). A per-publish projection, like the one above.

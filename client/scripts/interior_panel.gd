@@ -5255,9 +5255,11 @@ func _tend_hearths(delta: float) -> void:
             now = world.engine_now_unix()
     var daylight := _daylight.modulate.a if _daylight != null and _daylight.texture != null else 0.0
     # A home's fire is kept by its villagers: with none of them in, it is out
-    # (LLM-1277), a player alone in the room or not.
+    # (LLM-1277), a player alone in the room or not. Without wood it is out too
+    # (LLM-1581).
     var home := _is_home()
-    var out: bool = home and world != null and world.has_method("villager_home") and not world.villager_home(structure_id)
+    var out: bool = home and world != null and world.has_method("villager_home") \
+            and (not world.villager_home(structure_id) or world.has_method("home_fire_out") and world.home_fire_out(structure_id))
     for fire in _hearths():
         # The Meeting House's fire is out while it has no wood (LLM-1580). When its hearth
         # is not known just now, the time last seen counts.

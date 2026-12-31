@@ -374,6 +374,10 @@ type Snapshot struct {
 	// (town_wood.go, LLM-1580). What wood it has is Environment.TownWood.
 	TownHearth VillageObjectID
 
+	// HomeWood is what the wood of the homes goes by now (home_wood.go, LLM-1581). The zero
+	// value, also on a hand-built snapshot, is "off": every home has its fire.
+	HomeWood HomeWoodRules
+
 	// GarmentThreadbareFractionX100 mirrors the WorldSettings knob (LLM-422) so the
 	// cold self-line grades a warms garment's wear (ResolveWarmGarmentTier) on the
 	// SAME threadbare boundary the cold sweep enforces, pure over the snapshot. A
@@ -386,6 +390,9 @@ type Snapshot struct {
 	// the cold self-line asks FrostAbroad and FrostBiteX100 with the same setting
 	// the cold sweep does. 0 (also on a hand-built snapshot) is no frost.
 	ColdFrostPerMinuteX100 int
+
+	// ColdHomePerMinuteX100 is the same for a home whose fire is out (LLM-1581).
+	ColdHomePerMinuteX100 int
 
 	// ColdStormIndoorsPerMinuteX100 and ColdNightMultiplierX100 mirror the
 	// WorldSettings knobs so the cold self-line asks StormRateX100 with the same

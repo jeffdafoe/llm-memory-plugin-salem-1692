@@ -1313,6 +1313,7 @@ func registerTools(r *handlers.Registry, searcher llm.MemorySearcher, writer llm
 		{"repair", handlers.RegisterRepair},                      // LLM-118: only an owner at their worn business (or the wright on a paid repair, LLM-1092)
 		{"service_equipment", handlers.RegisterServiceEquipment}, // LLM-1092: only the wright inside a business he was paid to service
 		{"stoke", handlers.RegisterStoke},                        // LLM-412: only the hearth-responsible actor inside, fire out/low
+		{"take_wood", handlers.RegisterTakeWood},                 // LLM-1581: only at the town's woodpile, for somebody whose house looks for wood
 		{"bake", handlers.RegisterBake},                          // LLM-454: only a resident at home in the evening
 		{"place_ward", handlers.RegisterPlaceWard},               // LLM-897: only a resident at home holding a horseshoe its household wants up
 		{"let_in", handlers.RegisterLetIn},                       // LLM-20: only a resident with someone at the door

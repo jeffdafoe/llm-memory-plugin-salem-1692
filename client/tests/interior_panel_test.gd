@@ -4576,6 +4576,19 @@ func _test_home_fire_follows_who_is_home() -> void:
         _panel._tend_hearths(1.0 / 60.0)
     _check("caught in CATCH_SECONDS", fire._alight, 1.0)
     _check("a home's fire is not the engine's to feed: not held low", [fire.fed, fire._top(0.0, NOW_HEARTH)], [false, 1.0])
+    # Without wood it is out, whoever is home (LLM-1581).
+    var house := Node2D.new()
+    house.set_meta("home_fire_out", true)
+    _panel.world.placed_objects[home] = house
+    _panel._tend_hearths(0.5)
+    _check("no wood: it dies away with her in the room", [fire.is_out(), fire._alight < 1.0], [true, true])
+    house.set_meta("home_fire_out", false)
+    _panel._tend_hearths(0.016)
+    _check("wood has come: it catches again", fire.is_out(), false)
+    _panel.world.placed_objects.erase(home)
+    house.free()
+    for i in int(HearthFire.CATCH_SECONDS * 60.0) + 2:
+        _panel._tend_hearths(1.0 / 60.0)
     ann.set_meta("inside_structure_id", "")
     ann.set_meta("inside", false)
     _panel._tend_hearths(0.5)

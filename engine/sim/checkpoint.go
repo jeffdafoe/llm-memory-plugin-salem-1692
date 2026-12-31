@@ -207,6 +207,7 @@ func (w *World) BuildCheckpointSnapshot() *CheckpointSnapshot {
 	// LLM-843: the omen record holds a map and a slice the world goroutine edits
 	// (takeArmedOmen), and SaveWorld encodes it off that goroutine — copy it.
 	cp.Environment.Omens = w.Environment.Omens.Clone()
+	cp.Environment.TownShare = w.Environment.TownShare.Clone()
 	// LLM-877: the shortage record is edited in place the same way (the
 	// LastPeddlerAt stamps, pruneResolvedShortages compacting it) — copy it.
 	cp.Environment.InputShortages = slices.Clone(w.Environment.InputShortages)
