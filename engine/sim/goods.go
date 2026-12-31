@@ -13,7 +13,7 @@ import (
 // him in another village.
 //
 // It is a list of things. A thing is some units of one kind that nobody can tell apart: 60 nails
-// are one thing, and a worn axe is one. Units of a kind differ in this:
+// are one thing, and a worn axe is one. Units of a kind differ in this, and in their seller:
 //
 //	in use   at most one tool or garment of a kind, with the wear that is left on it
 //	spares   worn ones that are not in use, each with its own wear
@@ -27,7 +27,8 @@ import (
 //	MoveTo    fresh ones first, and each keeps its wear: to the shelf and back
 //	Spend     fresh ones first, and they are gone: used up
 //
-// The seller is known for all units of a kind together, or not at all: bought_from.go.
+// Each thing knows who it was bought of. The prompts name a seller when all units of the kind
+// are his: bought_from.go.
 //
 // The full table, with what each place in the engine does, is in the codebase note
 // shared/notes/codebase/salem-engine-v2/goods.
@@ -67,12 +68,12 @@ func (t Thing) alike(o Thing) bool {
 	return t.fresh() && o.fresh() && t.Kind == o.Kind && t.Bought.Seller == o.Bought.Seller && t.Bought.At.Equal(o.Bought.At)
 }
 
-// Lot is some units of one kind on their way out of one pack into another.
+// Lot is some units of one kind on their way out of one pack into that of somebody else.
 type Lot struct {
 	Kind   ItemKind
 	Qty    int
 	Worn   []int    // the wear left on each worn one among them; the rest is fresh
-	Bought Purchase // who they were bought of; zero when not known
+	Bought Purchase // for PutBack: who all of them were bought of; zero when not known
 }
 
 // GoodRow is all that a pack knows of one kind, in one row.
@@ -119,34 +120,60 @@ func (g *Goods) setRun(kind ItemKind, run []Thing) {
 	g.packThings = append(list, g.packThings[to:]...)
 }
 
-// arrive puts things of one kind behind those that are there. The seller is known for all units
-// of a kind together, or not at all (bought_from.go).
+// maxSellers is how many fresh things of one kind a pack keeps apart by their seller. A shop that
+// buys flour of everybody would have a hundred.
+const maxSellers = 8
+
+// arrive puts things of one kind behind those that are there. Goods of one seller from two days
+// forget the day, also the worn ones among them.
 func (g *Goods) arrive(kind ItemKind, things []Thing) {
 	run := slices.Concat(g.run(kind), things)
 	for i := len(run) - len(things); i < len(run); i++ {
 		run[i].ID = 0
 	}
-	seller, at := run[0].Bought.Seller, run[0].Bought.At
+	days := map[string]time.Time{}
 	for _, t := range run {
-		if t.Bought.Seller != seller {
-			seller = ""
+		if day, seen := days[t.Bought.Seller]; seen && !day.Equal(t.Bought.At) {
+			days[t.Bought.Seller] = time.Time{}
+		} else {
+			days[t.Bought.Seller] = t.Bought.At
 		}
-		if !t.Bought.At.Equal(at) {
-			at = time.Time{}
-		}
-	}
-	if seller == "" {
-		at = time.Time{}
 	}
 	for i := range run {
-		run[i].Bought = Purchase{Seller: seller, At: at}
+		if run[i].Bought.Seller == "" {
+			run[i].Bought = Purchase{}
+		} else if day := days[run[i].Bought.Seller]; !day.Equal(run[i].Bought.At) {
+			run[i].Bought.At = day
+		}
 	}
+	g.setFewSellers(kind, run)
+}
+
+// setFewSellers is setRun for whatever can bring in more things that are like new. With more than
+// maxSellers of them the oldest seller is forgotten, until there are few enough.
+func (g *Goods) setFewSellers(kind ItemKind, run []Thing) {
 	g.setRun(kind, run)
+	for g.freshThings(kind) > maxSellers {
+		run = slices.Clone(g.run(kind))
+		run[slices.IndexFunc(run, func(t Thing) bool { return t.fresh() && t.Bought.Seller != "" })].Bought = Purchase{}
+		g.setRun(kind, run)
+	}
+}
+
+func (g Goods) freshThings(kind ItemKind) int {
+	n := 0
+	for _, t := range g.run(kind) {
+		if t.fresh() {
+			n++
+		}
+	}
+	return n
 }
 
 // remove takes n units of kind off the list and returns them: the worn spares first or the fresh
 // ones first, and the one in use last. Of the spares the last one goes first, and of the fresh
-// ones the oldest. There must be n units.
+// ones the oldest thing: what came later and is like it has become part of it. There must be n
+// units.
 func (g *Goods) remove(kind ItemKind, n int, sparesFirst bool) []Thing {
 	stay := slices.Clone(g.run(kind))
 	var fresh, spares, inUse []Thing
@@ -261,13 +288,23 @@ func (g Goods) Worn(kind ItemKind) (inUse int, spares []int) {
 	return inUse, spares
 }
 
-// BoughtOf is who the units of kind were bought of, when that is known of all of them.
+// BoughtOf is who the units of kind were bought of, when all of them were bought of one person.
+// Bought of him on two days, it has no time.
 func (g Goods) BoughtOf(kind ItemKind) (Purchase, bool) {
 	run := g.run(kind)
 	if len(run) == 0 || run[0].Bought.Seller == "" {
 		return Purchase{}, false
 	}
-	return run[0].Bought, true
+	of := run[0].Bought
+	for _, t := range run[1:] {
+		if t.Bought.Seller != of.Seller {
+			return Purchase{}, false
+		}
+		if !t.Bought.At.Equal(of.At) {
+			of.At = time.Time{}
+		}
+	}
+	return of, true
 }
 
 // Row is all that is known of kind.
@@ -291,7 +328,8 @@ func (g Goods) Rows() map[ItemKind]GoodRow {
 func (g Goods) Clone() Goods { return g }
 
 // With is g with the counts of more on top, for a question about all that somebody owns. The
-// wear and the sellers are those of g. The caller only reads it.
+// wear and the sellers are those of g: one seller of all that is in g is that of the rest too.
+// The caller only reads it.
 func (g Goods) With(more Goods) Goods {
 	for kind, n := range more.Kinds() {
 		run := g.run(kind)
@@ -310,7 +348,7 @@ func (g *Goods) Add(kind ItemKind, n int) { g.Put(Lot{Kind: kind, Qty: n}) }
 // Put puts in goods that came from somebody else and that he did not buy himself: a gift, a
 // wage, a payment. A worn one arrives as a spare, and the one in use stays in use.
 //
-// It forgets who the good was bought of.
+// They have no seller.
 func (g *Goods) Put(lot Lot) {
 	lot.Bought = Purchase{}
 	g.PutBack(lot)
@@ -326,9 +364,8 @@ func (g *Goods) PutBought(lot Lot, seller string, at time.Time) {
 	g.PutBack(lot)
 }
 
-// PutBack is Put for goods that come with a record of who they were bought of: a purchase, or
-// his own goods that come back to him from a journey or the shelf. The record holds only if it
-// is true of every unit he then has. Every arrival goes through here.
+// PutBack is Put for goods that come with a record of who they were bought of: a purchase, or a
+// pack from the road.
 func (g *Goods) PutBack(lot Lot) {
 	if lot.Qty <= 0 {
 		return
@@ -350,14 +387,13 @@ func (g *Goods) PutBack(lot Lot) {
 // has reports whether n units of kind can go.
 func (g Goods) has(kind ItemKind, n int) bool { return n > 0 && g.Count(kind) >= n }
 
-// Take takes out n units, for somebody else or for a journey. Worn spares go first and the one
-// in use last.
+// Take takes out n units, for somebody else: what he knows of their seller stays behind. Worn
+// spares go first and the one in use last.
 func (g *Goods) Take(kind ItemKind, n int) (Lot, bool) {
 	if !g.has(kind, n) {
 		return Lot{}, false
 	}
 	lot := Lot{Kind: kind, Qty: n}
-	lot.Bought, _ = g.BoughtOf(kind)
 	for _, t := range g.remove(kind, n, true) {
 		if !t.fresh() {
 			lot.Worn = append(lot.Worn, t.Left)
@@ -373,10 +409,8 @@ func (g *Goods) TakeNew(kind ItemKind, n int) (Lot, bool) {
 	if !g.has(kind, n) {
 		return Lot{}, false
 	}
-	lot := Lot{Kind: kind, Qty: n}
-	lot.Bought, _ = g.BoughtOf(kind)
 	g.remove(kind, n, false)
-	return lot, true
+	return Lot{Kind: kind, Qty: n}, true
 }
 
 // Spend uses up n units: eaten, burned, worked into something. The fresh ones go first, and
@@ -410,7 +444,21 @@ func (g *Goods) MoveTo(to *Goods, kind ItemKind, n int) bool {
 	return true
 }
 
-// PutAllBack is PutBack for a whole pack: his own goods that were with him on a journey. A worn
+// PackInto moves n units into the pack that he takes to another village. They go as with Take,
+// each with its wear and its seller, and none is in use there.
+func (g *Goods) PackInto(pack *Goods, kind ItemKind, n int) bool {
+	if !g.has(kind, n) {
+		return false
+	}
+	things := g.remove(kind, n, true)
+	for i := range things {
+		things[i].InUse = false
+	}
+	pack.arrive(kind, things)
+	return true
+}
+
+// PutAllBack is the way back of PackInto, for the whole pack: his own goods that were with him on a journey. A worn
 // one arrives as a spare, and none is in use.
 func (g *Goods) PutAllBack(pack Goods) {
 	for kind := range pack.Kinds() {
@@ -493,6 +541,10 @@ func (g *Goods) WearGarment(kind ItemKind, budget, minutes int) (left, spent int
 		minutes -= run[i].Left
 		run[i].Qty = 0
 		spent++
+		if minutes == 0 && slices.ContainsFunc(run, func(t Thing) bool { return t.fresh() && t.Qty > 0 }) {
+			i = -1 // the next one is not worn yet, and keeps its place
+			break
+		}
 		run, i = takeUp(run, budget)
 	}
 	if i >= 0 {
@@ -500,7 +552,7 @@ func (g *Goods) WearGarment(kind ItemKind, budget, minutes int) (left, spent int
 			run[i].Left, run[i].InUse, left = 0, false, 0 // like new
 		}
 	}
-	g.setRun(kind, run)
+	g.setFewSellers(kind, run)
 	return left, spent
 }
 
@@ -531,7 +583,7 @@ func (g *Goods) Mend(kind ItemKind) {
 	for i := range run {
 		run[i].Left, run[i].InUse = 0, false
 	}
-	g.setRun(kind, run)
+	g.setFewSellers(kind, run)
 }
 
 // --- Loading, saving, and packs made by hand ---
