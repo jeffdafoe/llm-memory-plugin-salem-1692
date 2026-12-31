@@ -56,10 +56,13 @@ func TestPayWithItem_OrderFromTheMaker(t *testing.T) {
 		name         string
 		john, reuben *sim.RestockPolicy
 		set          []func(t *testing.T, w *sim.World)
-		refused      string // "" = the order is made
+		refused      string // "" = the offer is made, or settled when it takes a quote of his
 	}{
 		{"sold him one in this conversation", keeps, makes, []func(*testing.T, *sim.World){soldHimOneHere}, ""},
 		{"sold him one an hour ago, elsewhere", keeps, makes, []func(*testing.T, *sim.World){soldHimOneEarlier}, ""},
+		{"sold him one here, and he has plenty", keeps, makes, []func(*testing.T, *sim.World){soldHimOneHere, func(t *testing.T, w *sim.World) {
+			mustSend(t, w, func(world *sim.World) { world.Actors["reuben"].Goods.Set("bread", 20) })
+		}}, ""},
 		{"no policy of his own", nil, makes, []func(*testing.T, *sim.World){soldHimOneHere}, ""},
 
 		// Who makes the good decides it. These are LLM-189 and LLM-555 as before.
@@ -73,6 +76,18 @@ func TestPayWithItem_OrderFromTheMaker(t *testing.T) {
 		{"his own quote to the maker stands", keeps, makes, []func(*testing.T, *sim.World){func(t *testing.T, w *sim.World) { seedQuote(t, w, john("reuben", later)) }}, sellingSteer},
 		{"the maker's offer waits for him, sold here", keeps, makes, []func(*testing.T, *sim.World){soldHimOneHere, func(t *testing.T, w *sim.World) { reubenAsks(t, w, later) }}, "settle it with accept_pay, offer id 301"},
 		{"the maker's offer waits for him, sold earlier", keeps, makes, []func(*testing.T, *sim.World){soldHimOneEarlier, func(t *testing.T, w *sim.World) { reubenAsks(t, w, later) }}, churnSteer},
+
+		// Without a sale of his own to the maker there is nothing to refuse, as before.
+		{"the maker's offer waits for him, nothing sold", keeps, makes, []func(*testing.T, *sim.World){func(t *testing.T, w *sim.World) { reubenAsks(t, w, later) }}, ""},
+		// A quote of the maker for him settles the direction (LLM-551), also against his own.
+		{"each has a quote for the other", keeps, makes, []func(*testing.T, *sim.World){soldHimOneHere, func(t *testing.T, w *sim.World) {
+			seedQuote(t, w, john("reuben", later))
+			seedQuote(t, w, sim.SceneQuote{
+				ID: 41, SceneID: "sc1", SellerID: "reuben", TargetBuyer: "john",
+				Lines: []sim.QuoteLine{{ItemKind: "bread", Qty: 1}}, Amount: 2,
+				State: sim.SceneQuoteStateActive, CreatedAt: at, ExpiresAt: later,
+			})
+		}}, ""},
 
 		// And one that is not open any more, or was never for the maker alone.
 		{"his quote to the maker has lapsed", keeps, makes, []func(*testing.T, *sim.World){soldHimOneHere, func(t *testing.T, w *sim.World) { seedQuote(t, w, john("reuben", past)) }}, ""},

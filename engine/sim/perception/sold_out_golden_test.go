@@ -59,6 +59,24 @@ func TestSettledSellerReadsWhatIsLeft(t *testing.T) {
 	}
 }
 
+// TestNoneLeftIsForSellersOnly: a buyer and a carter whose business is done keep their own
+// lines, though they hold none of the good.
+func TestNoneLeftIsForSellersOnly(t *testing.T) {
+	for name, set := range map[string]func(*sim.TradeErrand){
+		"buyer":  func(tr *sim.TradeErrand) { tr.Direction, tr.Peddler = sim.TradeDirectionBuy, false },
+		"carter": func(tr *sim.TradeErrand) { tr.Carter, tr.Peddler = true, false },
+	} {
+		t.Run(name, func(t *testing.T) {
+			snap, id, warrants := peddlerSoldOutEveningScenario()
+			set(snap.Actors[id].VisitorState.Trade)
+			out := combinedPrompt(Render(Build(snap, id, warrants), DefaultRenderConfig()))
+			if strings.Contains(out, "none left to sell") || !strings.Contains(out, "tavern's the place now") {
+				t.Errorf("want his own line for a day that is done; got:\n%s", out)
+			}
+		})
+	}
+}
+
 // TestGoldensMostOfItOnlyWithSomeLeft: in every scenario, who reads that the village has
 // most of what he brought still holds some of it.
 func TestGoldensMostOfItOnlyWithSomeLeft(t *testing.T) {

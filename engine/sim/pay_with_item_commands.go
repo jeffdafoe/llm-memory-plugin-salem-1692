@@ -1224,10 +1224,10 @@ func offeredGoodRefusal(w *World, buyer, seller *Actor, kind ItemKind, sceneID S
 	// 19:11, and her ~20 exactly-matching pay_with_item calls were all
 	// refused until she gave up and went home.
 	//
-	// It stands aside as well for an order to the MAKER of the good
-	// (freshOrderFromMaker), and so does the gate below.
-	toMaker := freshOrderFromMaker(w, buyer, seller, kind, sceneID, at)
-	if !toMaker && callerSellsItemTo(w, buyer.ID, seller.ID, kind, sceneID, buyer.CurrentHuddleID, at) &&
+	// It stands aside as well for a purchase from the MAKER of the good
+	// (freshPurchaseFromMaker), and so does the gate below.
+	fromMaker := freshPurchaseFromMaker(w, buyer, seller, kind, sceneID, at)
+	if !fromMaker && callerSellsItemTo(w, buyer.ID, seller.ID, kind, sceneID, buyer.CurrentHuddleID, at) &&
 		!activeTargetedQuoteOffers(w, seller.ID, buyer.ID, kind, sceneID, at) {
 		return fmt.Errorf(
 			"you're the one selling %s to %s here — you don't buy it back. %s",
@@ -1261,7 +1261,7 @@ func offeredGoodRefusal(w *World, buyer, seller *Actor, kind ItemKind, sceneID S
 	// for this kind is settling direction in the caller's favour — that is
 	// the counterparty saying "I do mean to sell you this", which is
 	// exactly what the steer tells the caller to go and ask for.
-	if !toMaker && ActorRecentlySoldTo(buyer, seller.ID, kind, at) &&
+	if !fromMaker && ActorRecentlySoldTo(buyer, seller.ID, kind, at) &&
 		!activeTargetedQuoteOffers(w, seller.ID, buyer.ID, kind, sceneID, at) {
 		return fmt.Errorf(
 			"you sold %s to %s a short while ago — you don't buy your own goods straight back. If they mean to sell it on to you, they must post the offer first.",
@@ -2874,17 +2874,18 @@ func activeTargetedQuoteOffers(
 	return false
 }
 
-// freshOrderFromMaker reports whether buyer's offer is an ordinary order to the
-// person who makes the good (BuysFromMaker), with no sale of buyer's own to that
-// person still open. Then a sale that is over says nothing about the direction of
-// this one. Live: the cider maker drank one mug at the tavern, the tavernkeeper's
+// freshPurchaseFromMaker reports whether buyer's offer is an ordinary purchase from
+// the person who makes the good (BuysFromMaker), off his shelf or to order, with no
+// sale of buyer's own to that person still open. Then a sale that is over says
+// nothing about the direction of this one. Live: the cider maker drank one mug at the tavern, the tavernkeeper's
 // page told him to order more cider from the maker, and 15 orders were refused
 // because of that mug (LLM-1689).
 //
-// Two things still open keep the gates shut, because then the buyer verb is most
-// likely the seller's mistake that LLM-189 is about: buyer's own quote to the
-// maker, and an offer of the maker that waits for buyer's answer.
-func freshOrderFromMaker(w *World, buyer, seller *Actor, kind ItemKind, sceneID SceneID, at time.Time) bool {
+// Two things still open take this exception away and leave the two gates to judge as
+// for anybody else, because then the buyer verb is most likely the seller's mistake
+// that LLM-189 is about: buyer's own quote to the maker, and an offer of the maker
+// that waits for buyer's answer.
+func freshPurchaseFromMaker(w *World, buyer, seller *Actor, kind ItemKind, sceneID SceneID, at time.Time) bool {
 	return BuysFromMaker(buyer.RestockPolicy, seller.RestockPolicy, kind) &&
 		!activeTargetedQuoteOffers(w, buyer.ID, seller.ID, kind, sceneID, at) &&
 		pendingOfferFor(w, buyer.ID, seller.ID, kind, buyer.CurrentHuddleID, sceneID, at) == nil

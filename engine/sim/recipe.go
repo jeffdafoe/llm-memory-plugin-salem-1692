@@ -254,7 +254,7 @@ func (p *RestockPolicy) ProducesOrForages(kind ItemKind) bool {
 // BuysFromMaker reports whether a purchase of kind goes from the person who makes it
 // to one who does not. That settles who is the seller, whatever the two have sold each
 // other before: a tavernkeeper who sold the cider maker a mug still orders his cider
-// from him. The pay gates (freshOrderFromMaker) and the buyer's list of suppliers
+// from him. The pay gates (freshPurchaseFromMaker) and the buyer's list of suppliers
 // (perception, soldToBarsBuyBack) both ask it, so that the page and the engine agree.
 func BuysFromMaker(buyer, seller *RestockPolicy, kind ItemKind) bool {
 	return seller.Produces(kind) && !buyer.Produces(kind)
