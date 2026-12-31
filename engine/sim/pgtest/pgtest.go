@@ -81,7 +81,12 @@ func start(t testing.TB) {
 		// thrown away: see repo/pg/integration_test.go.
 		db := embeddedpostgres.NewDatabase(embeddedpostgres.DefaultConfig().
 			Version(embeddedpostgres.V17).Port(0).Encoding("UTF8").Locale("C").
-			StartParameters(map[string]string{"fsync": "off", "full_page_writes": "off"}))
+			StartParameters(map[string]string{
+				"fsync": "off", "full_page_writes": "off",
+				// PostgreSQL's own limit is 100. go test runs as many tests at once as there
+				// are processors, and with 16 the tests of the engine needed more than that.
+				"max_connections": "400",
+			}))
 		if startErr = db.Start(); startErr == nil {
 			server = db
 		}
