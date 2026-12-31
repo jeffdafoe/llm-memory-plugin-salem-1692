@@ -9,6 +9,8 @@ extends SceneTree
 
 const SeenGround := preload("res://scripts/seen_ground.gd")
 const VillageEdge := preload("res://scripts/village_edge.gd")
+const Terrain := preload("res://scripts/terrain.gd")
+const DarkShader := preload("res://scripts/seen_ground.gdshader")
 
 const TESTS := [
     "_test_the_rule_of_the_engine",
@@ -21,6 +23,10 @@ const TESTS := [
     "_test_a_tile_opens_slowly",
     "_test_squares_without_dark_are_not_drawn",
     "_test_a_building_opens_as_one",
+    "_test_a_house_is_there_or_not",
+    "_test_narrow_gaps",
+    "_test_the_wide_picture",
+    "_test_the_land_in_the_dark",
     "_test_nothing_is_named_in_the_dark",
     "_test_words_in_the_dark",
     "_test_the_colour_of_the_hour",
@@ -317,8 +323,9 @@ func _test_a_building_opens_as_one() -> void:
     _dark.take_record(_answer(FIRST, W, H, [Vector2i(20, 21), Vector2i(40, 21)], 3))
     _dark.tick(0.016)
     _check("its whole picture", [_dark_at(18, 15), _dark_at(22, 15), _dark_at(22, 20)], [false, false, false])
-    _check("two tiles round it, without the corners", [_dark_at(25, 18), _dark_at(16, 12), _dark_at(15, 12)], [false, false, true])
-    _check("not the ground further off", _dark_at(26, 18), true)
+    # The tiles 17 to 23 and 14 to 22 have some of the picture.
+    _check("four tiles round it, without the corners", [_dark_at(27, 18), _dark_at(25, 10), _dark_at(26, 11), _dark_at(27, 10)], [false, false, false, true])
+    _check("not the ground further off", _dark_at(28, 18), true)
     _check("not the other house", _dark_at(60, 38), true)
     _check("a tree is no house", _dark_at(41, 16), true)
     var me := _person("me", Vector2i(60, 48))
@@ -339,9 +346,125 @@ func _test_a_building_opens_as_one() -> void:
     _world.placed_objects.erase("house")
     _dark.building_moved()
     _dark.tick(0.016)
-    _check("where they stood it is dark, but for the ground that he has seen", [_dark_at(60, 34), _dark_at(18, 15), _dark_at(60, 42), _dark_at(20, 21)], [true, true, false, false])
+    _check("where they stood it is dark, but for the ground that he has seen", [_dark_at(60, 32), _dark_at(18, 15), _dark_at(60, 42), _dark_at(20, 21)], [true, true, false, false])
     _check("and the new house is still open", [_dark_at(60, 38), _dark._opening.size()], [false, 0])
     _done("_test_a_building_opens_as_one")
+
+
+## Never a half of a house, in the light round another one.
+func _test_a_house_is_there_or_not() -> void:
+    _thing("inn", Vector2i(20, 20), 6, 8) # the tiles 17 to 23
+    _thing("next", Vector2i(28, 20), 6, 8) # 25 to 31, in the light round the inn
+    _thing("behind", Vector2i(20, 14), 4, 6) # its foot is behind the roof of the inn
+    _thing("over the edge", Vector2i(FIRST.x - 2, 40), 4, 4) # only its last half tile is on the land
+    _dark.take_record(_answer(FIRST, W, H, [Vector2i(20, 21)], 3))
+    _dark.tick(0.016)
+    _check("the inn", [_dark_at(17, 15), _dark_at(23, 20)], [false, false])
+    _check("light on the free side of it", _dark_at(14, 18), false)
+    var next := 0
+    for x in range(25, 32):
+        for y in range(14, 23):
+            next += int(not _dark_at(x, y))
+    _check("nothing of the one beside it", next, 0)
+    _check("all of the one that it covers a part of", [_dark_at(18, 10), _dark_at(21, 14)], [false, false])
+    _check("over the edge: not seen yet", _dark_at(FIRST.x, 39), true)
+    _dark.sight = 1
+    _dark.look_from(Vector2i(25, 20))
+    _check("a step nearer", [_dark_at(31, 14), _dark_at(25, 14)], [false, false])
+    _dark.look_from(Vector2i(FIRST.x, 39))
+    _check("over the edge: seen", [_dark_at(FIRST.x + 3, 39), _dark._dark_buildings.size()], [false, 0])
+    _done("_test_a_house_is_there_or_not")
+
+
+## A narrow strip between lit ground is no dark finger, but a house in it stays dark.
+func _test_narrow_gaps() -> void:
+    var lit := []
+    for y in range(0, 20):
+        for x in range(0, 30):
+            # Dark: 4 tiles wide, 5 tiles wide, and a hole of one tile.
+            if not (x >= 6 and x < 10) and not (x >= 16 and x < 21) and Vector2i(x, y) != Vector2i(25, 5):
+                lit.append(Vector2i(x, y))
+    _thing("shed", Vector2i(8, 12), 1, 1)
+    _dark.take_record(_answer(FIRST, W, H, lit, 1))
+    _dark.tick(0.016)
+    _check("four tiles, and one", [_dark_at(6, 3), _dark_at(9, 3), _dark_at(25, 5)], [false, false, false])
+    _check("not five", [_dark_at(16, 3), _dark_at(18, 3), _dark_at(20, 3)], [true, true, true])
+    _check("nor past the last lit ground", [_dark_at(30, 3), _dark_at(-1, 3), _dark_at(3, 20)], [true, true, true])
+    _check("a house in the gap", [_dark_at(8, 12), _dark_at(8, 9)], [true, false])
+    _check("it is not seen ground", _dark._seen[_dark._nearest(Vector2i(8, 3))], 0)
+    # As he walks: the wide one gets narrow, and opens slowly.
+    _dark.look_from(Vector2i(16, 3))
+    _dark.tick(0.016)
+    _check("the strip got narrow", [_dark_at(18, 3), _dark_at(18, 8)], [false, true])
+    _check("and it opens slowly", _dark._shown[_dark._nearest(Vector2i(18, 3))] < 60, true)
+    var walked: PackedByteArray = _dark._open.duplicate()
+    _dark._begin_again()
+    _dark.tick(0.016)
+    _check("a new start gives the same", _dark._open == walked, true)
+    _done("_test_narrow_gaps")
+
+
+## The picture with a texel for 3 x 3 tiles, from which the shader makes the long fade.
+func _test_the_wide_picture() -> void:
+    var land: Array = []
+    for y in H:
+        var row := []
+        row.resize(W)
+        row.fill(Terrain.THICK_WOODS if y < 5 else Terrain.LIGHT_GRASS)
+        land.append(row)
+    _dark.set_land(FIRST, W, H, land)
+    var all := []
+    for y in range(FIRST.y, FIRST.y + 3):
+        for x in range(FIRST.x, FIRST.x + 4):
+            all.append(Vector2i(x, y))
+    _dark.take_record(_answer(FIRST, W, H, all, 1))
+    var texel := func(x: int, y: int) -> Array:
+        var c: Color = _dark._wide.get_pixel(x, y)
+        return [c.r8, c.g8]
+    _check("its size", _dark._wide.get_size(), Vector2i(ceili(W / 3.0), ceili(H / 3.0)))
+    _check("open woods, a third open, dark, half woods, no woods", [texel.call(0, 0), texel.call(1, 0), texel.call(2, 0), texel.call(0, 1), texel.call(0, 2)],
+        [[255, 255], [85, 255], [0, 255], [0, 170], [0, 0]])
+    _dark.look_from(Vector2i(FIRST.x + 10, FIRST.y + 10))
+    for frame in 60:
+        _dark.tick(1.0 / 60.0)
+    _check("nine tiles that he has seen just now", texel.call(3, 3)[0] > 0, true)
+    var sum := 0
+    for light in _dark._light_in_cell:
+        sum += light
+    _check("the light of all is kept", sum, 255 * _dark._open.count(1))
+    var first_row: Array = land[0]
+    first_row.fill(Terrain.LIGHT_GRASS)
+    _dark.set_land(FIRST, W, H, land)
+    _check("the woods were painted over", texel.call(2, 0), [0, 170])
+    _done("_test_the_wide_picture")
+
+
+## The shader of the dark draws the same land as terrain_renderer.gd.
+func _test_the_land_in_the_dark() -> void:
+    _dark.tick(0.016)
+    _check("without a land there is only the colour", _dark.material.get_shader_parameter("land_light"), null)
+    var ground := Node2D.new()
+    ground.set_script(load("res://scripts/terrain_renderer.gd"))
+    ground.map_data = [[Terrain.DIRT, Terrain.LIGHT_GRASS]]
+    ground.map_width = 2
+    ground.map_height = 1
+    _world.add_child(ground)
+    ground.rebuild()
+    _world.terrain_renderer = ground
+    _world.village_edge = VillageEdge.new()
+    _world.add_child(_world.village_edge)
+    for look in ["summer", "snowy"]:
+        ground.set_season("winter" if look == "snowy" else look, look == "snowy")
+        _world.village_edge.look = look
+        _dark.tick(0.016)
+        for parameter in SeenGround.LAND_PARAMETERS:
+            var value = _dark.material.get_shader_parameter(parameter)
+            _check("%s, %s" % [look, parameter], [value != null, value], [true, ground.material.get_shader_parameter(parameter)])
+        _check("%s, how light" % look, _dark.material.get_shader_parameter("land_light"), 0.16 if look == "snowy" else 0.30)
+    var names: Array = DarkShader.get_shader_uniform_list().map(func(one: Dictionary) -> String: return one["name"])
+    for parameter in SeenGround.LAND_PARAMETERS + ["open", "wide", "grid", "first", "colour", "tint", "land_light", "glass"]:
+        _check("the shader has %s" % parameter, names.has(parameter), true)
+    _done("_test_the_land_in_the_dark")
 
 
 func _test_nothing_is_named_in_the_dark() -> void:
@@ -395,7 +518,7 @@ func _test_the_colour_of_the_hour() -> void:
             _world.canvas_modulate.color = tint
             _dark.tick(0.016)
             var end: Color = VillageEdge.DARK[look]["end"]
-            _check("%s, %s" % [look, tint], (_dark.material.get_shader_parameter("colour") as Color).is_equal_approx(Color(end.r * tint.r, end.g * tint.g, end.b * tint.b)), true)
+            _check("%s, %s" % [look, tint], (_dark.material.get_shader_parameter("colour") as Vector3).is_equal_approx(Vector3(end.r * tint.r, end.g * tint.g, end.b * tint.b)), true)
     _done("_test_the_colour_of_the_hour")
 
 

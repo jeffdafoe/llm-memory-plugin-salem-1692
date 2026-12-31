@@ -3435,7 +3435,7 @@ func _ask_seen_ground_again(http: HTTPRequest) -> void:
 
 func _refresh_edge() -> void:
     if seen_ground != null:
-        seen_ground.set_land(first_tile, map_width, map_height)
+        seen_ground.set_land(first_tile, map_width, map_height, map_data)
     if village_edge == null:
         return
     village_edge.set_land(map_data, map_width, map_height, first_tile, objects_node, OBJECT_Z)

@@ -9,12 +9,14 @@ extends SceneTree
 ## A village with thick woods round it, a road, three houses and lamps, drawn by the
 ## real terrain_renderer.gd, village_edge.gd and seen_ground.gd. He has walked along
 ## the road from the west. Writes into DIR:
-##   day, night, snow, autumn   the edge of the dark across open ground
+##   day, night, snow, autumn   the edge of the dark across open ground, and the bare
+##                              land in the dark, without colour
 ##   woods                      where the dark meets the dark end of the woods
 ##   houses                     the near house whole; the far one not there at all;
 ##                              at night no light of the far one's lamp may show
 ##   far                        the whole village from far off
-##   holes                      one dark tile and three in a row, in open ground: full dark
+##   holes                      two dark places in open ground, and no sign of a dark
+##                              strip that is one tile wide (at the right)
 ##   opening-0 to opening-4     five moments of one step into the dark
 ## Exits 0 after writing them, 1 when one could not be written.
 
@@ -80,7 +82,12 @@ func _run() -> void:
     for i in 5:
         _dark.tick(SeenGround.OPENING_SECONDS / 5.0)
         await _shot("opening-%d" % i, edge, 1.5, "summer", Color.WHITE)
-    _all_but([Vector2i(66, 36), Vector2i(70, 38), Vector2i(71, 38), Vector2i(72, 38)])
+    var dark_tiles := []
+    for y in range(35, 43):
+        for x in range(60, 80):
+            if x < 65 and y < 40 or x > 69 and x < 77 or x == 79:
+                dark_tiles.append(Vector2i(x, y))
+    _all_but(dark_tiles)
     await _shot("holes", edge, 1.0, "summer", Color.WHITE)
     _world.free()
     print("seen_ground_render_check: %s" % ("FAILED" if _failed else "done, %s" % _dir))
@@ -114,6 +121,7 @@ func _build() -> void:
     _ground.map_height = H
     _ground.first_tile = FIRST
     _world.add_child(_ground)
+    _world.terrain_renderer = _ground
     _world.village_edge = VillageEdge.new()
     _world.add_child(_world.village_edge)
     _world.move_child(_ground, 0)
@@ -147,7 +155,7 @@ func _build() -> void:
     _dark.world = _world
     _world.seen_ground = _dark
     _world.add_child(_dark)
-    _dark.set_land(FIRST, W, H)
+    _dark.set_land(FIRST, W, H, land)
     _dark.begin()
 
     _camera = Camera2D.new()

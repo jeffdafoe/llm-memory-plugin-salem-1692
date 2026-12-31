@@ -5,29 +5,50 @@ extends Node2D
 ## The engine keeps the record of what he has seen (engine/sim/seen_ground.go) and
 ## gives it once, when the page has a login or has lost the connection. After that
 ## this node opens the dark by itself, by the same rule (in_sight), from where he is
-## drawn. The server sends the whole village to every page, so this only covers it.
+## drawn. The server sends the whole village to every page, so this only covers it: with
+## the bare land, very dark and without colour, and none of what stands on it.
 ##
-## Two things are kept for each tile. _seen is the ground that he has seen, as in the
-## engine's record. _open is where there is no dark: that ground, and the whole
-## picture of each building of which he has seen a part, so that no house is cut in
-## two. Whoever wants to know if the player sees a place asks is_dark.
+## Three things are kept for each tile. _seen is the ground that he has seen, as in the
+## engine's record. _lit is that ground, and the whole picture of each building of which
+## he has seen a part, with some ground round it, so that no house is cut in two. _open is
+## where there is no dark: _lit, and the narrow gaps in it. Whoever wants to know if the
+## player sees a place asks is_dark.
 
 const DarkShader := preload("res://scripts/seen_ground.gdshader")
 const VillageEdge := preload("res://scripts/village_edge.gd")
+const Terrain := preload("res://scripts/terrain.gd")
 
 const TILE := 32.0
 ## Over everything that is drawn in the village, also the fog and the end of the woods
 ## (12). Speech bubbles are far above it, and are hidden one by one.
 const DARK_Z := 13
-## The dark is drawn in squares of this many tiles, and only where there is some.
+## The dark is drawn in squares of this many tiles, and only where there is some. It
+## fades into the squares beside it, so this is more than the reach of the fade.
 const BLOCK := 16
+## The shader reads the light over many tiles from a picture with a texel for so many
+## tiles each way (CELL in seen_ground.gdshader).
+const CELL := 3
+## How light the land is in the dark. Snow is so light itself that it needs less.
+const LAND_LIGHT := 0.30
+const LAND_LIGHT_ON_SNOW := 0.16
+## The red, green and blue of the land in its grey: a red glass makes grass dark, and earth
+## and stone light. Where the grass is yellow it has as much red as the earth, and only
+## its green tells them apart.
+const GLASS := Vector3(0.9, 0.1, 0.0)
+const GLASS_ON_YELLOW_GRASS := Vector3(1.9, -1.35, 0.3)
+## What terrain_renderer.gd tells its shader and this one needs too, for the same land.
+const LAND_PARAMETERS := ["ranks", "ground", "edge_noise", "map_size", "pad", "tile_px", "texture_px",
+    "atlas_cols", "edge_wobble", "grass_ranks", "water_ranks", "road_ranks"]
 ## Tiles past the map that are drawn too, for a view of the whole village.
 const PAST := 400
 ## How long a tile takes to open.
 const OPENING_SECONDS := 0.6
 ## Open tiles round the picture of a building, or the soft edge of the dark would lie
 ## on it. Without the corners, or the house would stand in a square of light.
-const ROUND_A_BUILDING := 2
+const ROUND_A_BUILDING := 4
+## A strip of dark ground as narrow as this, with open ground on both sides, is open too.
+## Else it would stand there like a dark finger, between the light round two houses.
+const GAP := 4
 const NOWHERE := Vector2i(1 << 30, 0)
 
 var world: Node2D = null
@@ -38,10 +59,20 @@ var _first := Vector2i.ZERO
 var _w := 0
 var _h := 0
 var _seen := PackedByteArray()
+var _lit := PackedByteArray()
 var _open := PackedByteArray()
 ## What the shader reads, 0 to 255: _open, and between the two while a tile opens.
 var _shown := PackedByteArray()
 var _opening := {}
+## The tiles round which there can be new gaps.
+var _new_lit := Rect2i()
+## For the wide picture: the sum of _shown, the thick woods and the tiles of each texel.
+var _light_in_cell := PackedInt32Array()
+var _woods_in_cell := PackedInt32Array()
+var _tiles_in_cell := PackedInt32Array()
+var _cells_w := 0
+var _wide: Image = null
+var _wide_texture: ImageTexture = null
 var _dark_in_block := PackedInt32Array()
 var _blocks_w := 0
 var _redraw_after := false
@@ -99,9 +130,11 @@ func _nearest(tile: Vector2i) -> int:
     var on_map := (tile - _first).clamp(Vector2i.ZERO, Vector2i(_w - 1, _h - 1))
     return on_map.y * _w + on_map.x
 
-## The land of the village: where its first tile is, and its size.
-func set_land(first: Vector2i, w: int, h: int) -> void:
+## The land of the village: where its first tile is, its size, and the terrain of each
+## tile (world.map_data).
+func set_land(first: Vector2i, w: int, h: int, land: Array = []) -> void:
     if first == _first and w == _w and h == _h:
+        _count_woods(land)
         return
     var was := {"first": _first, "w": _w, "h": _h, "seen": _seen}
     _first = first
@@ -113,7 +146,49 @@ func set_land(first: Vector2i, w: int, h: int) -> void:
         _copy(was["first"], was["w"], was["h"], func(i: int) -> bool: return was["seen"][i] != 0)
     if not _record.is_empty() and _is_of_this_land():
         _lay_record()
+    @warning_ignore("integer_division")
+    _cells_w = (_w + CELL - 1) / CELL
+    @warning_ignore("integer_division")
+    _tiles_in_cell.resize(_cells_w * ((_h + CELL - 1) / CELL))
+    _tiles_in_cell.fill(0)
+    for i in _w * _h:
+        _tiles_in_cell[_cell_of(i)] += 1
+    _count_woods(land)
     _begin_again()
+
+## The thick woods are only dark: there is no land to be seen in them.
+func _count_woods(land: Array) -> void:
+    _woods_in_cell.resize(_tiles_in_cell.size())
+    _woods_in_cell.fill(0)
+    for y in mini(land.size(), _h):
+        var row: Array = land[y]
+        for x in mini(row.size(), _w):
+            if row[x] == Terrain.THICK_WOODS:
+                _woods_in_cell[_cell_of(y * _w + x)] += 1
+    if _wide != null and _light_in_cell.size() == _tiles_in_cell.size():
+        _show_wide()
+
+func _cell_of(i: int) -> int:
+    @warning_ignore("integer_division")
+    return (i / _w) / CELL * _cells_w + (i % _w) / CELL
+
+## Give the shader the wide picture anew. It is small, a ninth of the village.
+func _show_wide() -> void:
+    var bytes := PackedByteArray()
+    bytes.resize(_tiles_in_cell.size() * 2)
+    for cell in _tiles_in_cell.size():
+        @warning_ignore("integer_division")
+        bytes[cell * 2] = _light_in_cell[cell] / _tiles_in_cell[cell]
+        @warning_ignore("integer_division")
+        bytes[cell * 2 + 1] = 255 * _woods_in_cell[cell] / _tiles_in_cell[cell]
+    @warning_ignore("integer_division")
+    var size := Vector2i(_cells_w, _tiles_in_cell.size() / _cells_w)
+    _wide = Image.create_from_data(size.x, size.y, false, Image.FORMAT_RG8, bytes)
+    if _wide_texture == null or Vector2i(_wide_texture.get_size()) != size:
+        _wide_texture = ImageTexture.create_from_image(_wide)
+        material.set_shader_parameter("wide", _wide_texture)
+    else:
+        _wide_texture.update(_wide)
 
 ## Take the engine's record, the answer of GET /api/village/pc/seen, in the place of what
 ## was seen before. False for an answer that is none; then nothing changes.
@@ -173,7 +248,9 @@ func _begin_again() -> void:
     _buildings_known = false
     _opening.clear()
     _redraw_after = false
+    _lit = _seen.duplicate()
     _open = _seen.duplicate()
+    _new_lit = Rect2i(_first, Vector2i(_w, _h))
     queue_redraw()
     if _open.is_empty():
         return
@@ -183,9 +260,12 @@ func _begin_again() -> void:
     @warning_ignore("integer_division")
     _dark_in_block.resize(_blocks_w * ((_h + BLOCK - 1) / BLOCK))
     _dark_in_block.fill(0)
+    _light_in_cell.resize(_tiles_in_cell.size())
+    _light_in_cell.fill(0)
     for i in _open.size():
         if _open[i] != 0:
             _shown[i] = 255
+            _light_in_cell[_cell_of(i)] += 255
         else:
             _shown[i] = 0
             _dark_in_block[_block_of(i)] += 1
@@ -194,6 +274,7 @@ func _begin_again() -> void:
     material.set_shader_parameter("open", _texture)
     material.set_shader_parameter("grid", Vector2(_w, _h))
     material.set_shader_parameter("first", Vector2(_first))
+    _show_wide()
 
 func _block_of(i: int) -> int:
     @warning_ignore("integer_division")
@@ -235,22 +316,60 @@ func look_from(tile: Vector2i) -> void:
             if _seen[i] == 0 and in_sight(tile, Vector2i(x, y), sight):
                 _seen[i] = 1
                 _since_asked.append(Vector2i(x, y))
-                _open_tile(i)
+                _light_tile(Vector2i(x, y))
                 something_new = true
     if something_new:
         _open_seen_buildings()
+
+func _light_tile(tile: Vector2i, at_once := false) -> void:
+    var i := (tile.y - _first.y) * _w + tile.x - _first.x
+    if _lit[i] != 0:
+        return
+    _lit[i] = 1
+    var here := Rect2i(tile, Vector2i.ONE)
+    _new_lit = _new_lit.merge(here) if _new_lit.has_area() else here
+    _open_tile(i, at_once)
+
+## Open the gaps round what is newly lit, but nothing of a building that is still dark. A
+## gap is looked for in _lit and not in _open, so a gap makes no further gap, and it does
+## not matter in which order the ground was seen.
+func _open_gaps(at_once: bool) -> void:
+    var land := Rect2i(_first, Vector2i(_w, _h))
+    var area := _new_lit.grow(GAP + 1).intersection(land)
+    _new_lit = Rect2i()
+    var dark_near := _dark_buildings.filter(func(building: Dictionary) -> bool: return building["whole"].intersects(area))
+    for down in [false, true]:
+        var along := Vector2i.DOWN if down else Vector2i.RIGHT
+        var step := _w if down else 1
+        for line in (area.size.x if down else area.size.y):
+            var tile: Vector2i = area.position + (Vector2i(line, 0) if down else Vector2i(0, line))
+            var i := (tile.y - _first.y) * _w + tile.x - _first.x
+            var last_lit := -1
+            for n in (area.size.y if down else area.size.x):
+                if _lit[i + n * step] == 0:
+                    continue
+                if last_lit >= 0 and n - last_lit > 1 and n - last_lit <= GAP + 1:
+                    for between in range(last_lit + 1, n):
+                        var dark := tile + along * between
+                        if not dark_near.any(func(building: Dictionary) -> bool: return building["whole"].has_point(dark)):
+                            _open_tile(i + between * step, at_once)
+                last_lit = n
 
 func _open_tile(i: int, at_once := false) -> void:
     if _open[i] != 0:
         return
     _open[i] = 1
     if at_once:
-        _shown[i] = 254 # and the rest in the next frame, with the others
+        _show(i, 254) # and the rest in the next frame, with the others
     _opening[i] = true
     var block := _block_of(i)
     _dark_in_block[block] -= 1
     if _dark_in_block[block] == 0:
         _redraw_after = true # when its last tile is quite open
+
+func _show(i: int, light: int) -> void:
+    _light_in_cell[_cell_of(i)] += light - _shown[i]
+    _shown[i] = light
 
 func _open_further(delta: float) -> void:
     if _opening.is_empty():
@@ -261,7 +380,8 @@ func _open_further(delta: float) -> void:
         if light >= 255:
             light = 255
             _opening.erase(i)
-        _shown[i] = light
+        _show(i, light)
+    _show_wide()
     _image.set_data(_w, _h, false, Image.FORMAT_R8, _shown)
     _texture.update(_image)
     if _opening.is_empty() and _redraw_after:
@@ -290,21 +410,39 @@ static func _tiles_of(picture: Rect2) -> Dictionary:
     var whole := Rect2i(out, Vector2i((picture.end / TILE).ceil()) - out)
     return {"part": part, "whole": whole}
 
+## Whether he has seen a part of a building. When only a sliver of it is on the land,
+## its part can be off it.
+func _is_seen(building: Dictionary, land: Rect2i) -> bool:
+    var part: Rect2i = building["part"].intersection(land)
+    return _any_seen(part if part.has_area() else building["whole"].intersection(land))
+
 func _open_seen_buildings(at_once := false) -> void:
     var land := Rect2i(_first, Vector2i(_w, _h))
+    var seen: Array[Dictionary] = []
     var dark_still: Array[Dictionary] = []
     for building in _dark_buildings:
-        if not _any_seen(building["part"].intersection(land)):
-            dark_still.append(building)
-            continue
+        (seen if _is_seen(building, land) else dark_still).append(building)
+    # A house is there or it is not, never a half of it. So one that a seen one's picture
+    # lies on is seen with it, and the light round a seen one leaves the others out.
+    var n := 0
+    while n < seen.size():
+        for other in dark_still.duplicate():
+            if other["part"].intersects(seen[n]["whole"]):
+                dark_still.erase(other)
+                seen.append(other)
+        n += 1
+    for building in seen:
         var whole: Rect2i = building["whole"]
         var open := whole.grow(ROUND_A_BUILDING).intersection(land)
+        var dark_near := dark_still.filter(func(other: Dictionary) -> bool: return other["whole"].intersects(open))
         for y in range(open.position.y, open.end.y):
             for x in range(open.position.x, open.end.x):
                 var tile := Vector2i(x, y)
-                if in_sight(tile.clamp(whole.position, whole.end - Vector2i.ONE), tile, ROUND_A_BUILDING):
-                    _open_tile((y - _first.y) * _w + x - _first.x, at_once)
+                if whole.has_point(tile) or in_sight(tile.clamp(whole.position, whole.end - Vector2i.ONE), tile, ROUND_A_BUILDING) \
+                        and not dark_near.any(func(other: Dictionary) -> bool: return other["whole"].has_point(tile)):
+                    _light_tile(tile, at_once)
     _dark_buildings = dark_still
+    _open_gaps(at_once)
 
 func _any_seen(tiles: Rect2i) -> bool:
     for y in range(tiles.position.y, tiles.end.y):
@@ -314,13 +452,25 @@ func _any_seen(tiles: Rect2i) -> bool:
     return false
 
 ## The colour of the dark that the woods round the village end in, so that the two are
-## one, with the tint of the hour.
+## one, with the tint of the hour. And the land under it, as it is drawn now.
 func _show_colour() -> void:
-    var end: Color = VillageEdge.DARK[world.village_edge.look if world.village_edge != null else "summer"]["end"]
+    var look: String = world.village_edge.look if world.village_edge != null else "summer"
+    var end: Color = VillageEdge.DARK[look]["end"]
     var tint: Color = world.canvas_modulate.color if world.canvas_modulate != null else Color.WHITE
     var colour := Color(end.r * tint.r, end.g * tint.g, end.b * tint.b)
-    if material.get_shader_parameter("colour") != colour:
-        material.set_shader_parameter("colour", colour)
+    _tell("colour", Vector3(colour.r, colour.g, colour.b))
+    _tell("tint", Vector3(tint.r, tint.g, tint.b))
+    var ground: ShaderMaterial = world.terrain_renderer.material if world.terrain_renderer != null else null
+    if ground == null or ground.get_shader_parameter("ranks") == null:
+        return
+    for parameter in LAND_PARAMETERS:
+        _tell(parameter, ground.get_shader_parameter(parameter))
+    _tell("glass", GLASS_ON_YELLOW_GRASS if look in ["autumn", "winter"] else GLASS)
+    _tell("land_light", LAND_LIGHT_ON_SNOW if look == "snowy" else LAND_LIGHT)
+
+func _tell(parameter: String, value: Variant) -> void:
+    if material.get_shader_parameter(parameter) != value:
+        material.set_shader_parameter(parameter, value)
 
 ## Nobody sees the words of somebody in the dark. The line goes on, so it is there when
 ## he comes out.
