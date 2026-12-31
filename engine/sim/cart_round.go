@@ -142,7 +142,7 @@ func freeForRound(w *World, a *Actor, now time.Time) bool {
 // cartLoads lists the open loads that a yard's cart is to bring, oldest first. onRound:
 // only those that lie on it now, which are the ones that lay ready when it set out.
 func cartLoads(w *World, c *Cart, onRound bool) []*Order {
-	yard := yardOf(w, c)
+	yard, loads := yardOf(w, c), loadsOfWorld(w)
 	var out []*Order
 	if onRound && !c.Out {
 		return nil
@@ -155,7 +155,7 @@ func cartLoads(w *World, c *Cart, onRound bool) []*Order {
 		if seller == nil || seller.ID != c.Owner && (yard == "" || seller.WorkStructureID != yard) {
 			continue
 		}
-		if buyer == nil || w.VillageObjects[VillageObjectID(buyer.WorkStructureID)] == nil {
+		if place, _ := loads.BoundFor(o); buyer == nil || w.VillageObjects[VillageObjectID(place)] == nil {
 			continue
 		}
 		if onRound && o.GoodsReadyAt.After(c.SetOut) {
@@ -203,21 +203,24 @@ func yardCarts(w *World) []*Cart {
 // load that is ready, wood of the town's from an earlier round, or enough that the town would
 // buy now.
 func cartHasWork(w *World, c *Cart, now time.Time) bool {
-	return len(cartLoads(w, c, false)) > 0 || c.TownWood > 0 && townHearth(w) != nil || townWoodWanted(w, c, now).qty >= townWoodLeast
+	return len(cartLoads(w, c, false)) > 0 || len(townStops(w, c)) > 0 || townWoodWanted(w, c, now).qty >= townWoodLeast
 }
 
 // cartStops lists the places that the cart still has something for on this round, each
-// once: where the buyers of its loads work, and the Meeting House for the town's wood. The
+// once: the business or the house of the buyers of its loads, and where the town's wood goes. The
 // loads themselves stay bound to their orders.
 func cartStops(w *World, c *Cart, onRound bool) []VillageObjectID {
 	var out []VillageObjectID
+	loads := loadsOfWorld(w)
 	for _, o := range cartLoads(w, c, onRound) {
-		if place := VillageObjectID(w.Actors[o.BuyerID].WorkStructureID); !slices.Contains(out, place) {
-			out = append(out, place)
+		if place, _ := loads.BoundFor(o); !slices.Contains(out, VillageObjectID(place)) {
+			out = append(out, VillageObjectID(place))
 		}
 	}
-	if hearth := townHearth(w); hearth != nil && c.TownWood > 0 && !slices.Contains(out, hearth.ID) {
-		out = append(out, hearth.ID)
+	for _, place := range townStops(w, c) {
+		if !slices.Contains(out, place) {
+			out = append(out, place)
+		}
 	}
 	return out
 }
@@ -384,18 +387,18 @@ func tendCartRound(w *World, id CartID, now time.Time) {
 	if !r.loaded {
 		loads := cartLoads(w, c, false)
 		laden := *c
-		laden.TownWood += buyTownWood(w, c, a, now)
-		if len(loads) == 0 && (laden.TownWood == 0 || townHearth(w) == nil) {
+		buyTownWood(w, &laden, a, now)
+		if len(loads) == 0 && len(townStops(w, &laden)) == 0 {
 			endCartRound(w, id, now)
 			return
 		}
 		r.loaded, r.looked, r.until = true, true, now.Add(cartRoundLoads)
-		laden.SetOut, laden.Out, laden.Load = now, true, loadShown(loads, laden.TownWood)
+		laden.SetOut, laden.Out, laden.Load = now, true, loadShown(loads, laden.TownsWood())
 		setCart(w, id, &laden, now)
 		if w.cartRoundAsked == id {
 			w.cartRoundAsked = ""
 		}
-		log.Printf("sim/cart_round: %s sets out with %s, %d load(s) and %d bundles of the town's", a.ID, id, len(loads), laden.TownWood)
+		log.Printf("sim/cart_round: %s sets out with %s, %d load(s) and %d bundles of the town's", a.ID, id, len(loads), laden.TownsWood())
 		return
 	}
 	driveOnRound(w, c, a, r, now)
@@ -435,8 +438,8 @@ func endCartRound(w *World, id CartID, now time.Time) {
 	delete(w.cartRounds, id)
 	c := *w.Environment.Carts[id]
 	c.Load, c.Out = nil, false
-	if c.TownWood > 0 {
-		c.Load = loadShown(nil, c.TownWood)
+	if n := c.TownsWood(); n > 0 {
+		c.Load = loadShown(nil, n)
 	}
 	setCart(w, id, &c, now)
 	turned := newCartRig(cartBuilds[c.Kind], c.At, (&Cart{Facing: c.Home.Facing}).heading())
@@ -533,44 +536,52 @@ func bringLoads(w *World, c *Cart, a *Actor, r *cartRound, now time.Time) bool {
 	var brought []string
 	for _, o := range cartLoads(w, c, true) {
 		buyer := w.Actors[o.BuyerID]
-		if !isHere(VillageObjectID(buyer.WorkStructureID)) {
+		place, _ := loadsOfWorld(w).BoundFor(o)
+		if !isHere(VillageObjectID(place)) {
 			continue
 		}
 		if err := handOverCartLoad(w, o, buyer, a, now); err != nil {
 			log.Printf("sim/cart_round: order %d: %v", o.ID, err)
 			continue
 		}
-		brought = append(brought, countGood(w.ItemKinds, o.Item, o.Qty)+" at "+WithDefiniteArticle(structureLabel(w, buyer.WorkStructureID)))
+		brought = append(brought, countGood(w.ItemKinds, o.Item, o.Qty)+" at "+WithDefiniteArticle(structureLabel(w, place)))
 	}
 	lighter := *w.Environment.Carts[c.ID]
-	if hearth := townHearth(w); hearth != nil && lighter.TownWood > 0 && isHere(hearth.ID) {
-		brought = append(brought, countGood(w.ItemKinds, FirewoodItemKind, lighter.TownWood)+" at "+WithDefiniteArticle(damageObjectName(w, hearth)))
-		addTownWood(w, lighter.TownWood)
-		lighter.TownWood = 0
+	for _, place := range townStops(w, &lighter) {
+		if isHere(place) {
+			n := bringTownsWood(w, &lighter, place, now)
+			brought = append(brought, countGood(w.ItemKinds, FirewoodItemKind, n)+" at "+WithDefiniteArticle(damageObjectName(w, w.VillageObjects[place])))
+		}
 	}
 	if len(brought) == 0 {
 		return false
 	}
 	r.brought = strings.Join(brought, " and ")
-	lighter.Load = loadShown(cartLoads(w, c, true), lighter.TownWood)
+	lighter.Load = loadShown(cartLoads(w, c, true), lighter.TownsWood())
 	setCart(w, c.ID, &lighter, now)
 	return true
 }
 
 // handOverCartLoad puts one load in its buyer's stock, whether they are there or not, and
 // closes the order, which pays the seller and the driver (settleCartLoad). It is
-// deliver_order for goods that nobody could hand across a counter.
+// deliver_order for goods that nobody could hand across a counter. Firewood for a house goes on
+// its pile, not in a pack.
 func handOverCartLoad(w *World, o *Order, buyer, driver *Actor, now time.Time) error {
 	seller := w.Actors[o.SellerID]
+	place, toHouse := loadsOfWorld(w).BoundFor(o)
 	if err := transferOrderGoods(w, o, seller, []*Actor{buyer}, now); err != nil {
 		return err
+	}
+	if toHouse {
+		buyer.Goods.Spend(o.Item, o.Qty)
+		addHomeWood(w, VillageObjectID(place), o.Qty, now)
 	}
 	// Closed before anything is said about it, as in handOverOrder.
 	o.broughtBy = driver.ID
 	finalizeOrderTerminal(w, o, OrderStateDelivered, now)
 	change := CartLoadBroughtChange{
 		Role: OrderRoleBuyer, DriverName: driver.DisplayName, SellerName: seller.DisplayName, BuyerName: buyer.DisplayName,
-		Goods: countGood(w.ItemKinds, o.Item, o.Qty), Place: WithDefiniteArticle(structureLabel(w, buyer.WorkStructureID)), Coins: o.Amount - o.CartFee,
+		Goods: countGood(w.ItemKinds, o.Item, o.Qty), Place: WithDefiniteArticle(structureLabel(w, place)), Coins: o.Amount - o.CartFee, ToHouse: toHouse,
 	}
 	emitSummonSpoke(w, driver.ID, driver.CurrentHuddleID, []ActorID{buyer.ID}, change.Spoken(), now)
 	RecordChangeNotice(w, buyer, change, now)
@@ -600,7 +611,8 @@ type CartLoadBroughtChange struct {
 	BuyerName  string `json:"buyer_name"`
 	Goods      string `json:"goods"`
 	Place      string `json:"place"`
-	Coins      int    `json:"coins"` // the seller's part of the price
+	Coins      int    `json:"coins"`              // the seller's part of the price
+	ToHouse    bool   `json:"to_house,omitempty"` // on the pile of the buyer's house (LLM-1581)
 }
 
 func (CartLoadBroughtChange) isNoticeData()    {}
@@ -612,6 +624,10 @@ func (c CartLoadBroughtChange) Line() string {
 	if c.Role == OrderRoleSeller {
 		return fmt.Sprintf("%s brought %s to %s with the ox cart, and %s of what they paid are in your purse now. That order is settled.",
 			c.DriverName, c.Goods, c.BuyerName, coinCount(c.Coins))
+	}
+	if c.ToHouse {
+		return fmt.Sprintf("%s brought %s to your house with the ox cart: the load you ordered from %s. It lies on the woodpile there now, and you owe nothing more.",
+			c.DriverName, c.Goods, c.SellerName)
 	}
 	return fmt.Sprintf("%s brought %s to %s with the ox cart: the load you ordered from %s. You have it in your stock now, and you owe nothing more.",
 		c.DriverName, c.Goods, c.Place, c.SellerName)

@@ -1,6 +1,7 @@
 package sim_test
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -598,6 +599,70 @@ func TestCartLoad_CounterAndLot(t *testing.T) {
 	})
 }
 
+// Firewood for a house (LLM-1581), through the real purchase: Joseph has no business
+// here, and his house lays in for the winter. The order holds his coins. When the rule is
+// switched off no cart comes, and after two days he has all of them back, the cart's part too.
+func TestCartLoad_ToAHouse(t *testing.T) {
+	w, stop := buildYard(t, true)
+	defer stop()
+	at := time.Now().UTC()
+	set := func(f func(*sim.World)) {
+		t.Helper()
+		if _, err := w.Send(sim.Command{Fn: func(w *sim.World) (any, error) { f(w); return nil, nil }}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	set(func(w *sim.World) {
+		wood := 0
+		w.Settings.HomeWoodEnabled = true
+		w.Structures["house"] = &sim.Structure{ID: "house", DisplayName: "Ellis Residence"}
+		w.VillageObjects["house"] = &sim.VillageObject{ID: "house", DisplayName: "Ellis Residence", HomeWood: &wood}
+		joseph := w.Actors["joseph"]
+		joseph.HomeStructureID, joseph.Coins, joseph.Goods = "house", 40, sim.Goods{}
+	})
+	placed, err := buyWood(w, "joseph", "Jotham", "firewood", 12, 16, at)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if placed.CartFee != sim.CartLoadFee || placed.CartTo != "Ellis Residence" {
+		t.Errorf("the offer says fee %d to %q", placed.CartFee, placed.CartTo)
+	}
+	if state, err := w.Send(sim.AcceptPay("jotham", placed.LedgerID, at)); err != nil || state != sim.PayLedgerStateAccepted {
+		t.Fatalf("accept: %v, %v", state, err)
+	}
+	purses := func() [3]int {
+		return [3]int{readBundleActorState(t, w, "joseph").coins, readBundleActorState(t, w, "jotham").coins, readBundleActorState(t, w, "enos").coins}
+	}
+	if got := purses(); got != [3]int{24, 10, 100} {
+		t.Errorf("purses after the sale: %v", got)
+	}
+	// It is the order that the rounds of cart_round_internal_test.go and
+	// town_lays_in_internal_test.go begin with (orderLoad there, which marks the goods ready too).
+	orders := openOrders(t, w)
+	if len(orders) != 1 {
+		t.Fatalf("orders %+v", orders)
+	}
+	if o := orders[0]; o.BuyerID != "joseph" || o.SellerID != "jotham" || o.Item != "firewood" || o.Qty != 12 || o.Amount != 16 || o.CartFee != 2 ||
+		!slices.Equal(o.ConsumerIDs, []sim.ActorID{"joseph"}) || !o.ExpiresAt.Equal(at.Add(48*time.Hour)) {
+		t.Errorf("the order is %+v", o)
+	}
+	set(func(w *sim.World) { w.Settings.HomeWoodEnabled = false })
+	for _, tc := range []struct {
+		after time.Duration
+		want  [3]int
+	}{{47 * time.Hour, [3]int{24, 10, 100}}, {48 * time.Hour, [3]int{40, 10, 100}}} {
+		if _, err := w.Send(sim.EvaluateOrderSweep(at.Add(tc.after))); err != nil {
+			t.Fatal(err)
+		}
+		if got := purses(); got != tc.want {
+			t.Errorf("after %v the purses are %v, want %v", tc.after, got, tc.want)
+		}
+	}
+	if got := readBundleActorState(t, w, "jotham").inv["firewood"]; got != 30 {
+		t.Errorf("the yard has %d bundles, want its 30", got)
+	}
+}
+
 // Order 20081 (LLM-1686): Hannah orders firewood from her own Inn, and Jotham has none with him.
 // It has to come from his yard, so more than an armful is a load for the cart. What he has
 // with him she can have at once, however much.
@@ -650,6 +715,50 @@ func TestCartLoad_OrderedFromHerOwnShop(t *testing.T) {
 			}
 			if len(orders) != 1 || orders[0].Qty != tc.qty || orders[0].CartFee != tc.fee {
 				t.Errorf("orders %+v, want one of %d with fee %d", orders, tc.qty, tc.fee)
+			}
+		})
+	}
+}
+
+// Joseph stands in his own shop, which has no use for firewood, and orders for his house
+// (LLM-1581). What Jotham has with him he can have at once; a load that is still to come goes to
+// the house by the cart, and not to the shop.
+func TestCartLoad_ForHisHouseFromHisOwnShop(t *testing.T) {
+	at := time.Now().UTC()
+	for has, byCart := range map[int]bool{0: true, 7: true, 12: false} {
+		t.Run(fmt.Sprintf("he has %d with him", has), func(t *testing.T) {
+			w, stop := buildYard(t, true)
+			defer stop()
+			mustSend(t, w, func(w *sim.World) {
+				zero, wood := 0, 0
+				w.Settings.HomeWoodEnabled = true
+				w.Structures["shop"], w.Structures["house"] = &sim.Structure{ID: "shop", DisplayName: "Workshop"}, &sim.Structure{ID: "house", DisplayName: "Ellis Residence"}
+				w.Assets["shop"] = &sim.Asset{ID: "shop"}
+				w.VillageObjects["shop"] = &sim.VillageObject{ID: "shop", AssetID: "shop", DisplayName: "Workshop", OwnerActorID: "joseph", LoiterOffsetX: &zero, LoiterOffsetY: &zero}
+				w.VillageObjects["house"] = &sim.VillageObject{ID: "house", DisplayName: "Ellis Residence", HomeWood: &wood}
+				joseph := w.Actors["joseph"]
+				joseph.HomeStructureID, joseph.WorkStructureID, joseph.InsideStructureID, joseph.Coins, joseph.Goods = "house", "shop", "shop", 40, sim.Goods{}
+				makesFirewood(w, has)
+			})
+			res, err := buyWood(w, "joseph", "Jotham", "firewood", 12, 16, at)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := res.CartTo == "Ellis Residence" && res.CartFee == sim.CartLoadFee; got != byCart || !byCart && res.CartFee != 0 {
+				t.Errorf("fee %d to %q, want the cart to the house: %v", res.CartFee, res.CartTo, byCart)
+			}
+			if state, err := w.Send(sim.AcceptPay("jotham", res.LedgerID, at)); err != nil || state != sim.PayLedgerStateAccepted {
+				t.Fatalf("accept: %v, %v", state, err)
+			}
+			orders, inPack := openOrders(t, w), readBundleActorState(t, w, "joseph").inv["firewood"]
+			if byCart && (len(orders) != 1 || orders[0].CartFee != sim.CartLoadFee || inPack != 0) || !byCart && (len(orders) != 0 || inPack != 12) {
+				t.Errorf("orders %+v and %d in his pack, want by the cart: %v", orders, inPack, byCart)
+			}
+			if byCart && len(orders) == 1 {
+				mustSend(t, w, func(*sim.World) {}) // a snapshot with the order in it
+				if place, toHouse := sim.LoadsOfSnapshot(w.Published()).BoundFor(&orders[0]); place != "house" || !toHouse {
+					t.Errorf("the cart takes it to %q, his house: %v", place, toHouse)
+				}
 			}
 		})
 	}

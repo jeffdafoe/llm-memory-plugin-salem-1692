@@ -13,7 +13,7 @@ func TestCartsRoundTrip(t *testing.T) {
 		"ox-cart": {ID: "ox-cart", Kind: sim.CartKindOx, At: sim.TilePos{X: -12, Y: 7}, Facing: "north", Driver: "amos", Load: sim.CartLoad{"wood": 2, "boards": 1}},
 		"horse-1": {ID: "horse-1", Kind: sim.CartKindHorse, Owner: "ned", At: sim.TilePos{X: 3, Y: 4}, Facing: "west", Post: "post-1"},
 		"yard": {ID: "yard", Kind: sim.CartKindOx, Owner: "jotham", At: sim.TilePos{X: -30, Y: -11}, Facing: "south", Out: true, Unhitched: true,
-			Home: &sim.CartStand{At: sim.TilePos{X: -30, Y: -11}, Facing: "west"}, TownWood: 7, SetOut: time.Date(2026, 12, 28, 16, 0, 5, 0, time.UTC)},
+			Home: &sim.CartStand{At: sim.TilePos{X: -30, Y: -11}, Facing: "west"}, TownWood: 7, ShareWood: 4, HouseWood: map[sim.StructureID]int{"colby": 10}, SetOut: time.Date(2026, 12, 28, 16, 0, 5, 0, time.UTC)},
 	}
 	carts["ox-cart"].CameOver([]sim.Position{sim.TilePos{X: -13, Y: 8}, sim.TilePos{X: -12, Y: 8}})
 	blob, err := encodeCarts(carts)
@@ -23,7 +23,7 @@ func TestCartsRoundTrip(t *testing.T) {
 	// A saved place does not move when the map grows (sim.TilePos).
 	want := `[{"id":"horse-1","kind":"horse","owner":"ned","x":3,"y":4,"facing":"west","post":"post-1"},` +
 		`{"id":"ox-cart","kind":"ox","x":-12,"y":7,"facing":"north","load":{"boards":1,"wood":2},"trail":[[-13,8],[-12,8]]},` +
-		`{"id":"yard","kind":"ox","owner":"jotham","x":-30,"y":-11,"facing":"south","home":{"x":-30,"y":-11,"facing":"west"},"set_out":"2026-12-28T16:00:05Z","out":true,"unhitched":true,"town_wood":7}]`
+		`{"id":"yard","kind":"ox","owner":"jotham","x":-30,"y":-11,"facing":"south","home":{"x":-30,"y":-11,"facing":"west"},"set_out":"2026-12-28T16:00:05Z","out":true,"unhitched":true,"town_wood":7,"share_wood":4,"house_wood":{"colby":10}}]`
 	if blob != want {
 		t.Errorf("saved %v, want %s", blob, want)
 	}

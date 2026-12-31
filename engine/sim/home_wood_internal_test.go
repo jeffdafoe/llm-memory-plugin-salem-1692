@@ -13,6 +13,8 @@ var (
 	wolfMoon = time.Date(2027, time.January, 13, 12, 0, 0, 0, time.UTC) // noon, no Location: read in UTC
 	aBundle  = DefaultHomeWoodMinutesPerBundle * 100
 	aDay     = DefaultHomeFireHoursPerDay * 60 * 100 // of winter fire
+	// anEmptyDay is a day of it in a house that stands empty while they all work.
+	anEmptyDay = DefaultHomeFireHoursEmptyDays * 60 * 100
 )
 
 // woodVillage is the street of town_wood_internal_test.go with three houses: Elizabeth's, who
@@ -213,7 +215,6 @@ func TestHomeWood_WhoIsInByDay(t *testing.T) {
 			w.Actors[id].WorkStructureID = at
 		}
 	}
-	outDay := DefaultHomeFireHoursEmptyDays * 60 * 100
 	for _, tc := range []struct {
 		name              string
 		joseph, constance StructureID // where they work
@@ -222,15 +223,15 @@ func TestHomeWood_WhoIsInByDay(t *testing.T) {
 		{"nobody has a workplace", "", "", aDay},
 		{"one of the two has", "inn", "", aDay},
 		{"the other has", "", "inn", aDay},
-		{"both have", "inn", "hall", outDay},
+		{"both have", "inn", "hall", anEmptyDay},
 		{"one works at home", "inn", "scott", aDay},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			works(tc.joseph, "joseph")
 			works(tc.constance, "constance")
 			rules := homeWoodRules(w, wolfMoon).For(house())
-			if rules.DayNeed != tc.day || rules.For(house()) != rules {
-				t.Errorf("a day takes %d, want %d; asked twice %d", rules.DayNeed, tc.day, rules.For(house()).DayNeed)
+			if rules.DayNeed != tc.day || rules.Line != 78*tc.day || rules.For(house()) != rules {
+				t.Errorf("a day takes %d, want %d, and they should have %d; asked twice %d", rules.DayNeed, tc.day, rules.Line, rules.For(house()).DayNeed)
 			}
 			w.VillageObjects["scott"].HomeWood = nil
 			tendHomeWood(w, 0, wolfMoon)
@@ -257,8 +258,8 @@ func TestHomeWood_WhoIsInByDay(t *testing.T) {
 		works(constance, "constance")
 		w.VillageObjects["scott"].HomeWood = nil
 		tendHomeWood(w, 0, wolfMoon)
-		if got := homeWoodRules(w, wolfMoon).For(house()).DayNeed; got != day || woodOf(w, "scott") != 78*day {
-			t.Errorf("no hours for a house with somebody in, she works at %q: a day takes %d and they begin with %d, want %d a day", constance, got, woodOf(w, "scott"), day)
+		if got := homeWoodRules(w, wolfMoon).For(house()); got.DayNeed != day || got.Line != 78*day || woodOf(w, "scott") != 78*day {
+			t.Errorf("no hours for a house with somebody in, she works at %q: a day takes %d, they should have %d and begin with %d, want %d a day", constance, got.DayNeed, got.Line, woodOf(w, "scott"), day)
 		}
 	}
 	w.Settings.HomeFireHoursPerDay = DefaultHomeFireHoursPerDay
@@ -281,10 +282,12 @@ func TestHomeWood_WhoIsInByDay(t *testing.T) {
 	}
 }
 
-// Nobody in the Colbys' house can buy or ask: their pile goes down with the winter, and
-// never faster, however long the fire burns.
+// Nobody in the Colbys' house can buy or ask. In a village without an ox cart the town cannot
+// have wood brought to them: their pile goes down with the winter, and never faster, however
+// long the fire burns.
 func TestTendHomeWood_AHouseOfScenery(t *testing.T) {
 	w := woodVillage(t)
+	w.Environment.Carts = nil
 	tendHomeWood(w, 0, wolfMoon)
 	for d := range 78 {
 		at := wolfMoon.AddDate(0, 0, d)

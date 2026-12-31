@@ -146,6 +146,10 @@ type Cart struct {
 	// TownWood is how many bundles of firewood on it are the town's (town_wood.go). They
 	// stay on it until it stands at the Meeting House, also over a night in the yard.
 	TownWood int
+	// ShareWood is for the houses in want and goes on the town's pile too; HouseWood is what
+	// the town has bought for a house, by house (town_lays_in.go). The map is REPLACED whole.
+	ShareWood int
+	HouseWood map[StructureID]int
 	// Unhitched: the cart stands there without its team, as a yard's cart does at night.
 	Unhitched bool
 
@@ -206,7 +210,7 @@ func (c *Cart) Valid() bool {
 	if c.Home != nil && (&Cart{Facing: c.Home.Facing}).heading() == cartAnyway {
 		return false
 	}
-	return c.ID != "" && cartBuilds[c.Kind] != nil && c.TownWood >= 0 && c.heading() != cartAnyway && cartBuilds[c.Kind].carries(c.Load)
+	return c.ID != "" && cartBuilds[c.Kind] != nil && c.TownWood >= 0 && c.ShareWood >= 0 && !slices.ContainsFunc(slices.Collect(maps.Values(c.HouseWood)), func(n int) bool { return n < 0 }) && c.heading() != cartAnyway && cartBuilds[c.Kind].carries(c.Load)
 }
 
 // standsOn reports whether the cart's place and its home are on this land.
@@ -373,7 +377,7 @@ func PlaceCart(c Cart, now time.Time) Command {
 			if c.Home == nil {
 				c.Home = was.Home
 			}
-			c.SetOut, c.Out, c.TownWood = was.SetOut, was.Out, was.TownWood
+			c.SetOut, c.Out, c.TownWood, c.ShareWood, c.HouseWood = was.SetOut, was.Out, was.TownWood, was.ShareWood, was.HouseWood
 		}
 		build := cartBuilds[c.Kind]
 		switch {
@@ -412,7 +416,7 @@ func RemoveCart(id CartID, now time.Time) Command {
 			return nil, ErrCartOut
 		}
 		setCart(w, id, nil, now)
-		addTownWood(w, c.TownWood)
+		takeOffTownsWood(w, c)
 		return nil, nil
 	}}
 }

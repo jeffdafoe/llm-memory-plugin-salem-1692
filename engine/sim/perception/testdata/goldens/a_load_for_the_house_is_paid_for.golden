@@ -1,0 +1,28 @@
+## Who you are
+You are Joseph Scott.
+
+# Your turn
+
+## Since your last turn
+(nothing specific — this is a routine check-in)
+
+
+## You
+Coins in your purse: 60.
+
+## Around you
+You are inside the Sawmill, with Jotham Garrick.
+It is morning in the village.
+It is about 10 in the morning.
+
+Your home is at the Scott Residence (destination: scott_house) — you can head back there whenever you wish.
+
+## Coin between you and those here, this past week
+- No coin has passed between you and Jotham Garrick.
+
+## Orders you're waiting on
+- #42: Jotham Garrick owes you 12 bundles of firewood — paid for, and the ox cart brings it to the Scott Residence when it goes out, at 4 in the afternoon; you need not wait for it or fetch it
+
+## Recently settled offers
+1. Jotham Garrick accepted your offer — you paid 14 coins for 12 bundles of firewood; the ox cart brings it to the Scott Residence, so don't wait for it here. You've already ordered it, so don't offer for it again (offer id 42).
+Weigh what's in front of you — obligations and pressing needs come before idle matters. Choose one action, then call done() when nothing pressing remains.
