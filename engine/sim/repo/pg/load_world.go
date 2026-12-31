@@ -212,6 +212,7 @@ func LoadWorld(ctx context.Context, repo sim.Repository, requireAllImpl bool) (*
 		return nil, err
 	}
 	if actorsLoaded {
+		w.ActorsAreSaved(actors)
 		w.PlaceLoadedActors(actors)
 		// LLM-1682: the goods go to their owners. A repo without this tier gives empty packs,
 		// and the first save would then delete every row, so that stops the start.

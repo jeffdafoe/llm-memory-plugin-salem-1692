@@ -80,12 +80,18 @@ VALUES ($1, $2, $3, $4, $5::jsonb, 'ok', $6, $7, $8,
                 THEN ($5::jsonb->>'ledger_id')::bigint
         END)`
 
+// actionLogItem is one place in the queue: a row, or the mark of somebody who waits in Written.
+type actionLogItem struct {
+	row     sim.DurableActionLogRow
+	written chan struct{} // not nil for a mark: closed when all before it is written
+}
+
 // ActionLogRepo is the durable sim.ActionLogSink. Construct with
 // NewActionLogRepo, install on the World via SetActionLogSink, and run its
 // writer goroutine via Run for the life of the process.
 type ActionLogRepo struct {
 	pool    Pool
-	ch      chan sim.DurableActionLogRow
+	ch      chan actionLogItem
 	dropped atomic.Uint64
 }
 
@@ -94,7 +100,7 @@ type ActionLogRepo struct {
 func NewActionLogRepo(pool Pool) *ActionLogRepo {
 	return &ActionLogRepo{
 		pool: pool,
-		ch:   make(chan sim.DurableActionLogRow, actionLogBufferSize),
+		ch:   make(chan actionLogItem, actionLogBufferSize),
 	}
 }
 
@@ -105,7 +111,7 @@ func NewActionLogRepo(pool Pool) *ActionLogRepo {
 // the writer goroutine.
 func (r *ActionLogRepo) Append(_ context.Context, row sim.DurableActionLogRow) error {
 	select {
-	case r.ch <- row:
+	case r.ch <- actionLogItem{row: row}:
 	default:
 		n := r.dropped.Add(1)
 		// Loud on the first drop, then sparse, so a stalled writer is visible
@@ -115,6 +121,24 @@ func (r *ActionLogRepo) Append(_ context.Context, row sim.DurableActionLogRow) e
 		}
 	}
 	return nil
+}
+
+// Written waits until the writer is done with every row that was appended before the call, so
+// that a reader of the table finds them (LLM-1697). A row that the database refused counts as
+// done. It needs a running Run, and ends with ctx. Never call it on the world goroutine.
+func (r *ActionLogRepo) Written(ctx context.Context) error {
+	mark := actionLogItem{written: make(chan struct{})}
+	select {
+	case r.ch <- mark:
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+	select {
+	case <-mark.written:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
 }
 
 // Run is the writer goroutine: drain the queue and INSERT each row until ctx is
@@ -129,8 +153,8 @@ func (r *ActionLogRepo) Run(ctx context.Context) {
 		case <-ctx.Done():
 			r.drainRemaining()
 			return
-		case row := <-r.ch:
-			r.writeOne(row)
+		case item := <-r.ch:
+			r.work(item)
 		}
 	}
 }
@@ -142,12 +166,20 @@ func (r *ActionLogRepo) Run(ctx context.Context) {
 func (r *ActionLogRepo) drainRemaining() {
 	for {
 		select {
-		case row := <-r.ch:
-			r.writeOne(row)
+		case item := <-r.ch:
+			r.work(item)
 		default:
 			return
 		}
 	}
+}
+
+func (r *ActionLogRepo) work(item actionLogItem) {
+	if item.written != nil {
+		close(item.written)
+		return
+	}
+	r.writeOne(item.row)
 }
 
 // writeOne INSERTs a single row against the pool. Errors are logged, not

@@ -330,9 +330,13 @@ func (w *World) loadJourneys() {
 
 // JourneysSaved must run after each good save, with what was saved. It answers what waited
 // for the save. cp may not be changed any more.
+//
+// The rows that waited for this save (held_rows.go) go to the action log in the same command.
+// So whoever sees by savedNumber that a day may be told finds all its rows given to the log.
 func JourneysSaved(cp *CheckpointSnapshot, now time.Time) Command {
-	saved := onJourney(cp.Actors, cp.AwayActors)
+	saved, haveRows := onJourney(cp.Actors, cp.AwayActors), actorsWithRows(cp.Actors, cp.AwayActors)
 	return Command{Fn: func(w *World) (any, error) {
+		w.releaseRows(haveRows)
 		j := w.journeysNow(now)
 		before := j.saved
 		j.saved, j.savedNumber = saved, cp.Environment.SaveNumber

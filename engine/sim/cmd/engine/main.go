@@ -930,7 +930,8 @@ func run(rt runtime, stop stopSignals) error {
 	}
 	rt.VillageLink.SetBetween(journeys.between)
 	rt.VillageLink.SetHomeward(journeys.callEverybodyHome, journeys.saveNow)
-	// Whoever saves, the journeys hear of it: they say only what is saved.
+	// Whoever saves, the journeys hear of it: they say only what is saved. The rows of the action
+	// log that waited for a save go out then too, also at the final one (sim/held_rows.go).
 	rt.Save = func(ctx context.Context, cp *sim.CheckpointSnapshot) error {
 		if err := save(ctx, cp); err != nil {
 			return err
@@ -940,8 +941,8 @@ func run(rt runtime, stop stopSignals) error {
 	}
 	rt.World.RegisterTicker(sim.JourneyTicker, sim.JourneyTick)
 	var linkParts sync.WaitGroup
-	if rt.VisitLog != nil && rt.VisitPush != nil {
-		days := newDayKeeper(rt.World, rt.VillageLink, rt.VisitLog, rt.VisitPush) // before the link runs
+	if rt.ActionLog != nil && rt.VisitLog != nil && rt.VisitPush != nil {
+		days := newDayKeeper(rt.World, rt.VillageLink, rt.VisitLog, rt.ActionLog.Written, rt.VisitPush) // before the link runs
 		linkParts.Go(func() { days.run(linkCtx) })
 	}
 	linkParts.Go(func() { rt.VillageLink.Run(linkCtx) })
