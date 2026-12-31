@@ -55,7 +55,11 @@ jobs:
                   client=yes
                   if [ "$EVENT" = pull_request ]; then
                       git diff --name-only --no-renames HEAD^1 HEAD >"$RUNNER_TEMP/changed"
-                      client="$(bash .github/scripts/client-affected.sh <"$RUNNER_TEMP/changed")"
+                      # The rule as it is on main, so that no change is judged by a rule of
+                      # its own. That rule says yes to every change of itself.
+                      if git show HEAD^1:.github/scripts/client-affected.sh >"$RUNNER_TEMP/affected.sh"; then
+                          client="$(bash "$RUNNER_TEMP/affected.sh" <"$RUNNER_TEMP/changed")"
+                      fi
                   fi
                   echo "client tests: $client"
                   echo "client=$client" >>"$GITHUB_OUTPUT"
