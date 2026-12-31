@@ -93,15 +93,17 @@ func (h *hub) villageCalled(name string) *village {
 }
 
 // villageOf finds the village of the query. When there is none it has written the answer.
-func (u *umbilical) villageOf(w http.ResponseWriter, r *http.Request) *village {
+func (u *umbilical) villageOf(w http.ResponseWriter, r *http.Request) (v *village, row int64) {
 	name := r.URL.Query().Get("village")
 	u.hub.mu.Lock()
-	v := u.hub.villageCalled(name)
+	if v = u.hub.villageCalled(name); v != nil {
+		row = v.Row // here, because the lock is open when it is needed
+	}
 	u.hub.mu.Unlock()
 	if v == nil {
 		refusedRequest(w, "there is no village with this name")
 	}
-	return v
+	return v, row
 }
 
 func (u *umbilical) maps(w http.ResponseWriter, r *http.Request, s *Store) {
@@ -128,7 +130,7 @@ func (u *umbilical) maps(w http.ResponseWriter, r *http.Request, s *Store) {
 }
 
 func (u *umbilical) villageMap(w http.ResponseWriter, r *http.Request, s *Store) {
-	v := u.villageOf(w, r)
+	v, row := u.villageOf(w, r)
 	if v == nil {
 		return
 	}
@@ -136,7 +138,7 @@ func (u *umbilical) villageMap(w http.ResponseWriter, r *http.Request, s *Store)
 	read := func() (*keptMap, bool) {
 		ctx, cancel := context.WithTimeout(r.Context(), readWait)
 		defer cancel()
-		m, err := s.mapOf(ctx, v.Row)
+		m, err := s.mapOf(ctx, row)
 		if err != nil {
 			log.Printf("coordinator: read the map of a village: %v", err)
 			noDatabase.send(w)
@@ -217,13 +219,13 @@ func mapNames(roads map[string]mapRoad, names []wire.MapName) []mapNameView {
 // mapPicture compares the version, so that the names and the picture of a page belong
 // together. It is the village's own word: one that lies can send two pictures with one version.
 func (u *umbilical) mapPicture(w http.ResponseWriter, r *http.Request, s *Store) {
-	v := u.villageOf(w, r)
+	v, row := u.villageOf(w, r)
 	if v == nil {
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), readWait)
 	defer cancel()
-	version, file, err := s.mapPicture(ctx, v.Row)
+	version, file, err := s.mapPicture(ctx, row)
 	switch want := r.URL.Query().Get("version"); {
 	case err != nil:
 		log.Printf("coordinator: read the picture of a village: %v", err)
