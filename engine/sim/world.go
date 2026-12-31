@@ -1602,6 +1602,9 @@ type World struct {
 	// (wakeForTownFire). In memory: after a restart he is woken once more.
 	townHearthWokeAt time.Time
 
+	// homeFires counts how long the fires in the homes burn (home_fire_meter.go). In memory.
+	homeFires homeFireMeter
+
 	// NoticeboardContent stores per-board authored prose — what the
 	// town crier reads on arrival, what NPCs loitering at the board
 	// will perceive once that read path ports. Keyed by VillageObjectID

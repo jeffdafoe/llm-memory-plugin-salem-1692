@@ -322,7 +322,8 @@ const ColdTickerInterval = time.Minute
 // and applies exactly one minute of exposure — no catch-up across a stall
 // (the sweep resumes rather than shock-applying a backlog, the same posture
 // as the needs ticker's LLM-393 gap rule). The snow cover (snow.go) moves on
-// the same minute: it is the other per-minute weather exposure.
+// the same minute: it is the other per-minute weather exposure. So does the meter of
+// the home fires (home_fire_meter.go), which changes nothing.
 func RunColdTicker(ctx context.Context, w *World) {
 	t := time.NewTicker(ColdTickerInterval)
 	defer t.Stop()
@@ -337,6 +338,9 @@ func RunColdTicker(ctx context.Context, w *World) {
 			}
 			if _, err := w.SendContext(ctx, AdjustSnow(1)); err != nil && ctx.Err() == nil {
 				log.Printf("sim/cold: snow tick failed: %v", err)
+			}
+			if _, err := w.SendContext(ctx, MeterHomeFires(1)); err != nil && ctx.Err() == nil {
+				log.Printf("sim/cold: home fire tick failed: %v", err)
 			}
 		}
 	}
