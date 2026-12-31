@@ -182,6 +182,10 @@ func MoveToStructureByName(actorID ActorID, name string, shownObjects []VillageO
 			if objID, ok := resolveRoadSignByName(w, a, target); ok {
 				return moveToObjectLabeled(actorID, objID, target, now).Fn(w)
 			}
+			// And the town's woodpile, which is there for everybody (LLM-1581).
+			if pile := townPile(w); pile != nil && (placeNameMatches(pile.DisplayName, target) || placeNameMatches(townPileName, target)) {
+				return moveToObjectLabeled(actorID, pile.ID, target, now).Fn(w)
+			}
 			// No structure by that name — try a bare refresh source (a well, a
 			// fruit tree), which IS still discovered: shown this tick (ZBBS-HOME-359)
 			// or personally experienced (LLM-78), live winning a shared name.
@@ -884,10 +888,10 @@ func resolveObjectByRememberedName(w *World, a *Actor, name string, remembered [
 // objectWalkableByID reports whether move_to may walk to a bare placement named
 // by its id: a need-easing refresh source or a finite gather bush (a free-source
 // or harvest cue carries the id), or a road obstacle (the town's works cue
-// carries it, and a hand clears it standing at its loiter pin — AtRoadObstacle), or a
-// sign to another village.
+// carries it, and a hand clears it standing at its loiter pin — AtRoadObstacle), a
+// sign to another village, or the town's woodpile (the page of a family in want has the id).
 func objectWalkableByID(obj *VillageObject) bool {
-	return objectIsRefreshSource(obj) || obj.IsFiniteGatherableSource() || obj.IsRoadObstacle() || obj.IsRoadSign()
+	return objectIsRefreshSource(obj) || obj.IsFiniteGatherableSource() || obj.IsRoadObstacle() || obj.IsRoadSign() || obj.HasTag(TagTownWood)
 }
 
 // resolveRoadObstacleByName resolves a name to a road obstacle at any distance.

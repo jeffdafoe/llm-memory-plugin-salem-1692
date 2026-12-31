@@ -107,6 +107,21 @@ func TestTakeTownWood_TheShareAndMore(t *testing.T) {
 	}
 }
 
+// Everybody can walk to the pile from anywhere: by the id that the page at home gives, and by
+// what it is called there and on the map.
+func TestMoveTo_TheTownsWoodpile(t *testing.T) {
+	for _, said := range []string{"pile", "Town Woodpile", "the town woodpile", "the town's woodpile"} {
+		w, a := atThePile(t, 0, 20, 0)
+		w.VillageObjects["pile"].DisplayName = "Town Woodpile"
+		a.Pos.X += 5
+		if _, err := MoveToDestination(a.ID, said, nil, RememberedPlaces{}, wolfMoon).Fn(w); err != nil {
+			t.Errorf("%q: %v", said, err)
+		} else if a.MoveIntent == nil || a.MoveIntent.Destination.ObjectID == nil || *a.MoveIntent.Destination.ObjectID != "pile" {
+			t.Errorf("%q: she walks to %+v", said, a.MoveIntent)
+		}
+	}
+}
+
 // The wood set aside goes first, then that for the fire; never more than there is.
 func TestTakeTownWood_TheLastOfIt(t *testing.T) {
 	w, a := atThePile(t, 0, 4, 3)
