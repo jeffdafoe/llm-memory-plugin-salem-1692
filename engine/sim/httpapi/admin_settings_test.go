@@ -16,6 +16,7 @@ const settingsRoute = "/api/village/admin/settings"
 func TestSettingsWindow(t *testing.T) {
 	w := seededWorld(t)
 	seedAdmin(t, w, "pc-tester", "tester")
+	inWorld(t, w, func(w *sim.World) { w.Settings.NightWatchPlayers = "tester" }) // else one is left out
 	srv := NewServer(w, okAuth{})
 	srv.SetSettingDefaults(map[string]string{"visitor_max_concurrent": "2"})
 	set := func(key, value string) (int, string) {
@@ -128,5 +129,24 @@ func TestSettingsWindowTellsOpenGames(t *testing.T) {
 				t.Errorf("%s: %#v, want %#v", tc.body, frames, tc.want)
 			}
 		})
+	}
+}
+
+// An admin who may not play the night watch does not read of it in the window: no key, no name.
+func TestSettingsWindowIsSilentAboutTheNightWatch(t *testing.T) {
+	w := seededWorld(t)
+	seedAdmin(t, w, "pc-tester", "tester")
+	h := NewServer(w, okAuth{}).Handler()
+	for players, told := range map[string]bool{"": false, "jeff": false, "jeff, tester": true} {
+		inWorld(t, w, func(w *sim.World) { w.Settings.NightWatchPlayers = players })
+		body := strings.ToLower(req(t, h, settingsRoute, testToken).Body.String())
+		if !strings.Contains(body, "world_zoom_min_admin") {
+			t.Fatalf("no settings: %.200s", body)
+		}
+		for _, words := range []string{"night_watch", "night watch"} {
+			if strings.Contains(body, words) != told {
+				t.Errorf("players %q: %q is there: %v", players, words, !told)
+			}
+		}
 	}
 }
