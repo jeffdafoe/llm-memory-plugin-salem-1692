@@ -39,9 +39,9 @@ import (
 // prompt that speaks of it cannot disagree.
 
 // speedInputSalesWindow is how far back sales count, and speedInputMinSpan the least
-// stretch they are averaged over, so that two sales in an hour are not a rush. A good that
-// has filled its price-book ring has older sales that fell out of it, so its stretch is
-// the real one, a day at least.
+// stretch they are averaged over, so that two sales in an hour are not a rush. A good whose
+// price-book ring is full of sales in the window has others that fell out of it, so its
+// stretch is the real one, a day at least.
 const (
 	speedInputSalesWindow = 28 * 24 * time.Hour
 	speedInputMinSpan     = 7 * 24 * time.Hour
@@ -177,11 +177,12 @@ func (v SpeedInputWorkload) dailySales(kind ItemKind) float64 {
 		return 0
 	}
 	var first, last time.Time
-	units := 0.0
+	units, counted := 0.0, 0
 	for _, sale := range book.Snapshot() {
 		if age := v.Now.Sub(sale.At); sale.Qty <= 0 || age < 0 || age > speedInputSalesWindow {
 			continue
 		}
+		counted++
 		units += float64(sale.Qty) * float64(max(sale.Consumers, 1))
 		if first.IsZero() || sale.At.Before(first) {
 			first = sale.At
@@ -191,7 +192,7 @@ func (v SpeedInputWorkload) dailySales(kind ItemKind) float64 {
 		}
 	}
 	least := speedInputMinSpan
-	if book.Len() >= PriceBookRingCapacity {
+	if counted >= PriceBookRingCapacity {
 		least = speedInputFullRing
 	}
 	return units * 24 / max(last.Sub(first), least).Hours()

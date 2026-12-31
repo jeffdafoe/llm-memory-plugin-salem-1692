@@ -132,6 +132,11 @@ func TestDailySales(t *testing.T) {
 	for i := range full {
 		full[i] = 2 * day * time.Duration(i) / time.Duration(len(full)-1)
 	}
+	// One sale today, and the rest of the ring from before the window.
+	stale := []time.Duration{0}
+	for len(stale) < PriceBookRingCapacity {
+		stale = append(stale, 40*day)
+	}
 	for _, tc := range []struct {
 		name string
 		got  float64
@@ -144,6 +149,7 @@ func TestDailySales(t *testing.T) {
 		{"now", rate(0), 1},
 		{"in the future", rate(-time.Second), 0},
 		{"a full ring is over its own stretch", rate(full...), 70},
+		{"a full ring of old sales is not", rate(stale...), 1},
 	} {
 		if math.Abs(tc.got-tc.want) > 1e-9 {
 			t.Errorf("%s: %v a day, want %v", tc.name, tc.got, tc.want)
@@ -244,6 +250,7 @@ func runSmith(byWorkload bool, shovelsAWeek int) smithRun {
 			if item != "shovel" || ordered[nextOrder] != minute {
 				run.sold[item]++
 			}
+			// The live price book takes a sale when it is agreed, orders too.
 			v.PriceBook[PriceBookKey{SellerID: "ezekiel", Item: item}].Push(PriceObservation{BuyerID: "moses", Amount: 1, Qty: 1, Consumers: 1, At: v.Now})
 		}
 		if minute%60 >= 50 {
