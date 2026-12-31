@@ -1944,6 +1944,8 @@ type World struct {
 	// write is async: Append enqueues here on the world goroutine and a writer
 	// goroutine drains to pg off-goroutine. See the ActionLogSink doc.
 	actionLogSink ActionLogSink
+	// heldRows is what waits for a save before it can go to actionLogSink (held_rows.go).
+	heldRows heldRows
 
 	// narrationExpandCh is the buffered nudge channel narrationDraw pokes
 	// when a pool crosses its expansion threshold (ZBBS-WORK-399). Nil by
@@ -2246,6 +2248,9 @@ func (w *World) AppendActionLogDurable(row DurableActionLogRow) {
 	// a checkpoint holds either both the deed and its number or neither.
 	w.Environment.DurableLogSeq++
 	row.Seq = w.Environment.DurableLogSeq
+	if w.holdRow(row) {
+		return
+	}
 	_ = sink.Append(w.LifecycleContext(), row)
 }
 

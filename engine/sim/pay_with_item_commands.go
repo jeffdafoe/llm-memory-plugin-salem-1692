@@ -1116,7 +1116,7 @@ func PayWithItem(
 				EatHereClamped:     eatHereClamped,
 				ReroutedSellerName: reroutedSellerName,
 				CartFee:            cartFee,
-				CartTo:             workplaceName(w, buyerID),
+				CartTo:             loadPlaceName(w, buyerID, kind),
 			}, nil
 		},
 	}
@@ -1929,7 +1929,7 @@ func runPayWithItemFastPath(
 		BalanceDue:      out.balanceDue,
 		Commissioned:    out.commissioned,
 		CartFee:         entry.CartFee,
-		CartTo:          workplaceName(w, buyer.ID),
+		CartTo:          loadPlaceName(w, buyer.ID, kind),
 		SatisfiesNeed:   out.satisfiesNeed,
 		FeltAfter:       out.feltAfter,
 		MealMinutes:     out.mealMinutes,

@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
@@ -44,6 +45,7 @@ type connected struct {
 	hold     chan struct{} // and waits for this
 	stop     func()
 	diskFull atomic.Bool // no save succeeds
+	disk     sync.Mutex  // a save waits while a test has it
 	url      string      // of its routes. A bearer token is the login of the same name
 	days     *visitDays  // what its llm-memory-api has got of days in other villages
 	kinds    *pg.ItemKindsRepo
@@ -126,6 +128,8 @@ func startVillageAt(t *testing.T, dsn string, way villagelink.Config, model llm.
 				if e.diskFull.Load() {
 					return errors.New("the disk is full")
 				}
+				e.disk.Lock()
+				defer e.disk.Unlock()
 				return pg.SaveWorld(ctx, repo, cp)
 			},
 		}, stopSignals{force: stop, graceful: make(chan struct{}, 1)})

@@ -83,5 +83,12 @@ func TestHomeWoodMigration_Integration(t *testing.T) {
 	if n := buryingCount(t, f, `SELECT count(*) FROM village_object WHERE id = '`+town+`' AND display_name = 'Town Woodpile' AND loiter_offset_x IS NULL AND loiter_offset_y IS NULL`); n != 1 {
 		t.Error("the town's pile sends people to where something stands")
 	}
-	execAll(t, f, down, readMigrationsFile(t, "LLM-1581-home-wood_down.sql"), readMigrationsFile(t, "LLM-1581-home-wood_up.sql"))
+	// The down gives what the town has for others to the wood for its fire: 230 on the pile, and
+	// 4 and 10 on a cart that has 7. A cart without any stays as it is.
+	execAll(t, f, down, `UPDATE world_state SET town_wood = 9, carts = '[{"id": "a", "kind": "ox", "town_wood": 7, "share_wood": 4, "house_wood": {"x": 6, "y": 4}}, {"id": "b", "kind": "horse", "x": 3}]'`,
+		readMigrationsFile(t, "LLM-1581-home-wood_down.sql"))
+	if n := buryingCount(t, f, `SELECT count(*) FROM world_state WHERE town_wood = 239 AND carts = '[{"id": "a", "kind": "ox", "town_wood": 21}, {"id": "b", "kind": "horse", "x": 3}]'`); n != 1 {
+		t.Error("the down loses wood that the town has paid for")
+	}
+	execAll(t, f, readMigrationsFile(t, "LLM-1581-home-wood_up.sql"))
 }

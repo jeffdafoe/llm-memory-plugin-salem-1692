@@ -205,6 +205,32 @@ func TestLoadLimitLines(t *testing.T) {
 	}
 }
 
+// Two lots at once (LLM-1581): boards for the business of somebody who uses them there, and
+// firewood for her house. Each says where the cart would bring it.
+func TestCartLoad_ALotForTheHouseAndOneForTheBusiness(t *testing.T) {
+	s := yardSnapshot()
+	hannah, wood := s.Actors["hannah"], 0
+	hannah.HomeStructureID = "house"
+	hannah.RestockPolicy = &sim.RestockPolicy{Restock: []sim.RestockEntry{{Item: "board", Source: sim.RestockSourceBuy, Max: 12}}}
+	s.VillageObjects["house"] = &sim.VillageObject{ID: "house", HomeWood: &wood}
+	s.HomeWood = sim.HomeWoodRules{On: true}
+	s.Quotes = map[sim.QuoteID]*sim.SceneQuote{}
+	for id, kind := range map[sim.QuoteID]sim.ItemKind{7: "firewood", 8: "board"} {
+		s.Quotes[id] = &sim.SceneQuote{ID: id, State: sim.SceneQuoteStateActive, SceneID: "sc1", SellerID: sawyerID, TargetBuyer: "hannah",
+			Lines: []sim.QuoteLine{{ItemKind: kind, Qty: 10}}, Amount: 9, ExpiresAt: s.PublishedAt.Add(5 * time.Minute)}
+	}
+	page := combinedPrompt(Render(Build(s, "hannah", nil), DefaultRenderConfig()))
+	for good, place := range map[string]string{"firewood": "which the ox cart brings to your house", "board": "which the ox cart brings to your business"} {
+		said := false
+		for _, line := range strings.Split(page, "\n") {
+			said = said || strings.Contains(line, "10 "+map[string]string{"firewood": "bundles of firewood", "board": "boards"}[good]) && strings.Contains(line, place)
+		}
+		if !said {
+			t.Errorf("the lot of %s does not say %q:\n%s", good, place, page)
+		}
+	}
+}
+
 // In her own shop she reads of the cart only when he has none with him. What he has is offered
 // up to that number, which the sale lets her have at once, so the two cannot disagree.
 func TestHomeOrderFollowsWhatHeHasWithHim(t *testing.T) {
