@@ -143,9 +143,9 @@ func StartProductionCycle(id ActorID, itemName, say string, hasNewNews bool) Com
 			// Decided on the stores as they stand, before the required inputs come out:
 			// that is what the prompt he acts on was built from.
 			workload := speedInputWorkload(w, a, time.Now().UTC())
-			spends := make(map[ItemKind]bool, len(recipe.SpeedInputs))
-			for _, si := range recipe.SpeedInputs {
-				spends[si.Item] = workload.Spends(kind, si)
+			spends := make([]bool, len(recipe.SpeedInputs))
+			for i, si := range recipe.SpeedInputs {
+				spends[i] = workload.Spends(kind, si)
 			}
 			// Consume the inputs up front (delete-on-zero inventory invariant).
 			// craftableNow already confirmed they're all on hand. The narration
@@ -186,11 +186,16 @@ func StartProductionCycle(id ActorID, itemName, say string, hasNewNews bool) Com
 			// per tick — so iron composes multiplicatively with a hired helper for
 			// free. Holding none leaves the duration at base rate: never a gate (the
 			// liveness rule, same as BoostInput). Multiple held speed inputs compound.
-			for _, si := range recipe.SpeedInputs {
-				if !spends[si.Item] {
-					if si.Qty > 0 && si.RatePct > 100 && a.Inventory[si.Item] >= si.Qty {
-						spared = append(spared, sparedInputNoun(w, si.Item))
-					}
+			for i, si := range recipe.SpeedInputs {
+				if si.Qty <= 0 || si.RatePct <= 100 {
+					continue
+				}
+				// Checked again here: the required inputs have come out since.
+				if a.Inventory[si.Item] < si.Qty {
+					continue
+				}
+				if !spends[i] {
+					spared = append(spared, sparedInputNoun(w, si.Item))
 					continue
 				}
 				a.Inventory[si.Item] -= si.Qty

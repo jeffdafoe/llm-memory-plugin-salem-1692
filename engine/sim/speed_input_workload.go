@@ -39,10 +39,13 @@ import (
 // prompt that speaks of it cannot disagree.
 
 // speedInputSalesWindow is how far back sales count, and speedInputMinSpan the least
-// stretch they are averaged over, so that two sales in an hour are not a rush.
+// stretch they are averaged over, so that two sales in an hour are not a rush. A good that
+// has filled its price-book ring has older sales that fell out of it, so its stretch is
+// the real one, a day at least.
 const (
 	speedInputSalesWindow = 28 * 24 * time.Hour
 	speedInputMinSpan     = 7 * 24 * time.Hour
+	speedInputFullRing    = 24 * time.Hour
 )
 
 // SpeedInputWorkload is what the decision reads.
@@ -167,8 +170,7 @@ func (v SpeedInputWorkload) dayUnits(kind ItemKind) float64 {
 // dailySales is how many of kind he sells a day, over the stretch from the first to the
 // last of his sales in the window. Not up to now: the days since the last sale may be days
 // with nothing on the shelf. When there IS stock and nobody buys, the stock covers the day
-// in dayUnits. The price book keeps the last PriceBookRingCapacity sales of a good, so a
-// good that sells often is averaged over fewer days.
+// in dayUnits.
 func (v SpeedInputWorkload) dailySales(kind ItemKind) float64 {
 	book := v.PriceBook[PriceBookKey{SellerID: v.SellerID, Item: kind}]
 	if book == nil {
@@ -177,7 +179,7 @@ func (v SpeedInputWorkload) dailySales(kind ItemKind) float64 {
 	var first, last time.Time
 	units := 0.0
 	for _, sale := range book.Snapshot() {
-		if sale.Qty <= 0 || v.Now.Sub(sale.At) > speedInputSalesWindow {
+		if age := v.Now.Sub(sale.At); sale.Qty <= 0 || age < 0 || age > speedInputSalesWindow {
 			continue
 		}
 		units += float64(sale.Qty) * float64(max(sale.Consumers, 1))
@@ -188,5 +190,9 @@ func (v SpeedInputWorkload) dailySales(kind ItemKind) float64 {
 			last = sale.At
 		}
 	}
-	return units * 24 / max(last.Sub(first), speedInputMinSpan).Hours()
+	least := speedInputMinSpan
+	if book.Len() >= PriceBookRingCapacity {
+		least = speedInputFullRing
+	}
+	return units * 24 / max(last.Sub(first), least).Hours()
 }

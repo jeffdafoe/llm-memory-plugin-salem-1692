@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"maps"
 	"math"
+	"reflect"
 	"testing"
 	"time"
 )
@@ -115,6 +116,58 @@ func TestSpeedInputWorkload(t *testing.T) {
 	}
 }
 
+// TestDailySales pins the stretch the sales are averaged over, and the window's ends.
+func TestDailySales(t *testing.T) {
+	const day = 24 * time.Hour
+	rate := func(ages ...time.Duration) float64 {
+		v := smithWorkloadFixture(nil, nil)
+		sales := NewRingBuffer[PriceObservation](PriceBookRingCapacity)
+		for _, age := range ages {
+			sales.Push(PriceObservation{Qty: 7, Consumers: 1, At: v.Now.Add(-age)})
+		}
+		v.PriceBook[PriceBookKey{SellerID: "ezekiel", Item: "nail"}] = sales
+		return v.dailySales("nail")
+	}
+	full := make([]time.Duration, PriceBookRingCapacity)
+	for i := range full {
+		full[i] = 2 * day * time.Duration(i) / time.Duration(len(full)-1)
+	}
+	for _, tc := range []struct {
+		name string
+		got  float64
+		want float64
+	}{
+		{"two sales in an hour are over a week", rate(time.Hour, 0), 2},
+		{"over the days between", rate(24*day, 10*day), 1},
+		{"at the window's end", rate(28 * day), 1},
+		{"past it", rate(28*day + time.Second), 0},
+		{"now", rate(0), 1},
+		{"in the future", rate(-time.Second), 0},
+		{"a full ring is over its own stretch", rate(full...), 70},
+	} {
+		if math.Abs(tc.got-tc.want) > 1e-9 {
+			t.Errorf("%s: %v a day, want %v", tc.name, tc.got, tc.want)
+		}
+	}
+}
+
+// TestSpeedInputWorkload_WorldAndSnapshotAgree: the batch reads the world and the prompt
+// the snapshot. At one instant they must hold the same workload.
+func TestSpeedInputWorkload_WorldAndSnapshotAgree(t *testing.T) {
+	want := smithWorkloadFixture(map[ItemKind]int{"iron": 2}, map[ItemKind]int{"nail": 55}).owe("shovel", 1)
+	w := &World{Recipes: want.Recipes, Orders: want.Orders, PriceBook: want.PriceBook}
+	w.Settings.SpeedInputsByWorkload = true
+	live := speedInputWorkload(w, &Actor{ID: want.SellerID, RestockPolicy: want.Policy, Inventory: want.Inventory}, want.Now)
+	snap := &Snapshot{SpeedInputsByWorkload: true, Recipes: want.Recipes, Orders: want.Orders, PriceBook: want.PriceBook, PublishedAt: want.Now}
+	published := snap.SpeedInputWorkload(want.SellerID, &ActorSnapshot{RestockPolicy: want.Policy, Inventory: want.Inventory})
+	if !reflect.DeepEqual(live, want) {
+		t.Errorf("off the world: %+v\nwant %+v", live, want)
+	}
+	if !reflect.DeepEqual(published, want) {
+		t.Errorf("off the snapshot: %+v\nwant %+v", published, want)
+	}
+}
+
 // TestSpeedInputWorkload_SmithSeasonForward runs the smith's forge 60 days with the rule
 // and without, at the 14 shovels a week of his busy weeks and at the 10 of his last one.
 // The rule has to save bars in the second, and must not cost him sales. Two earlier readings of the
@@ -125,6 +178,14 @@ func TestSpeedInputWorkload_SmithSeasonForward(t *testing.T) {
 			always, byWorkload := runSmith(false, shovelsAWeek), runSmith(true, shovelsAWeek)
 			t.Logf("always:      %+v", always)
 			t.Logf("by workload: %+v", byWorkload)
+			if byWorkload.stillOwed > always.stillOwed+1 {
+				t.Errorf("shovels still owed at the end = %d by workload against %d always", byWorkload.stillOwed, always.stillOwed)
+			}
+			// He starts slow batches for the shelf, so a buyer may come in the middle of
+			// one. That buyer waits no longer than the batch: 4 hours and the breaks in it.
+			if byWorkload.longestWait > 5*60 {
+				t.Errorf("longest wait for an ordered shovel = %d open minutes, want 300 at most", byWorkload.longestWait)
+			}
 			// At 14 a week he has hardly a spare hour and goes on using the iron.
 			if shovelsAWeek == 10 && byWorkload.bars*4 > always.bars*3 {
 				t.Errorf("bars on shovels = %d by workload against %d always, want at least a quarter saved", byWorkload.bars, always.bars)
@@ -140,8 +201,9 @@ func TestSpeedInputWorkload_SmithSeasonForward(t *testing.T) {
 
 type smithRun struct {
 	bars        int
-	made, sold  map[ItemKind]int
+	made, sold  map[ItemKind]int // sold: handed over, not only ordered
 	longestWait int
+	stillOwed   int
 }
 
 // runSmith steps open minutes. Buyers come at a steady pace; one who finds no shovel
@@ -156,7 +218,7 @@ func runSmith(byWorkload bool, shovelsAWeek int) smithRun {
 	v := smithWorkloadFixture(inv, nil)
 	v.ByWorkload = byWorkload
 	for _, item := range goods {
-		v.PriceBook[PriceBookKey{SellerID: "ezekiel", Item: item}] = NewRingBuffer[PriceObservation](PriceBookRingCapacity * 10)
+		v.PriceBook[PriceBookKey{SellerID: "ezekiel", Item: item}] = NewRingBuffer[PriceObservation](PriceBookRingCapacity)
 	}
 	run := smithRun{made: map[ItemKind]int{}, sold: map[ItemKind]int{}}
 	var making ItemKind
@@ -179,7 +241,9 @@ func runSmith(byWorkload bool, shovelsAWeek int) smithRun {
 			} else {
 				continue
 			}
-			run.sold[item]++
+			if item != "shovel" || ordered[nextOrder] != minute {
+				run.sold[item]++
+			}
 			v.PriceBook[PriceBookKey{SellerID: "ezekiel", Item: item}].Push(PriceObservation{BuyerID: "moses", Amount: 1, Qty: 1, Consumers: 1, At: v.Now})
 		}
 		if minute%60 >= 50 {
@@ -213,10 +277,12 @@ func runSmith(byWorkload bool, shovelsAWeek int) smithRun {
 			if inv["shovel"] > 0 && id == oldestOrder(v.Orders) {
 				inv["shovel"]--
 				run.longestWait = max(run.longestWait, minute-ordered[id])
+				run.sold["shovel"]++
 				delete(v.Orders, id)
 			}
 		}
 	}
+	run.stillOwed = len(v.Orders)
 	return run
 }
 

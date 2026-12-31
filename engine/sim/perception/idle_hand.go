@@ -301,7 +301,6 @@ func buildWorkInHand(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.Act
 			claimed[si.Item] += g.batches * max(si.Qty, 0)
 		}
 	}
-	workload := snap.SpeedInputWorkload(actorID, actorSnap)
 	for i, e := range entries {
 		g := goods[i]
 		if g.batches == 0 {
@@ -312,7 +311,7 @@ func buildWorkInHand(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.Act
 			inHand.Unsold = append(inHand.Unsold, label)
 			continue
 		}
-		work, exact := batchesWork(g.recipe, g.batches, stores, claimed, workload.Wants(e.Item))
+		work, exact := batchesWork(g.recipe, g.batches, stores, claimed, !snap.SpeedInputsByWorkload)
 		seconds += work
 		inHand.AtMost = inHand.AtMost || !exact
 		inHand.More = append(inHand.More, WorkInHandGood{Good: label, Batches: g.batches})
@@ -376,9 +375,9 @@ func batchesAlone(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.ActorS
 // any good, is met in full. What is not certain runs at the base rate, so the sum is
 // never less than the work there is. exact is false when a batch that was counted at
 // the base rate could get the input after all, in some order of the work. hasten is
-// false when his workload does not call for speed inputs now (sim.SpeedInputWorkload,
-// LLM-1673): then every batch is counted at the base rate, and a held input makes the
-// sum inexact, because an order or a busy day would have him use it.
+// false when his workload decides over each batch as it starts (LLM-1673): what is
+// ahead of him then can change with every batch, so none is certain to get the input.
+// All are counted at the base rate, and a held input makes the sum inexact.
 func batchesWork(recipe *sim.ItemRecipe, n int, stores, claimed map[sim.ItemKind]int, hasten bool) (seconds int64, exact bool) {
 	exact = true
 	for batch := 1; batch <= n; batch++ {
