@@ -164,7 +164,7 @@ func TestGoldensRestockNeverTargetsSupplierSoldTo(t *testing.T) {
 						if peer == nil || peer.WorkStructureID != v.StructureID {
 							continue
 						}
-						if peerRememberedSoldTo(snap, actorSnap, peerID, e.Item) {
+						if soldToBarsBuyBack(snap, actorSnap, peerID, e.Item) {
 							t.Errorf("scenario %q: restock names %s as a %s destination for %s, but they remember selling %s to its keeper %s",
 								sc.name, v.StructureLabel, e.Item, actorSnap.DisplayName, e.Item, peer.DisplayName)
 						}

@@ -623,6 +623,17 @@ func peerRememberedSoldTo(snap *sim.Snapshot, actorSnap *sim.ActorSnapshot, peer
 	return actorSnap.Observed.Active(sim.ObservedStateKey{PeerID: peerID, ItemKind: itemKind, Condition: sim.ObservedSoldToPeer}, snap.PublishedAt)
 }
 
+// soldToBarsBuyBack reports whether that memory takes the peer out of the buyer's
+// suppliers of itemKind: not when the peer is the maker of the good and the buyer is not
+// (sim.BuysFromMaker), the case in which the pay gates let the order through.
+func soldToBarsBuyBack(snap *sim.Snapshot, buyerSnap *sim.ActorSnapshot, peerID sim.ActorID, itemKind sim.ItemKind) bool {
+	if !peerRememberedSoldTo(snap, buyerSnap, peerID, itemKind) {
+		return false
+	}
+	peer := snap.Actors[peerID]
+	return peer == nil || !sim.BuysFromMaker(buyerSnap.RestockPolicy, peer.RestockPolicy, itemKind)
+}
+
 // walkingToStructure reports whether the actor's in-flight move targets
 // structureID (an enter or a visit). It is the narrow HOME-405 guard for the
 // remembered-shut / remembered-out-of-stock avoidance reads (LLM-366): an NPC
