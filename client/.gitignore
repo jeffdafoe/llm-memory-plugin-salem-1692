@@ -14,3 +14,6 @@ assets/tilesets/
 
 # Build stamp written by the deploy before the web export (LLM-740)
 build_info.txt
+
+# The list of the subgames' files, written by tools/pack_subgames.gd (LLM-1674)
+subgames.json

@@ -260,6 +260,13 @@ func startSite(t *testing.T, template, upstream, isTrue string) string {
 	if err := os.WriteFile(filepath.Join(dist, "index.html"), []byte("village"), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	// The file of a big subgame (LLM-1674).
+	if err := os.MkdirAll(filepath.Join(dist, "subgames"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dist, "subgames", "night-watch.0123456789abcdef.pck"), []byte("art"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	raw, err := os.ReadFile("../../../infrastructure/roles/" + template)
 	if err != nil {
 		t.Fatal(err)

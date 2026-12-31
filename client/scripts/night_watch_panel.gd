@@ -186,7 +186,9 @@ func open() -> void:
     if watch() == null or watch().state != Watch.State.ON:
         new_watch()
     else:
+        _dress()
         _lay_out()
+        stage.show_again()
         stage.playing = not paused
         _sync()
     if not _told:
@@ -233,6 +235,7 @@ func close() -> void:
     OrientationGuard.let_turn(false)
     visible = false
     set_process(false)
+    _undress()
     closed.emit()
 
 
@@ -753,6 +756,17 @@ func _dress() -> void:
     if not stage.cold():
         var season := stage.season if ["spring", "summer", "autumn"].has(stage.season) else "summer"
         _show_look(corn_icon, "corn0", season, 38.0)
+
+
+## Lets go of the sheets, which are large, until the night watch is opened again.
+func _undress() -> void:
+    stage.forget_pictures()
+    var shown: Array = _acorns.keys() + page.pictures.values() + [corn_icon]
+    for kind: String in cards:
+        shown.append(cards[kind].get_meta("picture"))
+    for picture: TextureRect in shown:
+        picture.texture = null
+    _fill = ""  # the crib is put on by _sync()
 
 
 # --- Building it -------------------------------------------------------------

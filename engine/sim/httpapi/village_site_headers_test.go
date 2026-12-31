@@ -22,18 +22,19 @@ func TestVillageSiteSecurityHeaders(t *testing.T) {
 
 	const policy = "Content-Security-Policy"
 	for path, isPage := range map[string]bool{
-		"/":                          true,
-		"/index.html":                true,
-		"/a/page/of/the/game":        true,
-		"/index.js":                  false,
-		"/index.wasm":                false,
-		"/tilesets/none.png":         false,
-		"/privacy":                   false, // the engine adds its own
-		"/llm/none":                  false,
-		"/llm/admin/login":           false,
-		"/api/village/world":         false,
-		"/api/village/events":        false,
-		"/api/village/umbilical/any": false,
+		"/":                   true,
+		"/index.html":         true,
+		"/a/page/of/the/game": true,
+		"/index.js":           false,
+		"/index.wasm":         false,
+		"/subgames/night-watch.0123456789abcdef.pck": false,
+		"/tilesets/none.png":                         false,
+		"/privacy":                                   false, // the engine adds its own
+		"/llm/none":                                  false,
+		"/llm/admin/login":                           false,
+		"/api/village/world":                         false,
+		"/api/village/events":                        false,
+		"/api/village/umbilical/any":                 false,
 	} {
 		resp, err := http.Get(site + path)
 		if err != nil {
@@ -65,6 +66,31 @@ func TestVillageSiteSecurityHeaders(t *testing.T) {
 					t.Errorf("%s: %s = %q, want %q in it", path, policy, got, want)
 				}
 			}
+		}
+	}
+}
+
+// TestVillageSiteSubgameCaching checks that a browser keeps the file of a big
+// subgame for good (LLM-1674), because the hash of its content is in its name,
+// but never the answer that there is no such file. The main file is asked for
+// again on each load.
+func TestVillageSiteSubgameCaching(t *testing.T) {
+	site := startVillageSite(t, "127.0.0.1:1")
+	for path, want := range map[string]struct {
+		status int
+		cache  string
+	}{
+		"/subgames/night-watch.0123456789abcdef.pck": {http.StatusOK, "public, max-age=31536000, immutable"},
+		"/subgames/night-watch.fedcba9876543210.pck": {http.StatusNotFound, ""},
+		"/index.pck": {http.StatusNotFound, "no-cache, must-revalidate"},
+	} {
+		resp, err := http.Get(site + path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if got := resp.Header.Get("Cache-Control"); resp.StatusCode != want.status || got != want.cache {
+			t.Errorf("%s = %d with Cache-Control %q, want %d with %q", path, resp.StatusCode, got, want.status, want.cache)
 		}
 	}
 }
