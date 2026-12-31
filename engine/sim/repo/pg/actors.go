@@ -1665,43 +1665,24 @@ func (r *ActorsRepo) SaveSnapshot(ctx context.Context, tx sim.Tx, actors map[sim
 				return fmt.Errorf("pg actors SaveSnapshot: id=%s need=%s value=%d out of range [0,24]", a.ID, k, v)
 			}
 		}
-		// Inventory: reject negative quantities (almost certainly a
-		// command-handler bug; silent-drop would mask the underlying
-		// problem). qty=0 is allowed and treated as the deletion case
-		// at the write step.
-		for kind, qty := range a.Inventory {
+		// Goods: a negative quantity is a command-handler bug, and to drop it without a word would
+		// hide that. 0 is allowed, and the write step leaves it out. The wear left must be above 0
+		// where it is noted: a tool or garment without any is gone.
+		for kind, g := range a.Goods.Rows() {
 			if strings.TrimSpace(string(kind)) == "" {
 				return fmt.Errorf("pg actors SaveSnapshot: id=%s has empty inventory item kind", a.ID)
 			}
-			if qty < 0 {
+			if g.Qty < 0 {
 				return fmt.Errorf("pg actors SaveSnapshot: id=%s inventory item=%s quantity=%d out of range (must be >= 0)",
-					a.ID, kind, qty)
+					a.ID, kind, g.Qty)
 			}
-		}
-		// Tool wear (LLM-330): entries must be positive — applyToolWear
-		// deletes at zero, so a non-positive entry is a mechanics bug. A
-		// wear entry for a kind with no inventory row is tolerated; it simply
-		// isn't persisted.
-		for kind, wear := range a.ToolWear {
-			if strings.TrimSpace(string(kind)) == "" {
-				return fmt.Errorf("pg actors SaveSnapshot: id=%s has empty tool-wear item kind", a.ID)
-			}
-			if wear <= 0 {
+			if g.ToolLeft < 0 {
 				return fmt.Errorf("pg actors SaveSnapshot: id=%s tool wear item=%s uses_left=%d out of range (must be > 0)",
-					a.ID, kind, wear)
+					a.ID, kind, g.ToolLeft)
 			}
-		}
-		// Garment wear (LLM-422): same positive invariant — applyGarmentWear
-		// deletes at zero, so a non-positive entry is a mechanics bug. A wear
-		// entry for a kind with no inventory row is tolerated; it simply isn't
-		// persisted.
-		for kind, wear := range a.GarmentWear {
-			if strings.TrimSpace(string(kind)) == "" {
-				return fmt.Errorf("pg actors SaveSnapshot: id=%s has empty garment-wear item kind", a.ID)
-			}
-			if wear <= 0 {
+			if g.GarmentLeft < 0 {
 				return fmt.Errorf("pg actors SaveSnapshot: id=%s garment wear item=%s worn_minutes_left=%d out of range (must be > 0)",
-					a.ID, kind, wear)
+					a.ID, kind, g.GarmentLeft)
 			}
 		}
 		// Relationships: peer key non-empty, no self-row (matches the
@@ -1986,42 +1967,21 @@ func (r *ActorsRepo) SaveSnapshot(ctx context.Context, tx sim.Tx, actors map[sim
 	// on the kind's in-use unit (LLM-330) — NULL when unworn; a wear
 	// entry without a live inventory row rides nothing and is dropped.
 	for _, a := range persisted {
-		for kind, qty := range a.Inventory {
+		for kind, qty := range a.Goods.Kinds() {
 			if qty == 0 {
 				continue
 			}
-			// Nullable-write idiom (village_objects precedent): nil interface
-			// → SQL NULL for ordinary stock / an unworn tool.
-			var usesLeft any
-			if wear, ok := a.ToolWear[kind]; ok && wear > 0 {
-				usesLeft = wear
-			}
-			// Garment wear (LLM-422): same nullable-write idiom on the sibling
-			// column. A kind is a tool OR a garment, never both, so at most one
-			// of these two is non-nil for any row.
-			var wornLeft any
-			if wear, ok := a.GarmentWear[kind]; ok && wear > 0 {
-				wornLeft = wear
-			}
-			// Who the good was bought of (LLM-1462). A seller with no time was bought of
-			// more than once.
-			var seller, boughtAt any
-			if p, ok := a.BoughtFrom[kind]; ok {
-				seller = p.Seller
-				if !p.At.IsZero() {
-					boughtAt = p.At
-				}
-			}
+			g := a.Goods.Row(kind)
 			if _, err := tx.Exec(ctx, upsertInventorySQLA,
-				string(a.ID),       // $1 actor_id
-				string(kind),       // $2 item_kind
-				qty,                // $3 quantity
-				usesLeft,           // $4 uses_left (nil → NULL)
-				wornLeft,           // $5 worn_minutes_left (nil → NULL)
-				a.WornSpares[kind], // $6 worn_spares (nil → NULL)
-				invGen,             // $7 snapshot_gen
-				seller,             // $8 bought_from (nil → NULL)
-				boughtAt,           // $9 bought_at (nil → NULL)
+				string(a.ID),                // $1 actor_id
+				string(kind),                // $2 item_kind
+				qty,                         // $3 quantity
+				nilOnZero(g.ToolLeft),       // $4 uses_left: NULL for ordinary stock and a tool like new
+				nilOnZero(g.GarmentLeft),    // $5 worn_minutes_left: the same for a garment
+				g.Spares,                    // $6 worn_spares (nil → NULL)
+				invGen,                      // $7 snapshot_gen
+				nilOnEmpty(g.Bought.Seller), // $8 bought_from
+				nilOnZeroTime(g.Bought.At),  // $9 bought_at: NULL too when he was bought of more than once
 			); err != nil {
 				return fmt.Errorf("pg actors SaveSnapshot: upsert inventory actor=%s item=%s: %w", a.ID, kind, err)
 			}
@@ -2380,7 +2340,7 @@ func validateFacing(facing string) (string, error) {
 // nilOnZero is the int64 sibling of nilOnEmpty — used for the
 // InsideRoomID 0-sentinel which maps to SQL NULL. RoomID's "0 when not
 // in a room" comment is documented at engine/sim/room.go.
-func nilOnZero(v int64) any {
+func nilOnZero[T int | int64](v T) any {
 	if v == 0 {
 		return nil
 	}

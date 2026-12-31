@@ -1076,8 +1076,8 @@ func formatCoins(n int) string {
 // Sorted by item kind for a deterministic response; always non-nil so it's []
 // not null.
 func pcInventoryEntries(st sim.PackState, tradeable map[sim.ItemKind]int, catalog map[sim.ItemKind]*sim.ItemKindDef, now time.Time) []pcInventoryEntry {
-	out := make([]pcInventoryEntry, 0, len(st.Inventory))
-	for kind, qty := range st.Inventory {
+	out := make([]pcInventoryEntry, 0, st.Goods.Len())
+	for kind, qty := range st.Goods.Kinds() {
 		e := pcInventoryEntry{ItemKind: string(kind), Quantity: qty, Tradeable: tradeable[kind], Actions: []string{}}
 		if def := catalog[kind]; def != nil {
 			e.DisplayLabel = def.DisplayLabel

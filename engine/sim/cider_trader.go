@@ -56,7 +56,7 @@ func dueCiderTrader(w *World, now time.Time) (errand *TradeErrand, purse int, ok
 		if !shortageKeeper(w, a) || !a.RestockPolicy.ProducesOrForages(CiderKeg) || !actorTendsPost(w, a, a.WorkStructureID) {
 			continue
 		}
-		if SpareQty(a.Inventory, SpokenFor(w.ItemKinds, w.Recipes, LiveBarterHolder(w, a)), CiderKeg) < 1 || !structureIDValid(w, VillageObjectID(a.WorkStructureID)) {
+		if SpareQty(a.Goods, SpokenFor(w.ItemKinds, w.Recipes, LiveBarterHolder(w, a)), CiderKeg) < 1 || !structureIDValid(w, VillageObjectID(a.WorkStructureID)) {
 			continue
 		}
 		if keeper == nil || a.ID < keeper.ID {
@@ -138,7 +138,7 @@ func followErrand(a *Actor) {
 		return
 	}
 	next := *vs.Trade.Then
-	next.ShipmentQty = a.Inventory[next.Good]
+	next.ShipmentQty = a.Goods.Count(next.Good)
 	if next.ShipmentQty <= 0 {
 		vs.Trade.Then = nil
 		return

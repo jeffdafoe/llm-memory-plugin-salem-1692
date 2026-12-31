@@ -260,10 +260,10 @@ func travelPack(w *World, a *Actor, nights int) []ActorInventoryRow {
 		}
 		return 0
 	}
-	for _, kind := range slices.Sorted(maps.Keys(a.Inventory)) {
+	for kind, held := range a.Goods.Kinds() {
 		def := w.ItemKinds[kind]
 		switch {
-		case def == nil || a.Inventory[kind] <= 0:
+		case def == nil || held <= 0:
 		case def.WearMinutes > 0 || def.HasCapability(CapabilityWarms):
 			out = append(out, ActorInventoryRow{ItemKind: string(kind), Quantity: 1})
 		case eases(kind) > 0 && !def.EatHereOnly() && !def.HasCapability("service"):
@@ -272,7 +272,7 @@ func travelPack(w *World, a *Actor, nights int) []ActorInventoryRow {
 	}
 	slices.SortStableFunc(food, func(x, y ItemKind) int { return cmp.Compare(eases(y), eases(x)) })
 	for left := nights * travelNightMeals; left > 0 && len(food) > 0; food = food[1:] {
-		qty := min(left, a.Inventory[food[0]])
+		qty := min(left, a.Goods.Count(food[0]))
 		out = append(out, ActorInventoryRow{ItemKind: string(food[0]), Quantity: qty})
 		left -= qty
 	}

@@ -142,7 +142,7 @@ func (tr *TradeErrand) CarterBuying() bool {
 // he turned out not to hold (the residue was gone when he got there) is marked
 // done and skipped. With no leg left the errand is Settled and the wind-down
 // prose takes over. Idempotent.
-func projectCarterLeg(tr *TradeErrand, carrying map[ItemKind]int) {
+func projectCarterLeg(tr *TradeErrand, carrying Goods) {
 	if tr == nil || !tr.Carter {
 		return
 	}
@@ -160,7 +160,7 @@ func projectCarterLeg(tr *TradeErrand, carrying map[ItemKind]int) {
 			continue
 		}
 		if !leg.Buy {
-			if held := carrying[leg.Good]; held <= 0 {
+			if held := carrying.Count(leg.Good); held <= 0 {
 				leg.Done = true
 				continue
 			} else if held < leg.Qty {
@@ -250,7 +250,7 @@ func residueSpare(w *World, holder *Actor, item ItemKind) int {
 		return 0
 	}
 	holder = withShelf(w, holder)
-	spare := SpareQty(holder.Inventory, SpokenFor(w.ItemKinds, w.Recipes, LiveBarterHolder(w, holder)), item)
+	spare := SpareQty(holder.Goods, SpokenFor(w.ItemKinds, w.Recipes, LiveBarterHolder(w, holder)), item)
 	if kindFoodOrDrink(def) {
 		spare -= carterLarderKeep // the makings claim's own food test: raw meat is category food with no Satisfies
 	}
@@ -268,7 +268,7 @@ func residueLots(w *World, floor int, now time.Time) []residueLot {
 		if !carterHolder(w, a) {
 			continue
 		}
-		for item := range a.Inventory {
+		for item := range a.Goods.Kinds() {
 			qty := residueSpare(w, a, item)
 			if qty <= 0 {
 				continue
@@ -317,7 +317,7 @@ func carterDemands(w *World) []carterDemand {
 			if e.Item == "" || !KindBarterable(w.ItemKinds[e.Item]) {
 				continue
 			}
-			held := a.Inventory[e.Item]
+			held := a.Goods.Count(e.Item)
 			floor := floors[e.Item]
 			if !RestockReorderThresholdMet(held, e.Cap(), w.Settings.RestockReorderPct, floor) {
 				continue
@@ -617,7 +617,7 @@ func advanceCarter(w *World, actor *Actor, now time.Time) {
 	}
 	leg := tr.CarterLeg()
 	if leg == nil {
-		projectCarterLeg(tr, actor.Inventory)
+		projectCarterLeg(tr, actor.Goods)
 		return
 	}
 	switch {
@@ -636,7 +636,7 @@ func advanceCarter(w *World, actor *Actor, now time.Time) {
 	default:
 		return
 	}
-	projectCarterLeg(tr, actor.Inventory)
+	projectCarterLeg(tr, actor.Goods)
 }
 
 // settleCarterBuyLeg is the mechanical buy: the carter counts out coin for the

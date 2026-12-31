@@ -8360,7 +8360,7 @@ func TestTradeCueOnlyForIdleProducerAtPost(t *testing.T) {
 					}
 					// Units held for Ready orders take no room under the cap (LLM-1252).
 					fitsCap := e.Cap() <= 0 || sim.UnreservedStock(snap.Orders, actorID, e.Item, a.Goods.Count(e.Item))+batchQty <= e.Cap()
-					if fitsCap && sim.HasProduceInputs(r, a.Goods.Counts()) {
+					if fitsCap && sim.HasProduceInputs(r, a.Goods) {
 						want = true // ≥1 craftable good — a producer with a real decision to grant (LLM-324)
 						break
 					}
@@ -8467,7 +8467,7 @@ func TestGoldensTradeCueOnlyCraftableGoods(t *testing.T) {
 				if fitsCap := cap <= 0 || sim.UnreservedStock(snap.Orders, actorID, it.itemKind, as.Goods.Count(it.itemKind))+batchQty <= cap; !fitsCap {
 					t.Errorf("scenario %q: trade cue lists %q but a whole batch overshoots the carry cap — the produce tool would reject it (LLM-324)", sc.name, it.itemKind)
 				}
-				if !sim.HasProduceInputs(r, as.Goods.Counts()) {
+				if !sim.HasProduceInputs(r, as.Goods) {
 					t.Errorf("scenario %q: trade cue lists %q with inputs short — the produce tool would reject it (LLM-324)", sc.name, it.itemKind)
 				}
 			}

@@ -270,7 +270,7 @@ func offerStockShortfalls(w *World, seller *Actor, lines []QuoteLine, consumerID
 		}
 		g := goodShortfall{
 			kind:     ln.ItemKind,
-			have:     seller.Inventory[ln.ItemKind],
+			have:     seller.Goods.Count(ln.ItemKind),
 			reserved: outstandingReadyOrderQty(w, seller.ID, ln.ItemKind),
 			needed:   ln.Qty * consumers,
 		}

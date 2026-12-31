@@ -110,7 +110,7 @@ type visitorPlanJSON struct {
 	// column) so a mid-visit redeploy resumes the traveler on the same errand rather than as
 	// a plain peddler.
 	Trade *tradeErrandJSON `json:"trade,omitempty"`
-	// Pack + purse — Actor.Inventory / Actor.Coins. The barter wares and coins the
+	// Pack + purse — Actor.Goods / Actor.Coins. The barter wares and coins the
 	// traveler pays for its room and trades on its circuit with.
 	Inventory map[string]int `json:"inventory,omitempty"`
 	Coins     int            `json:"coins,omitempty"`
@@ -242,8 +242,6 @@ func encodeVisitorPlan(a *sim.Actor) (string, error) {
 		SpendBudget:  &spendBudget,
 		KeptForBoard: vs.KeptForBoard,
 		WagesHeld:    vs.WagesHeld,
-		GarmentWear:  a.GarmentWear,
-		WornSpares:   a.WornSpares,
 	}
 	if vs.Trade != nil {
 		plan.Trade = encodeTradeErrand(vs.Trade)
@@ -267,10 +265,22 @@ func encodeVisitorPlan(a *sim.Actor) (string, error) {
 		}
 		plan.ReceivedFrom[string(aid)] = row
 	}
-	if len(a.Inventory) > 0 {
-		plan.Inventory = make(map[string]int, len(a.Inventory))
-		for kind, qty := range a.Inventory {
-			plan.Inventory[string(kind)] = qty
+	for kind, g := range a.Goods.Rows() {
+		if plan.Inventory == nil {
+			plan.Inventory = make(map[string]int, a.Goods.Len())
+		}
+		plan.Inventory[string(kind)] = g.Qty
+		if g.GarmentLeft > 0 {
+			if plan.GarmentWear == nil {
+				plan.GarmentWear = make(map[sim.ItemKind]int)
+			}
+			plan.GarmentWear[kind] = g.GarmentLeft
+		}
+		if len(g.Spares) > 0 {
+			if plan.WornSpares == nil {
+				plan.WornSpares = make(map[sim.ItemKind][]int)
+			}
+			plan.WornSpares[kind] = g.Spares
 		}
 	}
 	for _, ra := range a.RoomAccess {
@@ -381,14 +391,10 @@ func applyVisitorPlan(raw []byte, lv *sim.LoadedVisitor) error {
 		}
 		lv.VisitorState.WagesHeld[id] = held
 	}
-	if len(plan.Inventory) > 0 {
-		lv.Inventory = make(map[sim.ItemKind]int, len(plan.Inventory))
-		for kind, qty := range plan.Inventory {
-			lv.Inventory[sim.ItemKind(kind)] = qty
-		}
+	for name, qty := range plan.Inventory {
+		kind := sim.ItemKind(name)
+		lv.Goods.Restore(kind, sim.StoredGood{Qty: qty, GarmentLeft: plan.GarmentWear[kind], Spares: plan.WornSpares[kind]})
 	}
-	lv.GarmentWear = plan.GarmentWear
-	lv.WornSpares = plan.WornSpares
 	for _, g := range plan.RoomAccess {
 		if lv.RoomAccess == nil {
 			lv.RoomAccess = make(map[sim.RoomAccessKey]*sim.RoomAccess)

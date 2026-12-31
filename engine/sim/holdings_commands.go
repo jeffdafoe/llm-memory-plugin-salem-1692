@@ -99,7 +99,7 @@ func AdjustActorHoldings(id ActorID, coinsDelta int, itemDeltas []ActorInventory
 					return nil, ErrInvalidInventory
 				}
 				seen[kind] = true
-				newQty, err := addChecked(a.Inventory[kind], row.Quantity)
+				newQty, err := addChecked(a.Goods.Count(kind), row.Quantity)
 				if err != nil {
 					return nil, err
 				}
@@ -129,8 +129,8 @@ func AdjustActorHoldings(id ActorID, coinsDelta int, itemDeltas []ActorInventory
 				a.Goods.Set(c.kind, c.qty)
 			}
 
-			rows := make([]ActorInventoryRow, 0, len(a.Inventory))
-			for kind, qty := range a.Inventory {
+			rows := make([]ActorInventoryRow, 0, a.Goods.Len())
+			for kind, qty := range a.Goods.Kinds() {
 				rows = append(rows, ActorInventoryRow{ItemKind: string(kind), Quantity: qty})
 			}
 			sortInventoryRows(w, rows)

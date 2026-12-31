@@ -550,7 +550,7 @@ func buildWrightJobs(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.Act
 			label = obj.DisplayName
 		}
 		materials := sim.WrightMaterials(svc, wrightSettings(snap))
-		first, short := sim.ShortMaterial(actorSnap.Inventory, materials)
+		first, short := sim.ShortMaterial(actorSnap.Goods, materials)
 		if !short {
 			first = materials[0]
 		}
@@ -569,7 +569,7 @@ func buildWrightJobs(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.Act
 			Business:   label,
 			Material:   first.Kind,
 			Need:       first.Qty,
-			Have:       actorSnap.Inventory[first.Kind],
+			Have:       actorSnap.Goods.Count(first.Kind),
 			Noun:       orderCountNoun(snap, first.Kind, first.Qty),
 			Takes:      takes,
 			BalanceDue: sim.OrderBalanceDue(o),

@@ -291,13 +291,13 @@ func TestLanternItemActions(t *testing.T) {
 		st   sim.PackState
 		want []string
 	}{
-		{"no fuel", lantern, sim.PackState{Inventory: map[sim.ItemKind]int{sim.HornLanternKind: 1}}, []string{}},
-		{"a candle", lantern, sim.PackState{Inventory: withCandle}, []string{sim.ItemActionLight}},
+		{"no fuel", lantern, sim.PackState{Goods: sim.GoodsOf(map[sim.ItemKind]int{sim.HornLanternKind: 1})}, []string{}},
+		{"a candle", lantern, sim.PackState{Goods: sim.GoodsOf(withCandle)}, []string{sim.ItemActionLight}},
 		{"a stub", lantern, sim.PackState{LanternCandleLeft: time.Minute}, []string{sim.ItemActionLight}},
-		{"lit", lantern, sim.PackState{Inventory: withCandle, LanternLitUntil: lanternNow.Add(time.Minute)}, []string{sim.ItemActionPutOut}},
-		{"burned out", lantern, sim.PackState{Inventory: withCandle, LanternLitUntil: lanternNow}, []string{sim.ItemActionLight}},
-		{"candle row", candle, sim.PackState{Inventory: withCandle}, []string{}},
-		{"another light good", &sim.ItemKindDef{Name: "rushlight", Capabilities: []string{sim.CapabilityLight}}, sim.PackState{Inventory: withCandle}, []string{}},
+		{"lit", lantern, sim.PackState{Goods: sim.GoodsOf(withCandle), LanternLitUntil: lanternNow.Add(time.Minute)}, []string{sim.ItemActionPutOut}},
+		{"burned out", lantern, sim.PackState{Goods: sim.GoodsOf(withCandle), LanternLitUntil: lanternNow}, []string{sim.ItemActionLight}},
+		{"candle row", candle, sim.PackState{Goods: sim.GoodsOf(withCandle)}, []string{}},
+		{"another light good", &sim.ItemKindDef{Name: "rushlight", Capabilities: []string{sim.CapabilityLight}}, sim.PackState{Goods: sim.GoodsOf(withCandle)}, []string{}},
 	}
 	for _, c := range cases {
 		if got := sim.ItemActions(c.def, c.st, lanternNow); !slices.Equal(got, c.want) {

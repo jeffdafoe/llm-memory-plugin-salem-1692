@@ -263,7 +263,7 @@ func settleCompletedLabor(w *World, offer *LaborOffer, now time.Time) {
 		worker.Coins <= math.MaxInt-offer.Reward
 	if canPay {
 		for _, ri := range offer.RewardItems {
-			if worker.Inventory[ri.Kind] > math.MaxInt-ri.Qty {
+			if worker.Goods.Count(ri.Kind) > math.MaxInt-ri.Qty {
 				canPay = false
 				break
 			}

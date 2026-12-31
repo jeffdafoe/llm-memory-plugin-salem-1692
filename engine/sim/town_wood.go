@@ -92,7 +92,7 @@ func townWoodWanted(w *World, c *Cart, now time.Time) townWoodPurchase {
 	}
 	// All that he owns, on his shelf too: he may be out.
 	whole := withShelf(w, seller)
-	spare := SpareQty(whole.Inventory, SpokenFor(w.ItemKinds, w.Recipes, LiveBarterHolder(w, whole)), FirewoodItemKind)
+	spare := SpareQty(whole.Goods, SpokenFor(w.ItemKinds, w.Recipes, LiveBarterHolder(w, whole)), FirewoodItemKind)
 	// The reserve of the chest is for the town's repairs.
 	pays := (w.Environment.TownChest - max(w.Settings.PublicWorksChestReserve, 0) - CartLoadFee) / unit
 	qty := min(w.Settings.TownWoodFull-have, spare, pays)

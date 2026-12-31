@@ -3365,7 +3365,7 @@ func snapshotActor(a *Actor, atTick uint64, degeneracyEnabled bool) *ActorSnapsh
 		degenStage = DegeneracyNone
 	}
 	var hash uint64
-	for _, q := range a.Inventory {
+	for _, q := range a.Goods.Kinds() {
 		hash += uint64(q)
 	}
 	needsCopy := make(map[NeedKey]int, len(a.Needs))

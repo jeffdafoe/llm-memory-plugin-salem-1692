@@ -30,10 +30,10 @@ func recordVisitorProvenance(from, to *Actor, kind ItemKind, qty int) {
 		if to.VisitorState == nil {
 			debitVisitorProvenance(from.VisitorState, to.ID, kind, qty)
 		}
-		clampVisitorProvenance(from.VisitorState, kind, from.Inventory[kind])
+		clampVisitorProvenance(from.VisitorState, kind, from.Goods.Count(kind))
 	}
 	if to.VisitorState != nil {
-		clampVisitorProvenance(to.VisitorState, kind, to.Inventory[kind]-qty)
+		clampVisitorProvenance(to.VisitorState, kind, to.Goods.Count(kind)-qty)
 		if from.VisitorState == nil {
 			creditVisitorProvenance(to.VisitorState, from.ID, kind, qty)
 		}
@@ -64,9 +64,9 @@ func recordConsumeNowProvenance(seller, buyer, consumer *Actor, kind ItemKind, e
 	if kept > 0 && buyer.VisitorState == nil {
 		debitVisitorProvenance(seller.VisitorState, buyer.ID, kind, kept)
 	}
-	clampVisitorProvenance(seller.VisitorState, kind, seller.Inventory[kind])
+	clampVisitorProvenance(seller.VisitorState, kind, seller.Goods.Count(kind))
 	if kept > 0 && buyer.VisitorState != nil {
-		clampVisitorProvenance(buyer.VisitorState, kind, buyer.Inventory[kind]-kept)
+		clampVisitorProvenance(buyer.VisitorState, kind, buyer.Goods.Count(kind)-kept)
 	}
 }
 

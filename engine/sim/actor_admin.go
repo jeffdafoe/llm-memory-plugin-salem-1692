@@ -536,8 +536,8 @@ func GetActorInventory(id ActorID) Command {
 			if err != nil {
 				return nil, err
 			}
-			rows := make([]ActorInventoryRow, 0, len(a.Inventory))
-			for kind, qty := range a.Inventory {
+			rows := make([]ActorInventoryRow, 0, a.Goods.Len())
+			for kind, qty := range a.Goods.Kinds() {
 				rows = append(rows, ActorInventoryRow{ItemKind: string(kind), Quantity: qty})
 			}
 			sortInventoryRows(w, rows)

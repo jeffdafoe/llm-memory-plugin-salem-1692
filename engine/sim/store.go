@@ -45,11 +45,7 @@ type objectStoreJSON struct {
 
 // MarshalJSON writes the shelf for its column.
 func (s ObjectStore) MarshalJSON() ([]byte, error) {
-	row := objectStoreJSON{Owner: s.Owner, Goods: s.Goods.Rows()}
-	if row.Goods == nil {
-		row.Goods = map[ItemKind]StoredGood{} // {} and not null
-	}
-	return json.Marshal(row)
+	return json.Marshal(objectStoreJSON{Owner: s.Owner, Goods: s.Goods.Rows()})
 }
 
 // UnmarshalJSON reads what MarshalJSON wrote.
@@ -290,7 +286,7 @@ func takenAlong(w *World, a *Actor) map[ItemKind]int {
 		if r := w.Recipes[kind]; price <= 0 && r != nil {
 			price = float64(r.WholesalePrice)
 		}
-		spare := SpareQty(a.Inventory, spokenFor, kind)
+		spare := SpareQty(a.Goods, spokenFor, kind)
 		if price > 0 && spare > 0 && KindBarterable(w.ItemKinds[kind]) && FirstHandSupplier(w.VillageObjects, a.WorkStructureID, a.RestockPolicy, kind) {
 			wares = append(wares, ware{kind, spare, price})
 		}

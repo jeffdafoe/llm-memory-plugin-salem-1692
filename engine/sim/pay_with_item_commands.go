@@ -1676,7 +1676,7 @@ func runPayWithItemFastPath(
 				noteOutOfStock(w, buyer.ID, seller.ID, ln.ItemKind, at)
 				return nil, fmt.Errorf(
 					"%s doesn't have enough %s (have %d, reserved %d, need %d)",
-					seller.DisplayName, ln.ItemKind, seller.Inventory[ln.ItemKind], reserved, need,
+					seller.DisplayName, ln.ItemKind, seller.Goods.Count(ln.ItemKind), reserved, need,
 				)
 			}
 			// LLM-1255: the take re-checks what the seller keeps for use, as
@@ -1703,7 +1703,7 @@ func runPayWithItemFastPath(
 			noteOutOfStock(w, buyer.ID, seller.ID, kind, at)
 			return nil, fmt.Errorf(
 				"%s doesn't have enough %s (have %d, reserved %d, need %d)",
-				seller.DisplayName, kind, seller.Inventory[kind], reserved, needed,
+				seller.DisplayName, kind, seller.Goods.Count(kind), reserved, needed,
 			)
 		}
 		// LLM-1255: as the bundle arm above.
@@ -1735,7 +1735,7 @@ func runPayWithItemFastPath(
 				seller.DisplayName,
 			)
 		}
-		if seller.Inventory[MendThreadKind] < MendThreadPerMend {
+		if seller.Goods.Count(MendThreadKind) < MendThreadPerMend {
 			return nil, fmt.Errorf(
 				"%s has no thread to mend with right now — try again once they've restocked.",
 				seller.DisplayName,
@@ -2276,7 +2276,7 @@ func acceptPendingOffer(w *World, seller *Actor, entry *PayLedgerEntry, at time.
 		// subtract Ready-Order obligations on this seller+item so
 		// two pending offers against the same physical stock cannot
 		// both accept. See outstandingReadyOrderQty in order.go.
-		have := seller.Inventory[entry.ItemKind]
+		have := seller.Goods.Count(entry.ItemKind)
 		reserved := outstandingReadyOrderQty(w, seller.ID, entry.ItemKind)
 		// LLM-338: a stock shortfall on a good the seller MAKES is a commission,
 		// not a dead-end — accept it and let commitPayTransfer mint a deferred
@@ -2323,7 +2323,7 @@ func acceptPendingOffer(w *World, seller *Actor, entry *PayLedgerEntry, at time.
 		if !ActorIsMender(w.VillageObjects, StructureID(seller.WorkStructureID)) {
 			return finalizePayLedgerTerminal(w, entry, PayTerminalStateFailedUnavailable, "", at), nil
 		}
-		if seller.Inventory[MendThreadKind] < MendThreadPerMend {
+		if seller.Goods.Count(MendThreadKind) < MendThreadPerMend {
 			if viaAcceptTool {
 				return entry.State, ModelFacingError{Msg: fmt.Sprintf(
 					"You have no %s to mend with — buy some before taking mending work.", MendThreadKind)}
@@ -2634,10 +2634,10 @@ func CounterPay(callerID ActorID, ledgerID LedgerID, counterAmount int, counterP
 			if buyer := w.Actors[entry.BuyerID]; buyer != nil {
 				for _, short := range spokenForShortfall(w, buyer, resolvedCounterItems) {
 					spokenFor := SpokenFor(w.ItemKinds, w.Recipes, LiveBarterHolder(w, buyer))
-					if held := buyer.Inventory[short.Kind]; held >= short.Qty {
+					if held := buyer.Goods.Count(short.Kind); held >= short.Qty {
 						return nil, fmt.Errorf(
 							"%s can spare only %d of their %s — %s. Counter for goods they can spare, or coins.",
-							buyer.DisplayName, SpareQty(buyer.Inventory, spokenFor, short.Kind), countGood(w.ItemKinds, short.Kind, held),
+							buyer.DisplayName, SpareQty(buyer.Goods, spokenFor, short.Kind), countGood(w.ItemKinds, short.Kind, held),
 							theirSpokenForClause(spokenFor[short.Kind]),
 						)
 					}
@@ -2933,7 +2933,7 @@ func reversePaySettleSteer(
 // another keeper on the route, and she is a seller, not a buyer.
 func traderHasNone(buyer, seller *Actor, kind ItemKind) (none, soldOut bool) {
 	tr := ActorTradeErrand(seller)
-	if tr == nil || buyer == nil || seller.Inventory[kind] > 0 {
+	if tr == nil || buyer == nil || seller.Goods.Count(kind) > 0 {
 		return false, false
 	}
 	if tr.Carter {
@@ -2975,7 +2975,7 @@ func counterpartyCanSupply(w *World, seller *Actor, kind ItemKind) bool {
 	if ActorIsDistributor(w.VillageObjects, seller.WorkStructureID) {
 		return true
 	}
-	return seller.Inventory[kind] > 0
+	return seller.Goods.Count(kind) > 0
 }
 
 // findAutoMatchQuote returns the id of an open quote a bare (quote_id-less)
@@ -3204,7 +3204,7 @@ func spokenForShortfall(w *World, holder *Actor, payItems []ItemKindQty) []ItemK
 	spokenFor := SpokenFor(w.ItemKinds, w.Recipes, LiveBarterHolder(w, holder))
 	var short []ItemKindQty
 	for _, pi := range payItems {
-		if SpareQty(holder.Inventory, spokenFor, pi.Kind) < pi.Qty {
+		if SpareQty(holder.Goods, spokenFor, pi.Kind) < pi.Qty {
 			short = append(short, pi)
 		}
 	}
@@ -3244,7 +3244,7 @@ func payOfferShortfall(w *World, buyer, seller *Actor, entry *PayLedgerEntry) er
 	}
 	spokenFor := SpokenFor(w.ItemKinds, w.Recipes, LiveBarterHolder(w, buyer))
 	for _, pi := range entry.PayItems {
-		held := buyer.Inventory[pi.Kind]
+		held := buyer.Goods.Count(pi.Kind)
 		if held < pi.Qty {
 			player := fmt.Sprintf("you carry no %s.", goodNoun(w.ItemKinds, pi.Kind, 2))
 			if held > 0 {
@@ -3255,7 +3255,7 @@ func payOfferShortfall(w *World, buyer, seller *Actor, entry *PayLedgerEntry) er
 				countGood(w.ItemKinds, pi.Kind, pi.Qty), held,
 			), player)
 		}
-		if spare := SpareQty(buyer.Inventory, spokenFor, pi.Kind); spare < pi.Qty {
+		if spare := SpareQty(buyer.Goods, spokenFor, pi.Kind); spare < pi.Qty {
 			return forPlayer(fmt.Errorf(
 				"you can spare only %d of your %s — %s. Offer goods you can spare.",
 				spare, countGood(w.ItemKinds, pi.Kind, held), spokenForClause(spokenFor[pi.Kind]),
@@ -3855,18 +3855,18 @@ func preflightBundleEntry(w *World, buyer, seller *Actor, entry *PayLedgerEntry)
 	}
 	for _, ln := range entry.Lines {
 		need := ln.Qty * len(recipients)
-		if have := seller.Inventory[ln.ItemKind]; have < need {
+		if have := seller.Goods.Count(ln.ItemKind); have < need {
 			return fmt.Errorf("commitPayTransfer: ledger %d bundle needs %d %s, seller %q has %d", entry.ID, need, ln.ItemKind, seller.ID, have)
 		}
 		if entry.ConsumeNow {
 			// The buyer gets what the others cannot eat, at most all of it.
-			if _, err := addChecked(buyer.Inventory[ln.ItemKind], need); err != nil {
+			if _, err := addChecked(buyer.Goods.Count(ln.ItemKind), need); err != nil {
 				return fmt.Errorf("commitPayTransfer: ledger %d bundle would overflow buyer %q %s", entry.ID, buyer.ID, ln.ItemKind)
 			}
 			continue
 		}
 		for _, r := range recipients {
-			if _, err := addChecked(r.Inventory[ln.ItemKind], ln.Qty); err != nil {
+			if _, err := addChecked(r.Goods.Count(ln.ItemKind), ln.Qty); err != nil {
 				return fmt.Errorf("commitPayTransfer: ledger %d bundle would overflow %q %s", entry.ID, r.ID, ln.ItemKind)
 			}
 		}
@@ -4206,11 +4206,11 @@ func commitPayTransfer(
 		totals[pi.Kind] = next
 	}
 	for kind, qty := range totals {
-		have := buyer.Inventory[kind]
+		have := buyer.Goods.Count(kind)
 		if have < qty {
 			return payTransferOutcome{}, fmt.Errorf("commitPayTransfer: buyer %q lacks %d %s mid-commit (have %d)", buyer.ID, qty, kind, have)
 		}
-		if _, err := addChecked(seller.Inventory[kind], qty); err != nil {
+		if _, err := addChecked(seller.Goods.Count(kind), qty); err != nil {
 			return payTransferOutcome{}, fmt.Errorf("commitPayTransfer: seller %q %s balance would overflow", seller.ID, kind)
 		}
 	}
@@ -4360,7 +4360,7 @@ func commitPayTransfer(
 			totalKept += entry.Qty - eat
 		}
 		if totalKept > 0 {
-			if _, err := addChecked(buyer.Inventory[entry.ItemKind], totalKept); err != nil {
+			if _, err := addChecked(buyer.Goods.Count(entry.ItemKind), totalKept); err != nil {
 				return payTransferOutcome{}, fmt.Errorf("commitPayTransfer: buyer %q %s balance would overflow pocketing surplus", buyer.ID, entry.ItemKind)
 			}
 		}
@@ -4641,7 +4641,7 @@ func deliverBundleLines(w *World, buyer, seller *Actor, entry *PayLedgerEntry, c
 				totalKept += ln.Qty - eat
 			}
 			if totalKept > 0 {
-				if _, err := addChecked(buyer.Inventory[ln.ItemKind], totalKept); err != nil {
+				if _, err := addChecked(buyer.Goods.Count(ln.ItemKind), totalKept); err != nil {
 					return payTransferOutcome{}, fmt.Errorf("deliverBundleLines: buyer %q %s balance would overflow pocketing surplus", buyer.ID, ln.ItemKind)
 				}
 			}

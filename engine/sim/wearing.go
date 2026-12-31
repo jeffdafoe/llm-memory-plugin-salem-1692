@@ -50,7 +50,7 @@ func refuseItemAction(msg string) error { return &itemActionError{msg: msg} }
 // are the player's camp, filled by WithCamp where the objects are at hand;
 // without it no ward action is offered.
 type PackState struct {
-	Inventory         map[ItemKind]int
+	Goods             Goods
 	Wearing           []ItemKind
 	LanternLitUntil   time.Time
 	LanternCandleLeft time.Duration
@@ -60,12 +60,12 @@ type PackState struct {
 
 // PackState returns the actor's pack state.
 func (a *Actor) PackState() PackState {
-	return PackState{Inventory: a.Inventory, Wearing: a.Wearing, LanternLitUntil: a.LanternLitUntil, LanternCandleLeft: a.LanternCandleLeft}
+	return PackState{Goods: a.Goods, Wearing: a.Wearing, LanternLitUntil: a.LanternLitUntil, LanternCandleLeft: a.LanternCandleLeft}
 }
 
 // PackState returns the snapshot's pack state.
 func (s *ActorSnapshot) PackState() PackState {
-	return PackState{Inventory: s.Inventory, Wearing: s.Wearing, LanternLitUntil: s.LanternLitUntil, LanternCandleLeft: s.LanternCandleLeft}
+	return PackState{Goods: s.Goods, Wearing: s.Wearing, LanternLitUntil: s.LanternLitUntil, LanternCandleLeft: s.LanternCandleLeft}
 }
 
 // ItemActions lists the actions open on one pack row: the good's catalog
@@ -94,7 +94,7 @@ func ItemActions(def *ItemKindDef, st PackState, now time.Time) []string {
 	if isLantern(def) {
 		if st.LanternLitUntil.After(now) {
 			actions = append(actions, ItemActionPutOut)
-		} else if st.LanternCandleLeft > 0 || st.Inventory[TallowCandleKind] > 0 {
+		} else if st.LanternCandleLeft > 0 || st.Goods.Count(TallowCandleKind) > 0 {
 			actions = append(actions, ItemActionLight)
 		}
 	}

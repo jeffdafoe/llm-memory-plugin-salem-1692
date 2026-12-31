@@ -34,8 +34,8 @@ type RecallPurchase struct {
 // "of Prudence Ward" when he bought it at more than one time, or "" when the engine has
 // nothing to say.
 func purchaseOf(snap *sim.Snapshot, a *sim.ActorSnapshot, kind sim.ItemKind) string {
-	p, ok := a.BoughtFrom[kind]
-	if !ok || a.Inventory[kind] <= 0 || a.VisitorState != nil || a.RestockPolicy.Manages(kind) {
+	p, ok := a.Goods.BoughtOf(kind)
+	if !ok || a.Goods.Count(kind) <= 0 || a.VisitorState != nil || a.RestockPolicy.Manages(kind) {
 		return ""
 	}
 	seller := sanitizeInline(p.Seller)
@@ -100,8 +100,10 @@ func BuildRecallPurchases(snap *sim.Snapshot, subjectID sim.ActorID) []RecallPur
 		return nil
 	}
 	var kinds []sim.ItemKind
-	for kind := range a.BoughtFrom {
-		kinds = append(kinds, kind)
+	for kind := range a.Goods.Kinds() {
+		if _, known := a.Goods.BoughtOf(kind); known {
+			kinds = append(kinds, kind)
+		}
 	}
 	sort.Slice(kinds, func(i, j int) bool {
 		li, lj := itemDisplayLabel(snap, kinds[i]), itemDisplayLabel(snap, kinds[j])
@@ -122,7 +124,7 @@ func BuildRecallPurchases(snap *sim.Snapshot, subjectID sim.ActorID) []RecallPur
 }
 
 func recallPurchase(snap *sim.Snapshot, a *sim.ActorSnapshot, kind sim.ItemKind, of string) RecallPurchase {
-	qty := a.Inventory[kind]
+	qty := a.Goods.Count(kind)
 	label := itemDisplayLabel(snap, kind)
 	names := []string{strings.ReplaceAll(string(kind), "_", " "), label}
 	noun := label

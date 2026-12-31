@@ -68,8 +68,8 @@ func kindSatisfiesHunger(def *ItemKindDef) bool {
 // one answer from the same facts — the shared-predicate posture wearsGarments
 // takes for the same reason.
 type BarterHolder struct {
-	Policy    *RestockPolicy
-	Inventory map[ItemKind]int
+	Policy *RestockPolicy
+	Goods  Goods
 	// Stockholder marks the two roles whose held goods are SALE STOCK, not
 	// things they use — the distributor and a visitor on a trade errand (the
 	// factor). Exactly the actorWearsGarments exclusion (garment_wear.go): their
@@ -92,7 +92,7 @@ func LiveBarterHolder(w *World, a *Actor) BarterHolder {
 	}
 	return BarterHolder{
 		Policy:        a.RestockPolicy,
-		Inventory:     a.Inventory,
+		Goods:         a.Goods,
 		Stockholder:   ActorHasTradeErrand(a) || ActorIsDistributor(w.VillageObjects, a.WorkStructureID),
 		UpkeepShovels: liveFarmUpkeepReserve(w, a),
 		Owed:          ReadyOrderQtyBySeller(w.Orders, a.ID),
@@ -108,7 +108,7 @@ func SnapshotBarterHolder(snap *Snapshot, id ActorID, a *ActorSnapshot) BarterHo
 	}
 	return BarterHolder{
 		Policy:        a.RestockPolicy,
-		Inventory:     a.Inventory,
+		Goods:         a.Goods,
 		Stockholder:   (a.VisitorState != nil && a.VisitorState.Trade != nil) || ActorIsDistributor(snap.VillageObjects, a.WorkStructureID),
 		UpkeepShovels: a.FarmUpkeepReserve,
 		Owed:          ReadyOrderQtyBySeller(snap.Orders, id),
@@ -146,7 +146,7 @@ type SpokenForClaim struct {
 func SpokenFor(kinds map[ItemKind]*ItemKindDef, recipes map[ItemKind]*ItemRecipe, h BarterHolder) map[ItemKind]SpokenForClaim {
 	out := keptForUse(kinds, recipes, h)
 	for kind, owed := range h.Owed {
-		held := h.Inventory[kind]
+		held := h.Goods.Count(kind)
 		owed = min(owed, held)
 		if owed <= 0 {
 			continue
@@ -210,7 +210,7 @@ func SpokenFor(kinds map[ItemKind]*ItemKindDef, recipes map[ItemKind]*ItemRecipe
 // exactly what a coin-broke maker should be putting up. Nor does anything the
 // policy does not cover (a laborer's loaf, a found pelt).
 func keptForUse(kinds map[ItemKind]*ItemKindDef, recipes map[ItemKind]*ItemRecipe, h BarterHolder) map[ItemKind]SpokenForClaim {
-	if h.Stockholder || len(h.Inventory) == 0 {
+	if h.Stockholder || h.Goods.Len() == 0 {
 		return nil
 	}
 	var out map[ItemKind]SpokenForClaim
@@ -230,7 +230,7 @@ func keptForUse(kinds map[ItemKind]*ItemKindDef, recipes map[ItemKind]*ItemRecip
 	}
 	floors := ReorderFloors(recipes, h.Policy)
 	for _, e := range EffectiveBuyEntries(recipes, h.Policy) {
-		held := h.Inventory[e.Item]
+		held := h.Goods.Count(e.Item)
 		if held <= 0 {
 			continue
 		}
@@ -248,7 +248,7 @@ func keptForUse(kinds map[ItemKind]*ItemKindDef, recipes map[ItemKind]*ItemRecip
 		}
 		claim(e.Item, reserve, SpokenForMakings)
 	}
-	for kind, held := range h.Inventory {
+	for kind, held := range h.Goods.Kinds() {
 		if held > 0 && GarmentWearMinutes(kinds, kind) > 0 {
 			claim(kind, 1, SpokenForGarment)
 		}
@@ -259,7 +259,7 @@ func keptForUse(kinds map[ItemKind]*ItemKindDef, recipes map[ItemKind]*ItemRecip
 	// difference"), the LLM-646 held-goods walk with no claim to stop it.
 	claim(ShovelItemKind, h.UpkeepShovels, SpokenForUpkeep)
 	for kind, c := range out {
-		if held := h.Inventory[kind]; c.Qty > held {
+		if held := h.Goods.Count(kind); c.Qty > held {
 			c.Qty = held // a garment that is also a buy line can't reserve more than is held
 			out[kind] = c
 		}
@@ -305,8 +305,8 @@ func kindFoodOrDrink(def *ItemKindDef) bool {
 // SpareQty is how many units of kind the holder could put up in a bundle: held
 // less SpokenFor, never negative. spokenFor is the map SpokenFor returned for
 // this holder (nil is fine — nothing reserved).
-func SpareQty(inventory map[ItemKind]int, spokenFor map[ItemKind]SpokenForClaim, kind ItemKind) int {
-	spare := inventory[kind] - spokenFor[kind].Qty
+func SpareQty(goods Goods, spokenFor map[ItemKind]SpokenForClaim, kind ItemKind) int {
+	spare := goods.Count(kind) - spokenFor[kind].Qty
 	if spare < 0 {
 		return 0
 	}
@@ -319,10 +319,10 @@ func SpareQty(inventory map[ItemKind]int, spokenFor map[ItemKind]SpokenForClaim,
 // it does not offer what resolvePayItems and payOfferShortfall refuse.
 func TradeableUnits(kinds map[ItemKind]*ItemKindDef, recipes map[ItemKind]*ItemRecipe, h BarterHolder) map[ItemKind]int {
 	spokenFor := SpokenFor(kinds, recipes, h)
-	out := make(map[ItemKind]int, len(h.Inventory))
-	for kind := range h.Inventory {
+	out := make(map[ItemKind]int, h.Goods.Len())
+	for kind := range h.Goods.Kinds() {
 		if def := kinds[kind]; def != nil && KindBarterable(def) {
-			out[kind] = SpareQty(h.Inventory, spokenFor, kind)
+			out[kind] = SpareQty(h.Goods, spokenFor, kind)
 		}
 	}
 	return out
@@ -352,8 +352,8 @@ func TradeableUnits(kinds map[ItemKind]*ItemKindDef, recipes map[ItemKind]*ItemR
 // not restocking the same line of stock).
 func HoldsBarterableGoodsExcept(kinds map[ItemKind]*ItemKindDef, recipes map[ItemKind]*ItemRecipe, h BarterHolder, except ItemKind) bool {
 	spokenFor := SpokenFor(kinds, recipes, h)
-	for item, qty := range h.Inventory {
-		if qty > 0 && item != except && KindBarterable(kinds[item]) && SpareQty(h.Inventory, spokenFor, item) > 0 {
+	for item, qty := range h.Goods.Kinds() {
+		if qty > 0 && item != except && KindBarterable(kinds[item]) && SpareQty(h.Goods, spokenFor, item) > 0 {
 			return true
 		}
 	}

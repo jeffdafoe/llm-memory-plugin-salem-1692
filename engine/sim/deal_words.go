@@ -91,7 +91,7 @@ func DealWordsFor(w *World, ledgerID LedgerID, say string) DealWords {
 			}
 		}
 	}
-	for kind, qty := range seller.Inventory {
+	for kind, qty := range seller.Goods.Kinds() {
 		if qty <= 0 || inDeal[kind] {
 			continue
 		}

@@ -86,14 +86,23 @@ func (g Goods) Kinds() iter.Seq2[ItemKind, int] {
 	}
 }
 
-// Counts is a copy of the counts, for what goes over the wire or into a test's message. nil
-// when there is nothing.
-func (g Goods) Counts() map[ItemKind]int {
-	if len(g.Inventory) == 0 {
-		return nil
-	}
-	return maps.Clone(g.Inventory)
+// Counts is a copy of the counts, never nil: for what goes over the wire, and for whoever
+// reckons on with them.
+func (g Goods) Counts() Counts {
+	out := make(Counts, len(g.Inventory))
+	maps.Copy(out, g.Inventory)
+	return out
 }
+
+// Counts is how many of each kind, reckoned by somebody: what a pack would have after two more
+// batches. It is not a pack, and nothing in it is anybody's.
+type Counts map[ItemKind]int
+
+// Count is how many of kind there are.
+func (c Counts) Count(kind ItemKind) int { return c[kind] }
+
+// Stock is what can say how many of a kind there are: a pack, or Counts.
+type Stock interface{ Count(kind ItemKind) int }
 
 // Worn is the wear left on the unit of kind in use, 0 when there is none or it is like new,
 // and on each worn spare.
@@ -115,11 +124,8 @@ func (g Goods) Row(kind ItemKind) StoredGood {
 		Spares: slices.Clone(g.WornSpares[kind]), Bought: g.BoughtFrom[kind]}
 }
 
-// Rows is all of it by kind, to be written as JSON or compared. nil when there is nothing.
+// Rows is all of it by kind, to be written as JSON or compared. It is never nil.
 func (g Goods) Rows() map[ItemKind]StoredGood {
-	if len(g.Inventory) == 0 {
-		return nil
-	}
 	rows := make(map[ItemKind]StoredGood, len(g.Inventory))
 	for kind := range g.Inventory {
 		rows[kind] = g.Row(kind)

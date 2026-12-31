@@ -603,7 +603,7 @@ func itemEasesNeed(def *ItemKindDef, need NeedKey) bool {
 // on the immediate hit — the own-stock arm of resolvability. Mirrors perception's
 // gatherOwnStock magnitude read (itemNeedMagnitude).
 func actorCarriesSatisfier(w *World, a *Actor, need NeedKey) bool {
-	for kind, qty := range a.Inventory {
+	for kind, qty := range a.Goods.Kinds() {
 		if qty > 0 && itemEasesNeed(w.ItemKinds[kind], need) {
 			return true
 		}
@@ -627,7 +627,7 @@ func affordableConsumableVendorExists(w *World, a *Actor, need NeedKey) bool {
 			continue
 		}
 		vendor = withShelf(w, vendor)
-		for kind, qty := range vendor.Inventory {
+		for kind, qty := range vendor.Goods.Kinds() {
 			if qty <= 0 || !itemEasesNeed(w.ItemKinds[kind], need) {
 				continue
 			}

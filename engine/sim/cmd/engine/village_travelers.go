@@ -68,7 +68,7 @@ func travelersIn(snap *sim.Snapshot) wire.Travelers {
 	}
 	for _, a := range snap.Actors {
 		if a.Guest != nil {
-			guest(a.Guest, a.BareName(), a.Kind, false, purseForTheWire(&sim.Purse{Coins: a.Coins, Goods: a.Inventory}))
+			guest(a.Guest, a.BareName(), a.Kind, false, purseForTheWire(&sim.Purse{Coins: a.Coins, Goods: a.Goods.Counts()}))
 		}
 	}
 	slices.SortFunc(t.Guests, func(a, b wire.Traveler) int {

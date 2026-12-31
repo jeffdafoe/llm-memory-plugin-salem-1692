@@ -867,16 +867,12 @@ type LoadedVisitor struct {
 	VisitorState      *VisitorState
 
 	// Day-plan mutable state (LLM-373), restored from the plan jsonb onto the
-	// rebuilt Actor: the pack (Inventory) and purse (Coins) the traveler carries,
-	// and any booked-room RoomAccess grant. nil Inventory / RoomAccess mean the
-	// traveler carried nothing / had no room — rehydrate seeds an empty map.
-	Inventory  map[ItemKind]int
+	// rebuilt Actor: the pack (Goods) and purse (Coins) the traveler carries,
+	// and any booked-room RoomAccess grant. An empty RoomAccess means that
+	// he had no room — rehydrate seeds an empty map.
+	Goods      Goods
 	Coins      int
 	RoomAccess map[RoomAccessKey]*RoomAccess
-
-	// The wear on the garments and tools in the pack (LLM-1192).
-	GarmentWear map[ItemKind]int
-	WornSpares  map[ItemKind][]int
 }
 
 // cloneVisitorState deep-copies a VisitorState pointer. The scalar fields

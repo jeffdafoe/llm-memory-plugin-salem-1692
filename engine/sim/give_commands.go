@@ -220,7 +220,7 @@ func GiveItems(
 func giftShortfall(w *World, giver *Actor, items []ItemKindQty) error {
 	owed := ReadyOrderQtyBySeller(w.Orders, giver.ID)
 	for _, it := range items {
-		held := giver.Inventory[it.Kind]
+		held := giver.Goods.Count(it.Kind)
 		if held < it.Qty {
 			return errors.New("you don't hold all of those goods to give — check your pack.")
 		}

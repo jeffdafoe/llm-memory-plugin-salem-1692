@@ -138,8 +138,8 @@ func SendAway(id ActorID, coins int, goods []ActorInventoryRow, now time.Time) C
 			if take[kind] != 0 || row.Quantity <= 0 {
 				return nil, ErrInvalidInventory
 			}
-			if row.Quantity > a.Inventory[kind] {
-				return nil, fmt.Errorf("%w: %d %s of %d", ErrHoldingsUnderflow, row.Quantity, kind, a.Inventory[kind])
+			if row.Quantity > a.Goods.Count(kind) {
+				return nil, fmt.Errorf("%w: %d %s of %d", ErrHoldingsUnderflow, row.Quantity, kind, a.Goods.Count(kind))
 			}
 			take[kind] = row.Quantity
 		}
@@ -240,7 +240,7 @@ func BringBack(id ActorID, now time.Time) Command {
 			return nil, ErrHoldingsOverflow
 		}
 		for _, g := range a.Away.Pack {
-			if a.Inventory[g.Kind] > math.MaxInt16-g.Qty {
+			if a.Goods.Count(g.Kind) > math.MaxInt16-g.Qty {
 				return nil, ErrHoldingsOverflow
 			}
 		}

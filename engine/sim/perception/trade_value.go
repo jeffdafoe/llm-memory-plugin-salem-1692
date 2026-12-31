@@ -618,7 +618,7 @@ func buildTradeValue(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.Act
 		reserveReason := sim.SpokenForNone
 		mendClaimed := reserve != nil && item == sim.NailItemKind
 		claim := spokenFor[item]
-		held := actorSnap.Inventory[item] - claim.Owed
+		held := actorSnap.Goods.Count(item) - claim.Owed
 		if floor := floors[item]; floor > 0 && !mendClaimed {
 			if held > 0 {
 				reserveFloor, reserveHeld = floor, held
@@ -685,7 +685,7 @@ func buildTradeValue(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.Act
 		// line, and with none held the bare price read as a good he sells. A
 		// recipe input keeps its line: units above its floor ARE wares (LLM-609).
 		// A stockholder's buy lines are his wares.
-		if !holder.Stockholder && actorSnap.Inventory[e.Item] <= 0 &&
+		if !holder.Stockholder && actorSnap.Goods.Count(e.Item) <= 0 &&
 			sim.MakingsLineOf(snap.ItemKinds, floors, e.Item) == sim.MakingsLineCap {
 			continue
 		}
@@ -715,7 +715,7 @@ func buildTradeValue(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.Act
 	// floor apply — the anchor follows the goods. Map iteration order is
 	// irrelevant: inclusion is total over held kinds and the sort below fixes
 	// the render order.
-	for item, qty := range actorSnap.Inventory {
+	for item, qty := range actorSnap.Goods.Kinds() {
 		if qty > 0 {
 			valueGood(item, true)
 		}
@@ -820,7 +820,7 @@ func buildRepairReserve(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.
 	if needed <= 0 {
 		return nil // a repair costs no nails (feature off / misconfig) — nothing to earmark
 	}
-	held := actorSnap.Inventory[sim.NailItemKind]
+	held := actorSnap.Goods.Count(sim.NailItemKind)
 	if held <= 0 {
 		return nil // carrying none — the buy-nails errand cues own this state
 	}

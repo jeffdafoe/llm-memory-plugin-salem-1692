@@ -273,8 +273,8 @@ func TestFinalizeLoad_RestoresDayPlan(t *testing.T) {
 			Phase:             sim.VisitorPhaseMakingRounds,
 			VisitedBusinesses: []sim.StructureID{shop},
 		},
-		Inventory: map[sim.ItemKind]int{"cheese": 4, "iron": 2},
-		Coins:     37,
+		Goods: sim.GoodsOf(map[sim.ItemKind]int{"cheese": 4, "iron": 2}),
+		Coins: 37,
 		RoomAccess: map[sim.RoomAccessKey]*sim.RoomAccess{
 			{RoomID: 7, Source: sim.AccessSourceLedger}: {
 				RoomID: 7, Source: sim.AccessSourceLedger, LedgerID: 99, ExpiresAt: &roomExpiry, Active: true, CreatedAt: now,
