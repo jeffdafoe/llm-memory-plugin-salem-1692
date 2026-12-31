@@ -60,6 +60,7 @@ const GROUPED_HEADER_INDENT: int = 12  # A category's heading under its group's
 
 const LandSizeScript = preload("res://scripts/land_size.gd")
 const FieldToolScript = preload("res://scripts/field_tool.gd")
+const ConnectionToolScript = preload("res://scripts/connection_tool.gd")
 const TerrainPack = preload("res://scripts/terrain_pack.gd")
 
 var _font: Font = null
@@ -85,6 +86,7 @@ var _placed_by_label: Label = null
 var _owner_label: Label = null
 var _owner_dropdown: OptionButton = null
 var _ignoring_dropdown: bool = false
+var _name_header: Label = null
 var _name_input: LineEdit = null
 var _ignoring_name_input: bool = false
 # Remember which object the name input currently reflects so a later
@@ -104,6 +106,7 @@ var _terrain_list: VBoxContainer = null  # the brushes
 var _land_size: VBoxContainer = null     # the size of the land, below them (land_size.gd)
 var field_tool: VBoxContainer = null     # lay a whole field, under Scenes (field_tool.gd)
 var _field_scroll: ScrollContainer = null
+var connection_tool: VBoxContainer = null # where a road sign leads (connection_tool.gd)
 var _catalog_scroll: ScrollContainer = null
 # View tabs — "Catalog" (placement palette) and "Villagers" (browser of
 # placed NPCs). Sit between the tool buttons and the scrollable content
@@ -305,6 +308,8 @@ var world: Node2D = null:
             _land_size.world = value
         if field_tool != null:
             field_tool.world = value
+        if connection_tool != null:
+            connection_tool.world = value
 
 # Terrain type names and colors for the picker
 const TERRAIN_TYPES = [
@@ -459,6 +464,10 @@ func _ready() -> void:
     field_tool.opened.connect(_on_field_tool_opened)
     _field_scroll.add_child(field_tool)
     _selection_info.add_child(field_tool.parts_box)
+    connection_tool = ConnectionToolScript.new()
+    connection_tool.panel = self
+    connection_tool.world = world
+    _selection_info.add_child(connection_tool)
 
     # Asset-only block — hidden when an NPC is selected so the panel doesn't
     # show inapplicable fields (owner, attachments, etc.)
@@ -482,11 +491,11 @@ func _ready() -> void:
     _asset_fields_section.add_child(_owner_label)
 
     # Display name input — lets editor assign a custom name to the object
-    var name_header = Label.new()
-    name_header.text = "NAME"
-    name_header.add_theme_color_override("font_color", COLOR_LABEL)
-    name_header.add_theme_font_size_override("font_size", 11)
-    _asset_fields_section.add_child(name_header)
+    _name_header = Label.new()
+    _name_header.text = "NAME"
+    _name_header.add_theme_color_override("font_color", COLOR_LABEL)
+    _name_header.add_theme_font_size_override("font_size", 11)
+    _asset_fields_section.add_child(_name_header)
 
     _name_input = LineEdit.new()
     _name_input.placeholder_text = "e.g. General Store"
@@ -1120,10 +1129,16 @@ func _ready() -> void:
     _catalog_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
     vbox.add_child(_catalog_scroll)
 
+    var catalog_page := VBoxContainer.new()
+    catalog_page.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    catalog_page.add_theme_constant_override("separation", 8)
+    _catalog_scroll.add_child(catalog_page)
+    catalog_page.add_child(connection_tool.catalog_box)
+
     _catalog_container = VBoxContainer.new()
     _catalog_container.size_flags_horizontal = Control.SIZE_EXPAND_FILL
     _catalog_container.add_theme_constant_override("separation", 4)
-    _catalog_scroll.add_child(_catalog_container)
+    catalog_page.add_child(_catalog_container)
 
     # Villagers browser — alphabetical list of all placed NPCs with a
     # name filter. Sits alongside _catalog_scroll; visibility toggled by
@@ -2651,6 +2666,7 @@ func show_selection(info: Dictionary) -> void:
         _delete_button.disabled = true
         _delete_run_button.disabled = true
         field_tool.show_selected([])
+        connection_tool.show_selected("")
         _placed_by_label.visible = false
         _owner_label.visible = false
         _attachments_section.visible = false
@@ -2667,6 +2683,8 @@ func show_selection(info: Dictionary) -> void:
     var asset = Catalog.assets.get(asset_id, {})
     var name: String = asset.get("name", asset_id)
     _selection_label.text = name
+
+    _show_sign_or_name(asset_id, info.get("object_id", ""))
 
     # Show attachments if this asset has slots
     _build_attachments(asset_id)
@@ -2760,6 +2778,23 @@ func show_selection(info: Dictionary) -> void:
     var refreshes_raw = info.get("refreshes", [])
     _show_refreshes_for_object(info.get("object_id", ""), asset_id, refreshes_raw if refreshes_raw is Array else [])
 
+## A road sign has its name from the villages that it leads to, and shows those.
+func _show_sign_or_name(asset_id: String, object_id: String) -> void:
+    connection_tool.show_selected(asset_id, object_id)
+    _name_header.visible = not connection_tool.visible
+    _name_input.visible = _name_header.visible
+
+## From world.gd. An ordinary signpost can become a road sign while it is selected, and an
+## ordinary one again.
+func on_sign_changed(object_id: String) -> void:
+    connection_tool.on_sign_changed(object_id)
+    var node = world.placed_objects.get(object_id)
+    if not _selection_info_scroll.visible or not _asset_fields_section.visible or object_id != _name_input_object_id or not is_instance_valid(node):
+        return
+    var asset_id := str(node.get_meta("asset_id", ""))
+    if connection_tool.is_for(asset_id, object_id) != connection_tool.visible:
+        _show_sign_or_name(asset_id, object_id)
+
 ## Called by editor when an NPC is selected/deselected. Reuses the selection
 ## panel but swaps to NPC-only fields (no owner, no attachments, no delete
 ## until placement/delete ships in a follow-up).
@@ -2775,6 +2810,7 @@ func show_npc_selection(info: Dictionary) -> void:
         return
     _selection_info_scroll.visible = true
     field_tool.show_selected([])
+    connection_tool.show_selected("")
     _asset_fields_section.visible = false
     _clear_refreshes_panel()
     _npc_fields_section.visible = true

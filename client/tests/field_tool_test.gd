@@ -144,6 +144,8 @@ func _start() -> void:
     _saver.loaded = true
     _panel = load("res://scripts/editor_panel.gd").new()
     root.add_child(_panel)
+    # The part above the catalog asks too, and would take an answer that is meant for the field.
+    _panel.connection_tool.send = func(_method: int, _route: String, _body: String, _answer: Callable) -> void: pass
     _panel.world = _world
     _tool = _panel.field_tool
     _tool.opened.connect(func(open: bool) -> void: _opened.append(open))

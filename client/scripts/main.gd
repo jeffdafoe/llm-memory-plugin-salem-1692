@@ -1065,9 +1065,17 @@ func _build_ui() -> void:
     editor_panel.delete_fence_run_requested.connect(func(): editor.delete_selected_fence_run())
     editor.field_tool = editor_panel.field_tool
     editor_panel.field_tool.opened.connect(_on_field_tool_opened)
-    for asks in [editor, editor_panel, editor_panel.field_tool]:
+    for asks in [editor, editor_panel, editor_panel.field_tool, editor_panel.connection_tool]:
         asks.asking.connect(_on_editor_asking.bind(asks))
     editor_panel.field_tool.deselect_wanted.connect(func(): editor._deselect())
+    # Add village connection (LLM-1626)
+    var connects: Control = editor_panel.connection_tool
+    connects.place_wanted.connect(func(yes: bool): editor.select_asset_for_placement(connects.ROAD_SIGN if yes else ""))
+    connects.coordinator_wanted.connect(func():
+        if not _another_window_than("coordinator"):
+            coordinator_panel_layer.open())
+    world.object_saved.connect(editor.on_object_saved)
+    world.object_sign_changed.connect(editor_panel.on_sign_changed)
     editor_panel.terrain_mode_toggled.connect(_on_terrain_mode_toggled)
     editor_panel.terrain_type_selected.connect(_on_terrain_type_selected)
     editor_panel.owner_changed.connect(_on_owner_changed)
@@ -1283,6 +1291,7 @@ func _show_login_screen(message: String) -> void:
         top_bar.visible = false
     if editor_panel != null:
         editor_panel.visible = false
+        editor_panel.connection_tool.forget()
     editor.active = false
     camera.editor_active = false
     world.roaming_fish.editing = false
@@ -2846,6 +2855,7 @@ func _on_editor_mode_changed(mode) -> void:
         return
     if mode != editor.Mode.FIELD:
         editor_panel.field_tool.close()
+    editor_panel.connection_tool.set_placing(mode == editor.Mode.PLACE and editor.selected_asset_id == editor_panel.connection_tool.ROAD_SIGN)
     # When editor exits place mode (escape, right-click), clear catalog selection
     if mode == editor.Mode.SELECT:
         editor_panel.clear_catalog_selection()
