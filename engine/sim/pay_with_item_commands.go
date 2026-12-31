@@ -2026,7 +2026,7 @@ func consumerNames(w *World, ids []ActorID) string {
 //     departure — flip to failed_unavailable). Skipped when no
 //     consumers were specified (buyer-as-implicit-consumer covered by
 //     the co-presence gate).
-//  10. seller.Inventory[ItemKind] >= Qty * effectiveConsumerCount
+//  10. seller.Goods.Count(ItemKind) >= Qty * effectiveConsumerCount
 //     (stock — reject the accept_pay call with a retryable
 //     ModelFacingError naming the shortfall + legal alternatives,
 //     LLM-302; NO transition). The failed_insufficient_stock terminal
@@ -4378,7 +4378,7 @@ func commitPayTransfer(
 			if !itemHasCapability(w, entry.ItemKind, "service") {
 				var ok bool
 				if lot, ok = seller.Goods.Take(entry.ItemKind, entry.Qty); !ok {
-					// Defensive — gate 10 ensured `seller.Inventory[kind]
+					// Defensive — gate 10 ensured `seller.Goods.Count(kind)
 					// >= Qty * effectiveConsumers`. If a subscriber fired
 					// mid-loop somehow drained inventory, abort transfer.
 					return payTransferOutcome{}, fmt.Errorf("commitPayTransfer: seller %q inventory drained mid-commit", seller.ID)

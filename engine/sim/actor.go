@@ -1014,7 +1014,7 @@ type Actor struct {
 	// Wearing is the item kinds this actor has on (LLM-800) — a pendant put on
 	// with the Your Pack Wear button. Each kind at most once, and only a kind
 	// the actor holds: the familiar ticker drops a kind whose last unit has
-	// left the inventory. Not wear-and-tear (ToolWear / GarmentWear); this is
+	// left the inventory. Not wear-and-tear (goods.go); this is
 	// what is worn. Checkpointed as actor.wearing.
 	Wearing []ItemKind
 

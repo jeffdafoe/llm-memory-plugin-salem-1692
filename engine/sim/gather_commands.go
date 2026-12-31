@@ -96,7 +96,7 @@ func findGatherableObjectNear(w *World, actor *Actor) (VillageObjectID, *Village
 //   - finite source: AvailableQuantity decrements by qty, clamped so qty never
 //     exceeds remaining stock (a request for 5 from a bush with 3 yields 3)
 //   - infinite source (well, AvailableQuantity nil): no decrement, qty as asked
-//   - actor.Inventory[kind] += qty (lazy-inits the map)
+//   - actor.Goods gets qty of kind
 //   - emits ItemGathered
 func Gather(actorID ActorID, qty int, at time.Time) Command {
 	return Command{

@@ -17,7 +17,7 @@ package sim
 //
 // Each tool keeps its own wear. ToolWear is the one the keeper cooks on; a worn
 // spare keeps its wear in WornSpares, and the rest are fresh. The wear goes with
-// the tool when it changes hands (takeStock, putStock).
+// the tool when it changes hands (Goods.Take, Goods.Put).
 // A wear entry above the kind's current durability (an operator retuned N
 // down live) clamps at next use. Retuning durability to 0 returns the kind to
 // plain consumed-input semantics on the next execution; an existing wear

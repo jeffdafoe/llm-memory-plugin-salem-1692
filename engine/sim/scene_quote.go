@@ -204,7 +204,7 @@ type QuoteLine struct {
 //   - ConsumerIDs empty means buyer is implicit single consumer.
 //     Non-empty enumerates a group-order participant set; buyer pays
 //     the full bundle amount, stock check applies Qty * len(consumers)
-//     against seller.Inventory.
+//     against seller.Goods.
 //
 //   - Amount is the bundle total, not per-unit. Fast-path treats
 //     Amount as a floor: buyer paying more is tipping; less is reject.
@@ -246,7 +246,7 @@ type SceneQuote struct {
 	// quote-creation time, NOT the raw LLM string); Qty is units per
 	// consumer for that line. Always holds >=1 line; duplicate kinds are
 	// merged at creation. Stock check at create time runs per line:
-	// seller.Inventory[line.ItemKind] >= line.Qty * effectiveConsumerCount.
+	// seller.Goods.Count(line.ItemKind) >= line.Qty * effectiveConsumerCount.
 	// No reservation.
 	Lines []QuoteLine
 

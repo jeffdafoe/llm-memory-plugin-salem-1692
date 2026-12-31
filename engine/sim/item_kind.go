@@ -70,7 +70,7 @@ type ItemKindDef struct {
 	// DurabilityUses marks this kind a durable TOOL when > 0: how many produce
 	// executions one unit lasts (LLM-330). A recipe input of a durable kind is
 	// required on hand at produce start but NOT consumed; instead the actor's
-	// per-kind wear counter (Actor.ToolWear) decrements 1 per execution, and at
+	// per-kind wear counter (Goods.UseTool) decrements 1 per execution, and at
 	// 0 the unit is spent (inventory -1, next use takes up a fresh unit at full
 	// durability). 1 degenerates to the old consumed-per-execution behavior;
 	// 0 (the default) keeps plain consumed-input semantics. From
@@ -81,7 +81,7 @@ type ItemKindDef struct {
 	// WearMinutes marks this kind a wearable GARMENT when > 0: how many WORKED
 	// MINUTES one unit lasts (LLM-422). While its bearer is in a working posture
 	// (actorWearsGarments), the garment-wear sweep decrements the actor's in-use
-	// unit (Actor.GarmentWear) by the elapsed worked minutes; at 0 the unit is
+	// unit (Goods.WearGarment) by the elapsed worked minutes; at 0 the unit is
 	// spent (inventory -1, next use takes up a fresh unit at full budget) and the
 	// bearer must rebuy — the recurring clothing demand this ticket exists to
 	// create. 0 (the default) keeps a good durable-forever (the whole pre-422
