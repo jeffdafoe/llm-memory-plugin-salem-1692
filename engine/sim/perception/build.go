@@ -5063,7 +5063,7 @@ func absentRecipientNames(snap *sim.Snapshot, seller *sim.ActorSnapshot, o *sim.
 // orderAwaitingMake reports whether a seller-side Ready order can't be handed
 // over yet but the seller could MAKE the good: one it PRODUCES, held below the
 // order's need — so DeliverOrder's gate-5 stock check would bounce a
-// deliver_order call. Mirrors that gate (seller.Inventory[Item] >= Qty *
+// deliver_order call. Mirrors that gate (seller.Goods.Count(Item) >= Qty *
 // len(ConsumerIDs)) so the cue and the substrate agree on "can this be handed
 // over now." In practice this is exactly a made-to-order commission (LLM-338): a
 // normal produced-good take-home is delivered at accept (never Ready here) and

@@ -16,9 +16,9 @@ import (
 //
 // The model, mirroring tool wear:
 //   - A kind whose catalog def carries WearMinutes > 0 is a wearable garment.
-//   - Each garment keeps its own wear. GarmentWear (goods.go) is the unit IN USE, the
-//     only one that wears; a worn spare keeps its wear in WornSpares, and
-//     the rest are fresh. A missing GarmentWear entry means the unit in use is
+//   - Each garment keeps its own wear. Goods (goods.go) knows the unit IN USE, the
+//     only one that wears; a worn spare keeps its own wear, and
+//     the rest are fresh. No entry means the unit in use is
 //     fresh, or that none has been taken up.
 //   - A per-minute sweep (RunGarmentWearTicker) draws GarmentWearPerMinute worked
 //     minutes off the in-use unit of every garment a WORKING actor holds. At 0 the

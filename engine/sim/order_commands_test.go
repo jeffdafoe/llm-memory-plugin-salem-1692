@@ -137,7 +137,7 @@ func max(a, b int) int {
 	return b
 }
 
-// readInventory pulls actor.Inventory[kind] off the live world via a
+// readInventory pulls actor.Goods.Count(kind) off the live world via a
 // no-op Command. ActorSnapshot doesn't carry Inventory (only the
 // InventoryHash for fast-compare), so tests have to round-trip the
 // world goroutine for inventory assertions.

@@ -286,7 +286,7 @@ type DeliverOrderResult struct {
 //     Delivered/Expired).
 //  4. Live TTL: if at >= Order.ExpiresAt, flip Ready→Expired in-band
 //     and reject. Mirrors PayLedger's accept_pay TTL gate (PR S4).
-//  5. Seller stock: seller.Inventory[Item] >= Qty * len(ConsumerIDs).
+//  5. Seller stock: seller.Goods.Count(Item) >= Qty * len(ConsumerIDs).
 //     Units set by for another finished order do not count (LLM-1362).
 //     Should otherwise hold since accept reserved goods by NOT moving
 //     them; defensive against the seller having consumed/transferred

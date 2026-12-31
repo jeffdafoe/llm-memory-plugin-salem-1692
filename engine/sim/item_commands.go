@@ -329,11 +329,11 @@ func ownProduceReason(label string) error {
 //   - the ItemKindDef is Consumable() (Satisfies slice non-empty)
 //   - actorID resolves to a real actor in w.Actors
 //   - actor.MoveIntent == nil (not walk-in-flight)
-//   - actor.Inventory[kind] >= qty (sufficient stock)
+//   - actor.Goods.Count(kind) >= qty (sufficient stock)
 //
 // On success:
 //
-//   - actor.Inventory[kind] decrements by qty (delete-on-zero invariant)
+//   - actor.Goods has qty of kind less
 //   - per-need decrements applied to actor.Needs: for each satisfaction
 //     entry with Immediate > 0, ClampNeed(pre - Immediate*qty); qty
 //     stacks linearly (3 bowls of stew applies 3× the immediate hit

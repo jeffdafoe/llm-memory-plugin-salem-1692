@@ -24,8 +24,8 @@ import "fmt"
 //     from selling garment bales to selling material.
 //   - One mend restores EVERY worn garment unit the buyer carries, work and
 //     warms kinds alike (Jeff, 2026-08-12): the buyer brings their mending to
-//     the shop, not one sleeve at a time. Restoring = deleting the GarmentWear
-//     entry — the canonical "no entry = fresh" posture of applyGarmentWear.
+//     the shop, not one sleeve at a time. Restoring = deleting the wear
+//     entry — the canonical "no entry = fresh" posture of goods.go.
 //   - Mending conserves garments; it cannot create them. An actor holding no
 //     garment at all has nothing to mend and is rejected at the accept gate.
 

@@ -112,7 +112,7 @@ const (
 	PayLedgerStateFailedInsufficientFunds PayLedgerState = "failed_insufficient_funds"
 
 	// PayLedgerStateFailedInsufficientStock — accept-time revalidation
-	// found seller.Inventory[ItemKind] < Qty * effectiveConsumerCount.
+	// found seller.Goods.Count(ItemKind) < Qty * effectiveConsumerCount.
 	// Seller-side material failure. Stock is revalidated BEFORE funds
 	// per the S4 design pass (seller-knowable state checked first on
 	// the seller's tick). Terminal.
@@ -197,7 +197,7 @@ const PayLedgerTerminalRetentionDefault = PayLedgerInResponseToWindow
 //
 // Kind is already resolved to canonical form (the Command Fn runs the
 // free-text tool input through resolveItemKind before building this), so
-// downstream readers compare against Actor.Inventory keys directly.
+// downstream readers compare against the kinds of Actor.Goods directly.
 type ItemKindQty struct {
 	Kind ItemKind
 	Qty  int

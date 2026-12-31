@@ -201,7 +201,7 @@ func SpokenFor(kinds map[ItemKind]*ItemKindDef, recipes map[ItemKind]*ItemRecipe
 //     (illiquid_distributor_barters_for_stock).
 //   - GARMENT: one unit of every wearable garment kind held (GarmentWearMinutes
 //     > 0 — working clothes and warms alike) is the unit on the holder's back
-//     (Actor.GarmentWear is per kind on the in-use unit; a second unit is a fresh
+//     (one unit of a kind is in use; a second unit is a fresh
 //     spare and stays tradeable). Stockholders excepted, as above.
 //   - UPKEEP (LLM-1005): a farm owner's held shovels, up to what the upkeep
 //     obligation calls for (BarterHolder.UpkeepShovels).
