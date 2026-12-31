@@ -321,10 +321,10 @@ func _show_bed_choices(crops: Array) -> void:
             continue
         var button := _button(_bed_row, "+ " + str(one["name"]), func() -> void: _begin_bed("" if _bed_crop == crop else crop))
         panel._set_tool_active(button, crop == _bed_crop)
-    for bed in _beds:
-        var size := _inside(bed["rect"]).size
-        var button := _button(_bed_list, "Take out: %s, %d x %d" % [_crop_name(bed["crop"]).to_lower(), size.x, size.y], func() -> void:
-            _beds.erase(bed)
+    for i in _beds.size():
+        var size := _inside(_beds[i]["rect"]).size
+        var button := _button(_bed_list, "Take out: %s, %d x %d" % [_crop_name(_beds[i]["crop"]).to_lower(), size.x, size.y], func() -> void:
+            _beds.remove_at(i)
             _beds_changed())
         button.disabled = _busy
 
@@ -363,14 +363,29 @@ func _show_beds() -> void:
                 shown.append(rect)
     ground.beds = shown
 
+## The crops of the field: its own, and that of each part that has a tile left. The engine does not
+## count a part that is outside or that later ones cover.
+func _crops_here() -> Array:
+    var crops: Array = [_crop]
+    for i in _beds.size():
+        var rect := _inside(_beds[i]["rect"])
+        var later := _beds.slice(i + 1).map(func(bed): return bed["rect"])
+        for n in rect.get_area():
+            var tile := rect.position + Vector2i(n % rect.size.x, n / rect.size.x)
+            if not later.any(func(other: Rect2i): return other.has_point(tile)):
+                crops.append(_beds[i]["crop"])
+                break
+    return crops
+
 ## Only who harvests all of the crops already can have the field.
 func _show_farmers(crops: Array) -> void:
     _farmer_box.clear()
     var farmers: Array = []
     var names := PackedStringArray()
     var first := true
+    var here := _crops_here()
     for one in crops:
-        if str(one["crop"]) != _crop and not _beds.any(func(bed): return bed["crop"] == str(one["crop"])):
+        if str(one["crop"]) not in here:
             continue
         names.append(str(one["name"]).to_lower())
         var ids: Array = one["farmers"].map(func(farmer): return farmer["id"])
@@ -724,14 +739,17 @@ func ask_to_make() -> void:
         return
     var body: Dictionary = answer["body"]
     _confirm.ask("Make one field of all that stands here together: %s?\nThe plants stay as they are. The field can then get a fence." % _crops_in_words(body.get("crops", [])),
-        "Make a field", _make_field.bind(plant), "Not now")
+        "Make a field", _make_field.bind(plant, str(body.get("key", ""))), "Not now")
 
-func _make_field(plant: String) -> void:
+func _make_field(plant: String, key: String) -> void:
     if _busy:
         return
     _set_busy(true)
-    var answer := await _send(HTTPClient.METHOD_POST, "make", {"object_id": plant, "dry_run": false})
+    var answer := await _send(HTTPClient.METHOD_POST, "make", {"object_id": plant, "key": key, "dry_run": false})
     _set_busy(false)
+    if answer["body"].get("code", "") == "changed" and plant == _selected_plant:
+        ask_to_make() # a plant has come or gone since the question
+        return
     if not answer["ok"]:
         _refuse_to_make(answer)
         return

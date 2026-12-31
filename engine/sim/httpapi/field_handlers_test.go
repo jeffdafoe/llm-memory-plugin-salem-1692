@@ -189,7 +189,10 @@ func TestAdminField_SeveralCrops(t *testing.T) {
 	if look["plants"] != out["plants"] || look["field_id"] != "" || fmt.Sprint(look["crops"]) != fmt.Sprint(out["crops"]) {
 		t.Errorf("it would be %v", look)
 	}
-	made := post("/make", body+`false}`, http.StatusOK)
+	if out := post("/make", body+`false,"key":"another"}`, http.StatusConflict); out["code"] != "changed" {
+		t.Errorf("other plants than he was asked about: %v", out)
+	}
+	made := post("/make", body+fmt.Sprintf(`false,"key":%q}`, look["key"]), http.StatusOK)
 	if made["plants"] != out["plants"] || made["field_id"] == "" {
 		t.Errorf("it is %v", made)
 	}

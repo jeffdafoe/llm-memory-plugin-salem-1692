@@ -224,6 +224,7 @@ func (s *Server) handleFieldLay(w http.ResponseWriter, r *http.Request) {
 
 type fieldMakeRequest struct {
 	ObjectID string `json:"object_id"` // one of the plants
+	Key      string `json:"key"`       // of the answer to the dry run; needed without dry_run
 	DryRun   bool   `json:"dry_run"`
 }
 
@@ -232,6 +233,7 @@ type fieldMakeResponse struct {
 	FieldID string           `json:"field_id"` // "" in a dry run
 	Plants  int              `json:"plants"`
 	Crops   []plantedCropDTO `json:"crops"`
+	Key     string           `json:"key"` // stands for exactly these plants
 }
 
 func (s *Server) handleFieldMake(w http.ResponseWriter, r *http.Request) {
@@ -243,11 +245,11 @@ func (s *Server) handleFieldMake(w http.ResponseWriter, r *http.Request) {
 	step := sim.PlanMakeField(sim.VillageObjectID(req.ObjectID))
 	if !req.DryRun {
 		log.Printf("admin AUDIT: admin=%q action=\"field.make\" object=%q", user, req.ObjectID)
-		step = sim.MakeField(sim.VillageObjectID(req.ObjectID))
+		step = sim.MakeField(sim.VillageObjectID(req.ObjectID), req.Key)
 	}
 	if res, ok := s.fieldStep(w, r, user, step); ok {
 		made := res.(sim.MadeField)
-		writeJSON(w, fieldMakeResponse{DryRun: req.DryRun, FieldID: made.FieldID, Plants: len(made.Plants), Crops: plantedCropsToWire(made.Crops)})
+		writeJSON(w, fieldMakeResponse{DryRun: req.DryRun, FieldID: made.FieldID, Plants: len(made.Plants), Crops: plantedCropsToWire(made.Crops), Key: made.Key})
 	}
 }
 
@@ -332,6 +334,8 @@ func (s *Server) fieldStep(w http.ResponseWriter, r *http.Request, user string, 
 		writeCoded(w, http.StatusConflict, map[string]any{"error": err.Error(), "code": "refused", "problems": fieldProblemsToWire(refused.Plan)})
 	case errors.Is(err, sim.ErrFieldFarmer):
 		writeCoded(w, http.StatusConflict, map[string]any{"error": err.Error(), "code": "farmer"})
+	case errors.Is(err, sim.ErrFieldChanged):
+		writeCoded(w, http.StatusConflict, map[string]any{"error": err.Error(), "code": "changed"})
 	case errors.Is(err, sim.ErrNoLoosePlant):
 		writeError(w, http.StatusConflict, err.Error())
 	case errors.Is(err, sim.ErrFieldNotFound), errors.Is(err, sim.ErrFenceRunNotFound):

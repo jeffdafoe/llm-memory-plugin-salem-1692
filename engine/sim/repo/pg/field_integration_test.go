@@ -59,7 +59,7 @@ func TestFields_Integration(t *testing.T) {
 	// Moses's wheat and carrots stand side by side and are in no field: they become one, behind
 	// one fence (LLM-1668).
 	old := sim.VillageObjectID(column(t, f, `SELECT o.id::text FROM village_object o JOIN asset a ON a.id = o.asset_id WHERE a.name = 'Wheat' ORDER BY o.id LIMIT 1`)[0])
-	made := send(sim.MakeField(old)).(sim.MadeField)
+	made := send(sim.MakeField(old, send(sim.PlanMakeField(old)).(sim.MadeField).Key)).(sim.MadeField)
 	if len(made.Crops) != 2 || made.Crops[0].Plants != 52 || made.Crops[1].Plants != 82 {
 		t.Errorf("Moses's field has %+v", made.Crops)
 	}

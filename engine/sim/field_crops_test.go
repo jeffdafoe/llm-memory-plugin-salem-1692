@@ -3,8 +3,10 @@ package sim_test
 import (
 	"errors"
 	"fmt"
+	"hash/fnv"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim"
@@ -87,18 +89,73 @@ func TestFieldWithSeveralCrops(t *testing.T) {
 	}
 }
 
-// Without parts, or with one that lies outside, a field is what it was before there were any.
-func TestFieldBedThatIsOutside(t *testing.T) {
-	f := buildFieldWorld(t)
-	spec := wheatAt(10, 10, 21, 19)
-	plain := f.plan(spec)
-	spec.Beds = []sim.FieldBed{bedOf("corn", 40, 40, 50, 50), bedOf("corn", 21, 10, 30, 19)} // the second only touches the fence
-	if p := f.plan(spec); len(p.Problems) > 0 || p.Crib != nil || len(p.Crops) != 1 || len(cropsOn(p)["corn"]) > 0 || len(p.Plants) < len(plain.Plants)/2 {
-		t.Errorf("crops %+v, problems %+v", p.Crops, p.Problems)
+// looks is a plan in words, without its new ids and the moments in it.
+func looks(p *sim.FieldPlan) string {
+	var out strings.Builder
+	for _, o := range p.Parts() {
+		fmt.Fprintf(&out, "%s %v", o.AssetID, o.Pos)
+		for _, r := range o.Refreshes {
+			fmt.Fprintf(&out, " %d/%d", *r.AvailableQuantity, *r.RefreshPeriodHours)
+		}
+		fmt.Fprintln(&out)
 	}
+	fmt.Fprintln(&out, p.Earth)
+	return out.String()
+}
+
+// A field with one crop is laid as it was before there were parts: the sums are from the code of
+// step 1 (LLM-1635).
+func TestFieldWithOneCropIsAsBefore(t *testing.T) {
+	f := buildFieldWorld(t)
+	f.placeOldCorn() // with a crib, so that none is laid
+	for crop, want := range map[sim.ItemKind]string{"wheat": "77fd53ac1d4a284a", "carrots": "47d0553f6d505816", "corn": "4270154648d2c44f"} {
+		spec := wheatAt(30, 10, 47, 24)
+		spec.Crop = crop
+		sum := fnv.New64a()
+		fmt.Fprint(sum, looks(f.plan(spec)))
+		if got := fmt.Sprintf("%016x", sum.Sum64()); got != want {
+			t.Errorf("%s is laid otherwise: %s, want %s", crop, got, want)
+		}
+	}
+}
+
+// A part that has no tile of its own counts for nothing: outside of the field, on its fence only,
+// or under a later one. Its farmer is not asked for either.
+func TestFieldBedWithoutGround(t *testing.T) {
+	f := buildFieldWorld(t)
+	f.do(func(w *sim.World) { // no corn for Moses
+		w.Actors[moses].RestockPolicy = &sim.RestockPolicy{Restock: w.Actors[moses].RestockPolicy.Restock[:2]}
+	})
+	spec := wheatAt(10, 10, 27, 25)
+	plain := looks(f.plan(spec))
+	spec.Beds = []sim.FieldBed{bedOf("corn", 40, 40, 50, 50), bedOf("corn", 27, 10, 30, 19)}
+	if p := f.plan(spec); looks(p) != plain || len(p.Crops) != 1 || p.Crib != nil {
+		t.Errorf("parts outside of the field change it: %+v", p.Crops)
+	}
+	carrots := bedOf("carrots", 12, 12, 18, 20)
+	spec.Beds = []sim.FieldBed{carrots}
+	plain = looks(f.plan(spec))
+	spec.Beds = []sim.FieldBed{bedOf("corn", 13, 13, 17, 19), carrots}
+	if p := f.plan(spec); looks(p) != plain || len(p.Crops) != 2 {
+		t.Errorf("a part that is covered changes the field: %+v", p.Crops)
+	}
+	spec = wheatAt(10, 10, 21, 19)
 	spec.Beds = []sim.FieldBed{bedOf("carrots", 0, 0, 50, 50)}
 	if p := f.plan(spec); len(p.Problems) > 0 || len(p.Crops) != 1 || p.Crops[0].Crop != "carrots" {
 		t.Errorf("all of it is carrots: %+v, %+v", p.Crops, p.Problems)
+	}
+}
+
+// Corn that is left with no room for a plant brings no crib.
+func TestFieldOfCornWithoutCorn(t *testing.T) {
+	f := buildFieldWorld(t)
+	spec := cornAt(10, 10, 25, 22)
+	for y := 11; y <= 21; y++ {
+		f.place("oak", 11, y)
+	}
+	spec.Beds = []sim.FieldBed{bedOf("wheat", 12, 10, 25, 22)}
+	if p := f.plan(spec); len(p.Problems) > 0 || p.Crib != nil || len(p.Crops) != 1 || p.Crops[0].Crop != "wheat" {
+		t.Errorf("crib %v, crops %+v, problems %+v", p.Crib, p.Crops, p.Problems)
 	}
 }
 
@@ -187,8 +244,20 @@ func TestMakeFieldOfWhatStands(t *testing.T) {
 	if look := r.(sim.MadeField); look.FieldID != "" || !reflect.DeepEqual(look.Crops, want) || !slices.Equal(before, f.all()) {
 		t.Errorf("the look is %+v", look.Crops)
 	}
+	key := r.(sim.MadeField).Key
+	bridge := f.place(wheat, 22, 14) // nobody's yet
+	if _, err := f.w.Send(sim.SetVillageObjectOwner(bridge, moses)); err != nil {
+		t.Fatal(err)
+	}
 	f.events = nil
-	r, err = f.w.Send(sim.MakeField(ids[5]))
+	if _, err := f.w.Send(sim.MakeField(ids[5], key)); !errors.Is(err, sim.ErrFieldChanged) || len(f.events) > 0 {
+		t.Errorf("with a plant more than he was asked about: %v, %d events", err, len(f.events))
+	}
+	if _, err := f.w.Send(sim.DeleteVillageObject(bridge)); err != nil {
+		t.Fatal(err)
+	}
+	f.do(func(*sim.World) { f.events = nil })
+	r, err = f.w.Send(sim.MakeField(ids[5], key))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -270,12 +339,12 @@ func TestMakeFieldRefused(t *testing.T) {
 	laid := f.lay(wheatAt(10, 10, 21, 19))
 	alone := f.place(wheat, 50, 10)
 	for _, id := range []sim.VillageObjectID{"nothing", "farm", f.place("apple", 60, 10), laid.Plants[0].ID} {
-		if _, err := f.w.Send(sim.MakeField(id)); !errors.Is(err, sim.ErrNoLoosePlant) {
+		if _, err := f.w.Send(sim.MakeField(id, "")); !errors.Is(err, sim.ErrNoLoosePlant) {
 			t.Errorf("%s: %v", id, err)
 		}
 	}
 	var refused sim.ErrFieldRefused
-	if _, err := f.w.Send(sim.MakeField(alone)); !errors.As(err, &refused) || refused.Plan.Problems[0].Code != "too_small" {
+	if _, err := f.w.Send(sim.MakeField(alone, "")); !errors.As(err, &refused) || refused.Plan.Problems[0].Code != "too_small" {
 		t.Errorf("one plant: %v", err)
 	}
 	var one sim.VillageObjectID

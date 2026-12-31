@@ -352,6 +352,15 @@ func _test_a_part_with_another_crop() -> void:
     # All of it in the crop of a part, and corn, which nobody harvests with it.
     _tool._beds = [{"crop": "carrots", "rect": Rect2i(3, 4, 4, 4)}, {"crop": "corn", "rect": Rect2i(8, 4, 3, 3)}]
     _tool._beds_changed()
+    # Two of the same with another between them: the button takes out its own.
+    var same := {"crop": "carrots", "rect": Rect2i(4, 5, 4, 4)}
+    _tool._beds = [same, {"crop": "corn", "rect": Rect2i(3, 4, 6, 6)}, same.duplicate()]
+    _tool._beds_changed()
+    _tool._bed_list.get_child(2).pressed.emit()
+    _check("the last one", _tool._beds.map(func(one): return one["crop"]), ["carrots", "corn"])
+    _check("carrots under the corn are none", _tool._crops_here(), ["wheat", "corn"])
+    _tool._beds = [{"crop": "carrots", "rect": Rect2i(3, 4, 4, 4)}, {"crop": "corn", "rect": Rect2i(8, 4, 3, 3)}]
+    _tool._beds_changed()
     _check("nobody for all three", _tool._farmer_note.text, "Nobody in the village harvests wheat, carrots and corn.")
     _tool._crop_row.get_child(1).pressed.emit()
     _check("carrots are no part of carrots", _tool._beds.map(func(one): return one["crop"]), ["corn"])
@@ -373,15 +382,20 @@ func _test_plants_in_no_field() -> void:
     _check("an apple tree", _tool.parts_box.visible, false)
     _tool.show_selected([], "w1", "wheat")
     _check("wheat", [_tool.parts_box.visible, _tool._make.visible, _tool._add_fence.visible, _tool._drop_field.visible, _tool._shared_note.visible], [true, true, false, false, false])
-    _answers = [[200, JSON.stringify({"plants": 134, "crops": [{"crop": "wheat", "name": "Wheat", "plants": 52}, {"crop": "carrots", "name": "Carrots", "plants": 82}]})]]
+    _answers = [[200, JSON.stringify({"plants": 134, "key": "k1", "crops": [{"crop": "wheat", "name": "Wheat", "plants": 52}, {"crop": "carrots", "name": "Carrots", "plants": 82}]})]]
     _tool._make.pressed.emit()
     await _until("the question", func(): return _tool._confirm.visible)
     _check("which plants", [_tool._confirm._label.text.get_slice("\n", 0), _tool._confirm._no.text], ["Make one field of all that stands here together: 52 wheat and 82 carrots?", "Not now"])
     _check("it only asks", _asked, [[MAKE, {"object_id": "w1", "dry_run": true}]])
-    _answers = [[200, JSON.stringify({"plants": 134, "field_id": "f9"})]]
+    # Meanwhile somebody has placed another one: he is asked again.
+    _answers = [[409, JSON.stringify({"code": "changed", "error": "x"})], [200, JSON.stringify({"plants": 135, "key": "k2", "crops": [{"crop": "wheat", "name": "Wheat", "plants": 135}]})]]
     _tool._confirm._yes.pressed.emit()
-    await _until("it is one", func(): return _asked.size() == 2 and not _tool._busy)
-    _check("made", _asked[1], [MAKE, {"object_id": "w1", "dry_run": false}])
+    await _until("asked again", func(): return _asked.size() == 3 and _tool._confirm.visible)
+    _check("as it is now", _tool._confirm._label.text.get_slice("\n", 0), "Make one field of all that stands here together: 135 wheat?")
+    _answers = [[200, JSON.stringify({"plants": 135, "field_id": "f9"})]]
+    _tool._confirm._yes.pressed.emit()
+    await _until("it is one", func(): return _asked.size() == 4 and not _tool._busy)
+    _check("made", _asked[3], [MAKE, {"object_id": "w1", "key": "k2", "dry_run": false}])
     # The page hears of the tag while the plant is still selected.
     _panel._obj_tags_current_id = "w1"
     _panel.apply_object_tags_external("w1", ["field:f9"])

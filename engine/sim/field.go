@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
+	"hash/fnv"
 	"maps"
 	"math"
 	"slices"
@@ -187,35 +188,41 @@ const plantReach = 96
 // it is part of a field already.
 var ErrNoLoosePlant = errors.New("this is no plant that a field can be made of")
 
+// ErrFieldChanged: other plants stand together than those that the owner of the village was asked
+// about.
+var ErrFieldChanged = errors.New("other plants stand here than a moment ago")
+
 // MadeField is what MakeField made one field of, or would make.
 type MadeField struct {
 	FieldID string // "" when nothing was done
 	Crops   []PlantedCrop
 	Plants  []VillageObjectID
+	Key     string // stands for exactly these plants
 }
 
 // loosePlants is the plant with this id and all that stand with it: plants of a field crop with
 // the same owner, each within plantReach of another one, and in no field yet. They may be of
-// several crops, as Moses James's wheat and carrots are.
+// several crops, as Moses James's wheat and carrots are. It stops at one more than a field may
+// have.
 func loosePlants(w *World, id VillageObjectID) ([]*VillageObject, error) {
+	first := w.VillageObjects[id]
 	loose := map[VillageObjectID]*VillageObject{}
 	for _, obj := range w.VillageObjects {
-		if obj == nil || obj.AttachedTo != "" || slices.ContainsFunc(obj.Tags, func(t string) bool { return strings.HasPrefix(t, FieldTagPrefix) }) {
+		if first == nil || obj == nil || obj.OwnerActorID != first.OwnerActorID || obj.AttachedTo != "" || slices.ContainsFunc(obj.Tags, func(t string) bool { return strings.HasPrefix(t, FieldTagPrefix) }) {
 			continue
 		}
 		if _, ok := cropOfPlant(obj.AssetID); ok {
 			loose[obj.ID] = obj
 		}
 	}
-	first := loose[id]
-	if first == nil {
+	if loose[id] == nil {
 		return nil, ErrNoLoosePlant
 	}
 	delete(loose, id)
 	found := []*VillageObject{first}
-	for i := 0; i < len(found); i++ { // found grows meanwhile
+	for i := 0; i < len(found) && len(found) <= MaxFieldPlants; i++ { // found grows meanwhile
 		for other, obj := range loose {
-			if obj.OwnerActorID == first.OwnerActorID && math.Abs(obj.Pos.X-found[i].Pos.X) <= plantReach && math.Abs(obj.Pos.Y-found[i].Pos.Y) <= plantReach {
+			if math.Abs(obj.Pos.X-found[i].Pos.X) <= plantReach && math.Abs(obj.Pos.Y-found[i].Pos.Y) <= plantReach {
 				found = append(found, obj)
 				delete(loose, other)
 			}
@@ -238,7 +245,7 @@ func planMakeField(w *World, id VillageObjectID) (MadeField, []*VillageObject, e
 	case n < minFieldPlants:
 		refused.problem(fieldTooSmall, fmt.Sprintf("Too few plants for a field: %d.", n))
 	case n > MaxFieldPlants:
-		refused.problem(fieldTooLarge, fmt.Sprintf("%d plants stand here together, and a field has at most %d.", n, MaxFieldPlants))
+		refused.problem(fieldTooLarge, fmt.Sprintf("More than %d plants stand here together, and a field has no more than that.", MaxFieldPlants))
 	}
 	if len(refused.Problems) > 0 {
 		return out, nil, ErrFieldRefused{Plan: refused}
@@ -254,9 +261,12 @@ func planMakeField(w *World, id VillageObjectID) (MadeField, []*VillageObject, e
 			out.Crops = append(out.Crops, planted)
 		}
 	}
+	key := fnv.New64a()
 	for _, obj := range plants {
 		out.Plants = append(out.Plants, obj.ID)
+		fmt.Fprintln(key, obj.ID)
 	}
+	out.Key = fmt.Sprintf("%016x", key.Sum64())
 	return out, plants, nil
 }
 
@@ -272,11 +282,17 @@ func PlanMakeField(id VillageObjectID) Command {
 // id and its neighbors (loosePlants). They get the tag, and people stand right below each plant
 // as in a new field (sowBed), or the last rows could not be harvested once a fence is around
 // them. Everything else about them stays.
-func MakeField(id VillageObjectID) Command {
+//
+// key is the Key of PlanMakeField. With another one than now, a plant has come or gone since the
+// question, and it is ErrFieldChanged.
+func MakeField(id VillageObjectID, key string) Command {
 	return Command{Fn: func(w *World) (any, error) {
 		out, plants, err := planMakeField(w, id)
 		if err != nil {
 			return nil, err
+		}
+		if key != out.Key {
+			return nil, ErrFieldChanged
 		}
 		out.FieldID = newUUIDv4()
 		news := objectNews{places: true}

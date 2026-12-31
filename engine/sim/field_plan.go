@@ -178,7 +178,7 @@ const (
 // and are not in it.
 type FieldPlan struct {
 	FieldID  string
-	Crops    []PlantedCrop // each that has ground of its own, in the order of the spec
+	Crops    []PlantedCrop // each that has plants, in the order of the spec
 	Outline  Area
 	Plants   []*VillageObject
 	Fence    []*VillageObject // the new pieces only
@@ -736,9 +736,6 @@ func planField(w *World, spec FieldSpec, placedBy string, now time.Time) (*Field
 		if !ok {
 			return nil, ErrFieldCrop
 		}
-		if !harvests(farmer, other.Item) {
-			return nil, ErrFieldFarmer
-		}
 		beds = append(beds, sownBed{crop: other})
 	}
 	p := &FieldPlan{FieldID: newUUIDv4()}
@@ -761,10 +758,6 @@ func planField(w *World, spec FieldSpec, placedBy string, now time.Time) (*Field
 		p.problem(fieldTooLarge, fmt.Sprintf("Too large: a side has at most %d tiles.", MaxFieldSide))
 		return p, nil
 	}
-	site, err := newFieldSite(w)
-	if err != nil {
-		return nil, err
-	}
 	inside := p.Outline
 	if p.fenceAsset != nil {
 		inside = Area{X: inside.X + 1, Y: inside.Y + 1, W: inside.W - 2, H: inside.H - 2}
@@ -776,6 +769,16 @@ func planField(w *World, spec FieldSpec, placedBy string, now time.Time) (*Field
 	beds[0].area = inside
 	for i, bed := range spec.Beds {
 		beds[i+1].area = partOf(inside, bed.From, bed.To)
+	}
+	beds = bedsWithGround(beds, inside)
+	for _, bed := range beds {
+		if !harvests(farmer, bed.crop.Item) {
+			return nil, ErrFieldFarmer
+		}
+	}
+	site, err := newFieldSite(w)
+	if err != nil {
+		return nil, err
 	}
 	site.checkInside(p, inside, "")
 	var tiles []TilePos
@@ -827,6 +830,24 @@ func bedAt(beds []sownBed, t TilePos) int {
 	return 0
 }
 
+// bedsWithGround leaves out each bed that has no tile of its own, because it is outside of the
+// field or later ones cover it. It counts for nothing then, not even for the lots. The first one,
+// with the crop of the field, always stays.
+func bedsWithGround(beds []sownBed, inside Area) []sownBed {
+	has := make([]bool, len(beds))
+	has[0] = true
+	for i := range inside.Size() {
+		has[bedAt(beds, inside.Tile(i))] = true
+	}
+	var out []sownBed
+	for i, bed := range beds {
+		if has[i] {
+			out = append(out, bed)
+		}
+	}
+	return out
+}
+
 // partOf is what of the rectangle with the corners a and b lies in area.
 func partOf(area Area, a, b TilePos) Area {
 	west, east := max(min(a.X, b.X), area.X), min(max(a.X, b.X), area.X+area.W-1)
@@ -851,23 +872,23 @@ func fieldLots(o Area, beds []sownBed) *rand.Rand {
 func (s *fieldSite) sow(p *FieldPlan, beds []sownBed, inside Area, farmer *Actor, placedBy string, now time.Time) {
 	lots := fieldLots(p.Outline, beds)
 	planted := map[TilePos]bool{}
-	ground := make([][]TilePos, len(beds)) // the tiles of each bed that no later one covers
+	ground := make([][]TilePos, len(beds)) // the tiles of each bed
 	for i := range inside.Size() {
 		bed := bedAt(beds, inside.Tile(i))
 		ground[bed] = append(ground[bed], inside.Tile(i))
 	}
 	for i, bed := range beds {
-		if len(ground[i]) == 0 {
-			continue
-		}
 		before := len(p.Plants)
 		s.sowBed(p, beds, i, lots, farmer, placedBy, now)
 		sown := p.Plants[before:]
 		for _, plant := range sown {
 			planted[plant.Pos.Tile()] = true
 		}
-		if i > 0 && len(sown) == 0 {
-			p.problem(fieldTooSmall, "There is no room for "+strings.ToLower(bed.crop.Name)+" in the part that you drew.", ground[i]...)
+		if len(sown) == 0 {
+			if i > 0 {
+				p.problem(fieldTooSmall, "There is no room for "+strings.ToLower(bed.crop.Name)+" in the part that you drew.", ground[i]...)
+			}
+			continue
 		}
 		if n := slices.IndexFunc(p.Crops, func(c PlantedCrop) bool { return c.Crop == bed.crop.Item }); n >= 0 {
 			p.Crops[n].Plants += len(sown)
