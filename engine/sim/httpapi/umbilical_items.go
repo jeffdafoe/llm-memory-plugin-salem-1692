@@ -53,8 +53,21 @@ type umbilicalItemDTO struct {
 	// (LLM-422). The read side of item/set's wear_minutes knob.
 	WearMinutes int `json:"wear_minutes,omitempty"`
 	// CarryMax > 0 is the most of it that one person carries (LLM-1658).
-	CarryMax  int                        `json:"carry_max,omitempty"`
+	CarryMax int `json:"carry_max,omitempty"`
+	// OfVillage: this village has its own one of it (LLM-1683).
+	OfVillage bool `json:"of_village,omitempty"`
+	// Origin is there for a good of another village.
+	Origin    *umbilicalOriginDTO        `json:"origin,omitempty"`
 	Satisfies []umbilicalSatisfactionDTO `json:"satisfies"`
+}
+
+// umbilicalOriginDTO says which good of which village an entry is, and which village has told us
+// what it is.
+type umbilicalOriginDTO struct {
+	Village     string `json:"village"`
+	VillageName string `json:"village_name"`
+	Key         string `json:"key"`
+	ToldBy      string `json:"told_by"`
 }
 
 // UmbilicalItemsDTO is the GET /api/village/umbilical/items response: the live
@@ -83,7 +96,11 @@ func itemRowDTO(def *sim.ItemKindDef) umbilicalItemDTO {
 		DurabilityUses: def.DurabilityUses,
 		WearMinutes:    def.WearMinutes,
 		CarryMax:       def.CarryMax,
+		OfVillage:      def.OfVillage,
 		Satisfies:      make([]umbilicalSatisfactionDTO, 0, len(def.Satisfies)),
+	}
+	if o := def.Origin; o != nil {
+		out.Origin = &umbilicalOriginDTO{Village: o.Village, VillageName: o.VillageName, Key: string(o.Key), ToldBy: o.ToldBy}
 	}
 	for _, s := range def.Satisfies {
 		out.Satisfies = append(out.Satisfies, umbilicalSatisfactionDTO{
@@ -218,6 +235,10 @@ func (s *Server) handleUmbilicalItemSet(w http.ResponseWriter, r *http.Request) 
 		writeError(w, http.StatusBadRequest, "name is required")
 		return
 	}
+	if strings.Contains(name, sim.LearnedKeyMark) {
+		writeError(w, http.StatusBadRequest, "a name with "+sim.LearnedKeyMark+" is for the goods of other villages")
+		return
+	}
 	if displayLabel == "" {
 		writeError(w, http.StatusBadRequest, "display_label is required")
 		return
@@ -300,20 +321,31 @@ func (s *Server) handleUmbilicalItemSet(w http.ResponseWriter, r *http.Request) 
 		DurabilityUses:        req.DurabilityUses,
 		WearMinutes:           req.WearMinutes,
 	}
+	clash := "" // the good of another village that has one of these names
+	was, err := s.world.SendContext(r.Context(), sim.Command{Fn: func(world *sim.World) (any, error) {
+		if like := sim.NamedLike(world.ItemKinds, def, true); like != "" {
+			clash = world.ItemKinds[like].DisplayLabel
+		}
+		return world.ItemKinds[def.Name], nil // nobody changes a def that is in the catalog
+	}})
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	existing := was.(*sim.ItemKindDef)
+	if clash != "" {
+		writeError(w, http.StatusUnprocessableEntity, fmt.Sprintf("%q is a good of another village, and has one of these names", clash))
+		return
+	}
+	if existing.Learned() {
+		writeError(w, http.StatusUnprocessableEntity, "this is a good of another village")
+		return
+	}
+	def.OfVillage = existing == nil // a kind that is made here is this village's own (LLM-1683)
 	if req.CarryMax != nil {
 		def.CarryMax = *req.CarryMax
-	} else {
-		was, err := s.world.SendContext(r.Context(), sim.Command{Fn: func(world *sim.World) (any, error) {
-			if k := world.ItemKinds[def.Name]; k != nil {
-				return k.CarryMax, nil
-			}
-			return 0, nil
-		}})
-		if err != nil {
-			writeError(w, http.StatusInternalServerError, err.Error())
-			return
-		}
-		def.CarryMax = was.(int)
+	} else if existing != nil {
+		def.CarryMax = existing.CarryMax
 	}
 
 	// 1) Durable write FIRST — item_kind is the source of truth (the catalog

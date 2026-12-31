@@ -19,7 +19,7 @@ import (
 // noun falls back to its title-case display label ("Bread"), which reads wrong
 // mid-sentence.
 func goodNoun(kinds map[ItemKind]*ItemKindDef, kind ItemKind, qty int) string {
-	noun := strings.ToLower(kinds[kind].CountNoun(qty)) // CountNoun of a missing kind is ""
+	noun := kinds[kind].InProse(kinds[kind].CountNoun(qty)) // CountNoun of a missing kind is ""
 	if noun == "" {
 		noun = strings.ReplaceAll(string(kind), "_", " ")
 	}

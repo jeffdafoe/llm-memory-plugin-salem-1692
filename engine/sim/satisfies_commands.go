@@ -23,7 +23,7 @@ import "fmt"
 // Numeric validation (positive amount) and need-key validation (FindNeed) are
 // the caller's concern — this is purely the catalog-reference check.
 func ResolveSatisfaction(w *World, item string) (ItemKind, error) {
-	kind, ok := resolveItemKind(w, item)
+	kind, ok := resolveOwnItemKind(w, item)
 	if !ok {
 		return "", fmt.Errorf("%w: %q", ErrUnknownItemKind, item)
 	}

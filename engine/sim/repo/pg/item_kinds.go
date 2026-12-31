@@ -33,7 +33,8 @@ func NewItemKindsRepo(pool Pool) *ItemKindsRepo {
 const loadAllItemKindsSQL = `
 SELECT name, display_label, display_label_singular, display_label_plural,
        category, sort_order, capabilities, consume_dwell_narration,
-       durability_uses, description, wear_minutes, carry_max
+       durability_uses, description, wear_minutes, carry_max,
+       of_village, origin::text, origin_key, origin_village, told_by::text
   FROM item_kind
  ORDER BY sort_order, name`
 
@@ -87,8 +88,10 @@ func (r *ItemKindsRepo) loadDefs(ctx context.Context) (map[sim.ItemKind]*sim.Ite
 			durabilityUses                           int
 			description                              *string // nullable column
 			wearMinutes, carryMax                    int
+			ofVillage                                bool
+			origin, originKey, originVillage, toldBy *string // NULL for every kind of our own
 		)
-		if err := rows.Scan(&name, &displayLabel, &displayLabelSingular, &displayLabelPlural, &category, &sortOrder, &capabilities, &narration, &durabilityUses, &description, &wearMinutes, &carryMax); err != nil {
+		if err := rows.Scan(&name, &displayLabel, &displayLabelSingular, &displayLabelPlural, &category, &sortOrder, &capabilities, &narration, &durabilityUses, &description, &wearMinutes, &carryMax, &ofVillage, &origin, &originKey, &originVillage, &toldBy); err != nil {
 			return nil, fmt.Errorf("pg item_kinds LoadAll: item_kind scan: %w", err)
 		}
 		def := &sim.ItemKindDef{
@@ -100,6 +103,7 @@ func (r *ItemKindsRepo) loadDefs(ctx context.Context) (map[sim.ItemKind]*sim.Ite
 			DurabilityUses: durabilityUses,
 			WearMinutes:    wearMinutes,
 			CarryMax:       carryMax,
+			OfVillage:      ofVillage,
 		}
 		if displayLabelSingular != nil {
 			def.DisplayLabelSingular = *displayLabelSingular
@@ -112,6 +116,13 @@ func (r *ItemKindsRepo) loadDefs(ctx context.Context) (map[sim.ItemKind]*sim.Ite
 		}
 		if description != nil {
 			def.Description = *description
+		}
+		if origin != nil {
+			def.Origin = &sim.GoodOrigin{
+				Village: *origin, Key: sim.ItemKind(deref(originKey)), VillageName: deref(originVillage), ToldBy: deref(toldBy),
+				Label: def.DisplayLabel, One: def.DisplayLabelSingular, Many: def.DisplayLabelPlural,
+			}
+			*def = def.NamedAfterVillage()
 		}
 		// Loud duplicate detection (consistent with the other loaded-map
 		// repos). name is the item_kind PK so this is unreachable in valid
@@ -215,12 +226,14 @@ func (r *ItemKindsRepo) UpsertItemSatisfies(ctx context.Context, kind sim.ItemKi
 // default (NULL); on update it's left untouched. item_satisfies is a separate
 // table (set via item/set-satisfies) and is likewise untouched here, so editing
 // an item's definition never disturbs its satiation rows.
+//
+// of_village is written for a new kind only: whose good it is, is settled then (LLM-1683).
 const upsertItemKindSQL = `
 INSERT INTO item_kind (
     name, display_label, display_label_singular, display_label_plural,
     category, sort_order, capabilities, consume_dwell_narration,
-    durability_uses, description, wear_minutes, carry_max)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+    durability_uses, description, wear_minutes, carry_max, of_village)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
 ON CONFLICT (name) DO UPDATE SET
     display_label           = EXCLUDED.display_label,
     display_label_singular  = EXCLUDED.display_label_singular,
@@ -232,7 +245,8 @@ ON CONFLICT (name) DO UPDATE SET
     durability_uses         = EXCLUDED.durability_uses,
     description             = EXCLUDED.description,
     wear_minutes            = EXCLUDED.wear_minutes,
-    carry_max               = EXCLUDED.carry_max`
+    carry_max               = EXCLUDED.carry_max
+WHERE item_kind.origin IS NULL`
 
 // UpsertItemKind inserts or updates one item_kind definition — the durable half
 // of the umbilical /item/set route (LLM-200). The catalog has no checkpoint path
@@ -276,7 +290,7 @@ func (r *ItemKindsRepo) UpsertItemKind(ctx context.Context, def sim.ItemKindDef)
 	if caps == nil {
 		caps = []string{}
 	}
-	if _, err := r.pool.Exec(ctx, upsertItemKindSQL,
+	done, err := r.pool.Exec(ctx, upsertItemKindSQL,
 		string(def.Name),
 		def.DisplayLabel,
 		singularArg,
@@ -289,8 +303,13 @@ func (r *ItemKindsRepo) UpsertItemKind(ctx context.Context, def sim.ItemKindDef)
 		descriptionArg,
 		def.WearMinutes,
 		def.CarryMax,
-	); err != nil {
+		def.OfVillage,
+	)
+	if err != nil {
 		return fmt.Errorf("pg item_kinds UpsertItemKind: exec: %w", err)
+	}
+	if done.RowsAffected() == 0 {
+		return fmt.Errorf("pg item_kinds UpsertItemKind: %s is a good of another village", def.Name)
 	}
 	return nil
 }

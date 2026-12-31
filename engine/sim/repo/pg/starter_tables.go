@@ -31,12 +31,16 @@ var starterTables = []starterTable{
 	{
 		name: "item_kind",
 		copy: "name display_label category sort_order capabilities hours_per_unit consume_dwell_narration " +
-			"display_label_singular display_label_plural durability_uses description wear_minutes carry_max",
+			"display_label_singular display_label_plural durability_uses description wear_minutes carry_max of_village",
+		// Goods of other villages (LLM-1683) are for those who know these villages.
+		leave: "origin origin_key origin_village told_by",
+		where: "t.origin IS NULL",
 		order: "t.name",
 	},
 	{
 		name:  "item_satisfies",
 		copy:  "item_kind attribute amount dwell_amount dwell_period_minutes dwell_total_ticks",
+		where: "t.item_kind NOT IN (SELECT name FROM public.item_kind WHERE origin IS NOT NULL)",
 		order: "t.item_kind, t.attribute",
 	},
 	{
@@ -229,7 +233,8 @@ var starterTables = []starterTable{
 		copy:  "id kind qty actor_id",
 		set:   map[string]string{"place": "'pack'"},
 		leave: "wear_left in_use bought_from bought_at object_id",
-		where: "t.actor_id IN {actors} AND t.place IN ('pack', 'shelf')",
+		where: "t.actor_id IN {actors} AND t.place IN ('pack', 'shelf')" +
+			" AND t.kind NOT IN (SELECT name FROM public.item_kind WHERE origin IS NOT NULL)",
 		order: "t.id",
 	},
 	{

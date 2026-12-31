@@ -91,7 +91,7 @@ func AdjustActorHoldings(id ActorID, coinsDelta int, itemDeltas []ActorInventory
 			}
 			changes := make([]change, 0, len(itemDeltas))
 			for _, row := range itemDeltas {
-				kind, ok := resolveItemKind(w, row.ItemKind)
+				kind, ok := resolveAnyItemKind(w, row.ItemKind)
 				if !ok {
 					return nil, ErrUnknownItemKind
 				}
