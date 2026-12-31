@@ -1,6 +1,7 @@
 package sim
 
 import (
+	"errors"
 	"fmt"
 	"log"
 	"strings"
@@ -15,10 +16,14 @@ import (
 // may send the messenger (the send_messenger tool). What he does depends on the order
 // (OrderIsCarried):
 //
-//   - paid in full and for the buyer alone: he takes the goods and hands them over,
-//     and the order is done;
-//   - money still due, or goods for somebody else: he brings word, and the buyer's own
-//     order line then says that the goods wait for them, until they collect.
+//   - paid in full, for the buyer alone, and no more than an armful: he takes the goods
+//     and hands them over, and the order is done;
+//   - money still due, goods for somebody else, or more than he can carry: he brings
+//     word, and the buyer's own order line then says that the goods wait for them, until
+//     they collect.
+//
+// He goes in to a buyer who is in a building that is open to him, and stands at the door
+// of any other (LLM-1686). A summons is always called from outside.
 //
 // The goods are in the maker's pack until the moment they are in the buyer's. The
 // messenger is never recorded as holding them, so nothing that ends the errand, a
@@ -88,10 +93,14 @@ type OrderMessengerSentResult struct {
 }
 
 // OrderIsCarried reports whether the messenger takes an order's goods to the buyer: it
-// is paid in full and the buyer is the only one it is for. With money still due the
-// buyer has to come and pay, and goods for others are handed out with the buyer there
-// (deliver_order), so then he only brings word. Shared with perception.
-func OrderIsCarried(o *Order) bool {
+// is paid in full, the buyer is the only one it is for, and it is no more than one person
+// carries (ItemKindDef.CarryMax, LLM-1686). With money still due the buyer has to come and
+// pay, and goods for others are handed out with the buyer there (deliver_order), so then
+// he only brings word. Shared with perception.
+func OrderIsCarried(kinds map[ItemKind]*ItemKindDef, o *Order) bool {
+	if def := kinds[o.Item]; def != nil && def.CarryMax > 0 && orderGoodsQty(o) > def.CarryMax {
+		return false
+	}
 	return orderBalanceDue(o) == 0 && len(o.ConsumerIDs) == 1 && o.ConsumerIDs[0] == o.BuyerID
 }
 
@@ -173,7 +182,7 @@ func SendOrderMessenger(sellerID ActorID, orderID OrderID, say string, now time.
 			if o.GoodsReadyAt == nil {
 				return refuse("send_messenger: order %d is not finished yet, so there is nothing to send.", orderID)
 			}
-			if o.WordGivenAt != nil && !OrderIsCarried(o) {
+			if o.WordGivenAt != nil && !OrderIsCarried(w.ItemKinds, o) {
 				return refuse("send_messenger: %s has already had word that order %d is ready.", buyer.DisplayName, orderID)
 			}
 			if !OrderErrandRetryDue(o, now) {
@@ -226,9 +235,9 @@ func SendOrderMessenger(sellerID ActorID, orderID OrderID, say string, now time.
 			o.ErrandOut = true
 			o.ErrandFailed, o.ErrandFailedAt = "", time.Time{}
 			log.Printf("sim/summon: errand %d dispatched — %q sends %q to %q for order %d (goods carried: %v)",
-				e.ID, sellerID, messenger.ID, o.BuyerID, orderID, OrderIsCarried(o))
+				e.ID, sellerID, messenger.ID, o.BuyerID, orderID, OrderIsCarried(w.ItemKinds, o))
 			return OrderMessengerSentResult{
-				OrderID: orderID, MessengerName: messenger.DisplayName, BuyerName: buyer.DisplayName, Carried: OrderIsCarried(o),
+				OrderID: orderID, MessengerName: messenger.DisplayName, BuyerName: buyer.DisplayName, Carried: OrderIsCarried(w.ItemKinds, o),
 			}, nil
 		},
 	}
@@ -285,7 +294,8 @@ func orderMessengerCalledAway(w *World, e *summonErrand) bool {
 }
 
 // walkOrderMessengerToBuyer sends the messenger to where the buyer is now, and turns
-// him back when there is no way there.
+// him back when there is no way there. Into the building when he may enter it, else to
+// its door.
 func walkOrderMessengerToBuyer(w *World, e *summonErrand, now time.Time) {
 	dest, ok := summonTargetDestination(w, e.TargetID)
 	if !ok {
@@ -293,10 +303,17 @@ func walkOrderMessengerToBuyer(w *World, e *summonErrand, now time.Time) {
 		return
 	}
 	e.VisitedStructureID = ""
+	var res any
+	err := errors.New("he may not go in")
 	if dest.StructureID != nil {
 		e.VisitedStructureID = *dest.StructureID
+		if messenger := w.Actors[e.MessengerID]; messenger != nil && moveToCanEnter(w, messenger, *dest.StructureID, now) {
+			res, err = MoveActor(e.MessengerID, NewStructureEnterDestination(*dest.StructureID), true, now).Fn(w)
+		}
 	}
-	res, err := MoveActor(e.MessengerID, dest, true, now).Fn(w)
+	if err != nil {
+		res, err = MoveActor(e.MessengerID, dest, true, now).Fn(w)
+	}
 	if err != nil {
 		log.Printf("sim/summon: errand %d messenger cannot reach %q: %v", e.ID, e.TargetID, err)
 		failOrderErrand(w, e, OrderErrandNotFound, now)
@@ -304,6 +321,37 @@ func walkOrderMessengerToBuyer(w *World, e *summonErrand, now time.Time) {
 	}
 	e.LegAttemptID = res.(MoveActorResult).MovementAttemptID
 	setSummonState(e, summonMessengerToTarget, now)
+}
+
+// followOrderBuyer sends the messenger after a buyer who is not where he went, twice at
+// most, and then turns him back.
+func followOrderBuyer(w *World, e *summonErrand, now time.Time) {
+	if e.FollowUps >= orderErrandFollowUps {
+		failOrderErrand(w, e, OrderErrandNotFound, now)
+		return
+	}
+	e.FollowUps++
+	walkOrderMessengerToBuyer(w, e, now)
+}
+
+// handleOrderMessengerStopped sends the messenger on when the building he was to go into
+// was shut before he was in it. A business locks when its keeper goes out, and the keeper
+// is often the buyer, so without this the errand would wait for its time limit. A buyer
+// who is still inside is called on from the door, which no lock can stop.
+func handleOrderMessengerStopped(w *World, evt Event) {
+	stopped, ok := evt.(*ActorMoveStopped)
+	if !ok || stopped.Reason != MoveStoppedInvalidated {
+		return
+	}
+	e, role := errandForArrival(w, stopped.ActorID)
+	if e == nil || role != summonRoleMessenger || e.OrderID == 0 || e.State != summonMessengerToTarget || stopped.MovementAttemptID != e.LegAttemptID {
+		return
+	}
+	if buyer := w.Actors[e.TargetID]; buyer != nil && e.VisitedStructureID != "" && buyer.InsideStructureID == e.VisitedStructureID {
+		walkOrderMessengerToBuyer(w, e, stopped.At)
+		return
+	}
+	followOrderBuyer(w, e, stopped.At)
 }
 
 // orderErrandAtBuyer is the beat where the messenger came to find the buyer.
@@ -324,12 +372,7 @@ func orderErrandAtBuyer(w *World, e *summonErrand, now time.Time) {
 		return
 	}
 	if !orderBuyerInReach(e, messenger, buyer) {
-		if e.FollowUps >= orderErrandFollowUps {
-			failOrderErrand(w, e, OrderErrandNotFound, now)
-			return
-		}
-		e.FollowUps++
-		walkOrderMessengerToBuyer(w, e, now)
+		followOrderBuyer(w, e, now)
 		return
 	}
 	if actorAsleepAt(buyer, now) {
@@ -345,7 +388,7 @@ func orderErrandAtBuyer(w *World, e *summonErrand, now time.Time) {
 		failOrderErrand(w, e, OrderErrandGoodsGone, now)
 		return
 	}
-	if OrderIsCarried(o) {
+	if OrderIsCarried(w.ItemKinds, o) {
 		handOverOrder(w, e, o, buyer, now)
 		return
 	}
@@ -384,6 +427,7 @@ func handOverOrder(w *World, e *summonErrand, o *Order, buyer *Actor, now time.T
 		SellerName:    seller.DisplayName,
 		BuyerName:     buyer.DisplayName,
 		Goods:         orderGoodsPhrase(w, o),
+		Plural:        orderGoodsQty(o) > 1,
 	}
 	emitSummonSpoke(w, e.MessengerID, buyer.CurrentHuddleID, []ActorID{buyer.ID}, change.Spoken(), now)
 	RecordChangeNotice(w, buyer, change, now)
@@ -576,6 +620,7 @@ type OrderBroughtChange struct {
 	SellerName    string `json:"seller_name"`
 	BuyerName     string `json:"buyer_name"`
 	Goods         string `json:"goods"`
+	Plural        bool   `json:"plural"`
 }
 
 func (OrderBroughtChange) isNoticeData()    {}
@@ -584,17 +629,21 @@ func (OrderBroughtChange) Kind() NoticeKind { return NoticeKindOrderBrought }
 // Line is the party's sentence. Both end on the deal being closed: a maker who reads a
 // handover as open names a price again, and the buyer pays twice (LLM-887).
 func (c OrderBroughtChange) Line() string {
-	if c.Role == OrderRoleSeller {
-		return fmt.Sprintf("%s handed the %s to %s for you. It was paid for when it was ordered, so the deal is settled and nothing more is owed on it.",
-			c.MessengerName, c.Goods, c.BuyerName)
+	it, was, ordered := "it", "It was", "it was ordered"
+	if c.Plural {
+		it, was, ordered = "them", "They were", "they were ordered"
 	}
-	return fmt.Sprintf("%s brought you the %s you ordered from %s, and you have it now. It was paid for when you ordered it, so you owe nothing more.",
-		c.MessengerName, c.Goods, c.SellerName)
+	if c.Role == OrderRoleSeller {
+		return fmt.Sprintf("%s handed the %s to %s for you. %s paid for when %s, so the deal is settled and nothing more is owed on it.",
+			c.MessengerName, c.Goods, c.BuyerName, was, ordered)
+	}
+	return fmt.Sprintf("%s brought you the %s you ordered from %s, and you have %s now. %s paid for when you ordered %s, so you owe nothing more.",
+		c.MessengerName, c.Goods, c.SellerName, it, was, it)
 }
 
 // Spoken is the messenger's line as he hands it over.
 func (c OrderBroughtChange) Spoken() string {
-	return fmt.Sprintf("%s, from %s: here is the %s you ordered.", c.BuyerName, c.SellerName, c.Goods)
+	return fmt.Sprintf("%s, from %s: here %s the %s you ordered.", c.BuyerName, c.SellerName, isAre(c.Plural), c.Goods)
 }
 
 // OrderErrandFailedChange is the maker's news that the messenger came back with

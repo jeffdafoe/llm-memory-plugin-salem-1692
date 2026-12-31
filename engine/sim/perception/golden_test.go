@@ -1905,7 +1905,7 @@ func TestGoldensUnobtainableInputSurfacesNoDemand(t *testing.T) {
 					if id == actorID || a == nil || a.WorkStructureID == "" {
 						continue
 					}
-					if a.Inventory[e.Item] > 0 {
+					if a.Owned()[e.Item] > 0 {
 						held = true
 						break
 					}
@@ -8870,6 +8870,7 @@ func TestWaresWorthCueOnlyInCompanyWithOwnTrade(t *testing.T) {
 			sc.name == "cider_keeper_with_a_customer" || // LLM-1561: the cider maker with a customer
 			sc.name == "cider_keeper_views_the_trader" || // LLM-1561: the same with the out-of-town trader
 			sc.name == "ironmaster_offered_old_rate_iron_short" || // LLM-1486: the ironmaster weighing the shop's offer
+			strings.HasPrefix(sc.name, "innkeeper_orders_") || // LLM-1686: the same innkeeper in her own shop, the sawyer with her
 			strings.HasPrefix(sc.name, "innkeeper_wants_a_load") || sc.name == "innkeeper_has_her_arms_full" || sc.name == "innkeeper_has_her_hands_full_and_a_store" || // LLM-1578: the innkeeper at the sawmill, firewood on her own policy
 			sc.name == "innkeeper_firewood_comes_by_cart" || sc.name == "innkeeper_offered_a_load" || // LLM-1578: the same
 			sc.name == "sawyer_offered_coins_for_a_load" || strings.HasPrefix(sc.name, "sawyer_has_a_load_waiting") || // LLM-1578: the sawyer with her, priced own boards and firewood

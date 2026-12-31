@@ -249,7 +249,7 @@ func TestSendMessengerInstructionFollowsTheRule(t *testing.T) {
 		{"paid", nil, carries + "."},
 		{"money due", []func(*sim.Snapshot){balanceDue}, tells},
 		{"paid, for somebody else", []func(*sim.Snapshot){forOthers}, tells},
-		{"one of each", []func(*sim.Snapshot){forOthers, second}, carries + " if the order is paid for and for the buyer alone, and otherwise only brings word that it is ready."},
+		{"one of each", []func(*sim.Snapshot){forOthers, second}, carries + " if the order is paid for, for the buyer alone and no more than he can carry, and otherwise only brings word that it is ready."},
 	} {
 		if got := promptAt(finishedShovelSnap(tc.changes...), shovelMaker); !strings.Contains(got, tc.want) {
 			t.Errorf("%s: %q is missing:\n%s", tc.name, tc.want, got)
