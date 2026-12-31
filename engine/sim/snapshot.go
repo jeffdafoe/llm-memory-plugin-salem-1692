@@ -494,11 +494,11 @@ type Snapshot struct {
 	// client-side camera zoom floors (admin vs regular user). Carried on the
 	// snapshot because the public GET /api/village/world read (handleWorld) is
 	// lock-free off the snapshot and every client reads its zoom floor from
-	// there; the admin config write routes mutate w.Settings on the world
+	// there; a settings write mutates w.Settings on the world
 	// goroutine, so a republish surfaces a saved change. Floats, copied at
 	// publish. (The rest of the admin-tunable config — timezone, rotation time,
-	// agent-ticks — is NOT mirrored here: the admin-only GET /api/village/config
-	// read runs through the command channel and reads live w.Settings directly.)
+	// agent-ticks — is NOT mirrored here: the admin-only settings
+	// read (admin_settings.go) runs through the command channel and reads live w.Settings directly.)
 	ZoomMinAdmin   float64
 	ZoomMinRegular float64
 

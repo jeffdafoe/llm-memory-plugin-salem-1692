@@ -287,9 +287,11 @@ func _test_rows() -> void:
 
 
 func _test_admin_rows() -> void:
-    _check("a player has neither", [_menu.edit_row.visible, _menu.config_row.visible], [false, false])
+    _check("a player has neither", [_menu.edit_row.visible, _menu.settings_row.visible], [false, false])
     _menu.set_admin(true)
-    _check("an admin has both", [_menu.edit_row.visible, _menu.config_row.visible], [true, true])
+    _check("the editor is for an operator too, the settings are not", [_menu.edit_row.visible, _menu.settings_row.visible], [true, false])
+    _menu.set_settings_visible(true)
+    _check("an admin of the village has both", [_menu.edit_row.visible, _menu.settings_row.visible], [true, true])
     var edits: Array = []
     _menu.edit_toggled.connect(func(on: bool): edits.append(on))
     _menu.edit_row.pressed.emit()
@@ -303,7 +305,7 @@ func _test_admin_rows() -> void:
     _check("logged out while editing: not editing after", _menu._edit_text.text, "Edit the village")
     _guard._touch_text = true
     _menu.set_admin(true)
-    _check("never on a touch screen", [_menu.edit_row.visible, _menu.config_row.visible], [false, false])
+    _check("no editor on a touch screen", [_menu.edit_row.visible, _menu.settings_row.visible], [false, true])
     _done()
 
 

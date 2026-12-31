@@ -12,18 +12,9 @@ This is a starting point and not legal advice.
 2. Read all of it. It is a promise in your name. Check these against your own server:
    - **The companies.** The Activity page of your OpenRouter account shows who runs the models. If you gave a villager another provider, add a row for it.
    - **The days.** The villagers' conversations and the texts to the AI models are in llm-memory-api, and their days are on its Configuration page: `conversation_retention_days` (the text goes after twice that time) and `va_call_log_retention_days`. The days of the logs and the copies are there too.
-3. Send it, with the admin account of llm-memory-api. This needs `curl` and `jq`:
+3. Log in to your village as its admin. Open the menu, then **Village settings**, **People**, and go down to **Privacy policy**. Paste the text and press **Save**.
 
-   ```bash
-   VILLAGE=https://village.example.com
-   read -r -p "Username: " NAME; read -r -s -p "Password: " PASSWORD; echo
-   TOKEN=$(jq -n --arg username "$NAME" --arg password "$PASSWORD" '$ARGS.named' |
-       curl -sS --json @- "$VILLAGE/llm/admin/login" | jq -r .session_token)
-   jq -Rs '{key: "privacy_policy", value: .}' policy.md |
-       curl -sS --json @- -H "Authorization: Bearer $TOKEN" "$VILLAGE/api/village/umbilical/settings/set"
-   ```
-
-The page shows it at once. To change it, send the new file the same way. It is markdown, with tables. HTML is left out.
+The page shows it at once. To change it, change the text there. It is markdown, with tables. HTML is left out.
 
 When a player asks you to delete him, run this on the server. It asks before it does anything, and says at the end what is left to do by hand:
 

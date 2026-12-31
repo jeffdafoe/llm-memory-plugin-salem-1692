@@ -490,11 +490,6 @@ func (s *Server) Handler() http.Handler {
 	// (the operator's item/set edits it live), so the handler reads the
 	// published snapshot.
 	mux.HandleFunc("GET /api/village/items", s.requireAuth(s.handleItems))
-	// Rich admin items catalog for the Village Config panel: full defs + a live
-	// in-world stock rollup, admin-gated. Revives the v1 ZBBS-114 catalog.
-	// Separate from the lean route above so the hot Pay-modal
-	// path doesn't pay for the all-actor inventory scan.
-	mux.HandleFunc("GET /api/village/items/catalog", s.requireAdmin(s.handleItemCatalog))
 	// Static editor allowlists (vocabulary the editor's tag dropdowns render).
 	// Hardcoded reference data — no World map, no DB; see catalog_tags.go.
 	mux.HandleFunc("GET /api/village/object-tags", s.requireAuth(s.handleObjectTags))
@@ -578,11 +573,6 @@ func (s *Server) Handler() http.Handler {
 		mux.HandleFunc("POST /api/village/guest/enter", s.handleGuestEnter)
 		mux.HandleFunc("POST /api/village/guest/logout", s.handleGuestLogout)
 	}
-	// Admin world-config read (ZBBS-WORK-363) — the config panel's populate
-	// fetch. Admin-only despite being a GET: requireAdmin + an in-command
-	// IsAdmin gate (adminCommand inside handleConfig), so it stays off the
-	// public /world poll and reads live settings. See config_handlers.go.
-	mux.HandleFunc("GET /api/village/config", s.requireAdmin(s.handleConfig))
 	// Village-activity feed for the talk panel's admin-only Village tab
 	// (ZBBS-WORK-399). requireOperator (plugins/administer) rather than the
 	// in-command IsAdmin gate: it's a snapshot read that never touches the
@@ -594,14 +584,9 @@ func (s *Server) Handler() http.Handler {
 	// caller's actor must have admin = true; see adminCommand in
 	// write_handlers.go). Distinct from pc/* whose ownership is structural.
 	mux.HandleFunc("POST /api/village/admin/phase", s.requireAdmin(s.handleAdminPhase))
-	// World-config write routes (ZBBS-WORK-363) — the config panel's saves.
-	// Mutate the runtime-tunable WorldSettings subset; durability rides the
-	// checkpoint, live updates ride the WS hub. See config_handlers.go.
-	mux.HandleFunc("GET /api/village/admin/settings", s.requireAdmin(s.handleAdminSettings)) // LLM-1666
+	// The settings window of the game (LLM-1666). See admin_settings.go.
+	mux.HandleFunc("GET /api/village/admin/settings", s.requireAdmin(s.handleAdminSettings))
 	mux.HandleFunc("POST /api/village/admin/settings", s.requireAdmin(s.handleAdminSettingSet))
-	mux.HandleFunc("POST /api/village/admin/zoom-settings", s.requireAdmin(s.handleAdminZoomSettings))
-	mux.HandleFunc("POST /api/village/admin/agent-ticks", s.requireAdmin(s.handleAdminAgentTicks))
-	mux.HandleFunc("POST /api/village/admin/force-rotate", s.requireAdmin(s.handleAdminForceRotate))
 	mux.HandleFunc("POST /api/village/admin/object/create", s.requireAdmin(s.handleAdminObjectCreate))
 	mux.HandleFunc("POST /api/village/admin/object/move", s.requireAdmin(s.handleAdminObjectMove))
 	mux.HandleFunc("POST /api/village/admin/object/delete", s.requireAdmin(s.handleAdminObjectDelete))

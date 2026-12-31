@@ -3,6 +3,7 @@ package httpapi
 import (
 	"encoding/json"
 	"net/http"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -94,5 +95,38 @@ func TestSettingsWindow(t *testing.T) {
 	}
 	if rec := req(t, srv.Handler(), settingsRoute, ""); rec.Code != http.StatusUnauthorized {
 		t.Errorf("without a login: %d", rec.Code)
+	}
+}
+
+// What open games must hear at once goes out once for each change, with the values after it.
+func TestSettingsWindowTellsOpenGames(t *testing.T) {
+	w := seededWorld(t)
+	seedAdmin(t, w, "pc-tester", "tester")
+	srv := NewServer(w, okAuth{})
+	var frames []any
+	inWorld(t, w, func(w *sim.World) {
+		w.Settings.ZoomMinAdmin, w.Settings.ZoomMinRegular = 0.1, 0.3
+		w.Subscribe(sim.SubscriberFunc(func(_ *sim.World, e sim.Event) {
+			if frame, ok := TranslateEvent(e); ok {
+				frames = append(frames, frame.Data)
+			}
+		}))
+	})
+	for _, tc := range []struct {
+		body string
+		want []any
+	}{
+		{`{"key":"world_zoom_min_regular","value":"0.25"}`, []any{zoomSettingsChangedWireDTO{ZoomMinAdmin: 0.1, ZoomMinRegular: 0.25}}},
+		{`{"key":"agent_ticks_paused","value":"true"}`, []any{agentTicksPausedChangedWireDTO{AgentTicksPaused: true}}},
+		{`{"key":"constable_wage_per_day","value":"16"}`, nil},
+		{`{"key":"world_zoom_min_admin","value":"0"}`, nil}, // refused
+	} {
+		inWorld(t, w, func(*sim.World) { frames = nil })
+		post(t, srv, settingsRoute, tc.body)
+		inWorld(t, w, func(*sim.World) {
+			if !reflect.DeepEqual(frames, tc.want) {
+				t.Errorf("%s: %#v, want %#v", tc.body, frames, tc.want)
+			}
+		})
 	}
 }

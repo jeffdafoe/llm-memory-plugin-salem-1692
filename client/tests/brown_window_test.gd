@@ -64,6 +64,9 @@ func _done() -> void:
 
 # --- the popups ---
 
+## Not a popup with buttons at the foot, but a window with a list: its buttons are lower.
+const SETTINGS := "the settings"
+
 ## Name -> [the popup in the tree, how it is opened].
 func _windows() -> Dictionary:
     var out := {}
@@ -77,6 +80,12 @@ func _windows() -> Dictionary:
     out["a question"] = [question, func(): question.ask("Remove the whole field?", "Remove the field", func(): pass)]
     var form: CanvasLayer = load("res://scripts/form_box.gd").new()
     out["a form"] = [form, func(): form.open("Edit refresh")]
+    var model: Node = load("res://scripts/village_settings.gd").new()
+    model.send = func(_method, _route, _body, answer): answer.call(200, FileAccess.get_file_as_string("res://tests/fixtures/village_settings.json"))
+    var settings: CanvasLayer = load("res://scripts/settings_panel.gd").new()
+    settings.model = model
+    settings.add_child(model)
+    out[SETTINGS] = [settings, func(): settings.open()]
     for name in out:
         root.add_child(out[name][0])
     return out
@@ -121,7 +130,7 @@ func _test_one_frame() -> void:
         windows[name][1].call()
         _check("%s: the brown frame" % name, _look_of(window.sheet.get_theme_stylebox("panel")), want)
         # Those of the editor lie over its panel and the top bar.
-        _check("%s: the tier of the windows" % name, window.layer, 5 if name in ["a question", "a form"] else 4)
+        _check("%s: the tier of the windows" % name, window.layer, 5 if name in ["a question", "a form", SETTINGS] else 4)
         window.close()
     _free(windows)
     _done()
@@ -134,6 +143,8 @@ func _test_one_look_of_the_buttons() -> void:
     var looks := {}
     for name in windows:
         var window: CanvasLayer = windows[name][0]
+        if name == SETTINGS:
+            continue
         for button in window.sheet.find_children("*", "Button", true, false):
             var look := [button.get_theme_color("font_color"), button.get_theme_color("font_hover_color"), button.focus_mode, button.custom_minimum_size.y]
             if button != window.close_button:
@@ -297,7 +308,7 @@ func _test_on_every_screen() -> void:
             var bar: float = guard.top_bar_height()
             _check("%s: on the screen, under the bar" % what, Rect2(Vector2(0, bar), Vector2(screen[3]) - Vector2(0, bar)).encloses(sheet), true)
             for button in window.sheet.find_children("*", "Button", true, false):
-                if button.is_visible_in_tree():
+                if name != SETTINGS and button.is_visible_in_tree():
                     _check("%s, %s: on the sheet, and as high as a finger" % [what, button.text],
                         [sheet.encloses(button.get_global_rect()), button.size.y >= PeriodTheme.TAP_H], [true, true])
             # Turned while it is open.

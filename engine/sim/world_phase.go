@@ -101,32 +101,6 @@ func MostRecentBoundary(now time.Time, dawnH, dawnM, duskH, duskM int) (phase Ph
 	return latestPhase, latestT
 }
 
-// NextBoundary returns the next dawn/dusk after now, plus the phase that
-// boundary sets. Used by future GET /world endpoints for UI countdowns.
-func NextBoundary(now time.Time, dawnH, dawnM, duskH, duskM int) (phase Phase, at time.Time) {
-	loc := now.Location()
-	y, mo, d := now.Date()
-	todayDawn := time.Date(y, mo, d, dawnH, dawnM, 0, 0, loc)
-	todayDusk := time.Date(y, mo, d, duskH, duskM, 0, 0, loc)
-
-	candidates := []struct {
-		t     time.Time
-		phase Phase
-	}{
-		{todayDawn, PhaseDay},
-		{todayDusk, PhaseNight},
-		{todayDawn.Add(24 * time.Hour), PhaseDay},
-		{todayDusk.Add(24 * time.Hour), PhaseNight},
-	}
-
-	for _, c := range candidates {
-		if c.t.After(now) {
-			return c.phase, c.t
-		}
-	}
-	return PhaseDay, now // unreachable given 48h window
-}
-
 // PhaseTransitionResult is what ApplyPhaseTransition returns through the
 // command reply. Mainly so admin force-phase responses can echo affected
 // counts.

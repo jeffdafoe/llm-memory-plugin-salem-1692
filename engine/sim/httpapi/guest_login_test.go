@@ -122,7 +122,7 @@ func TestTheCookieOfAGuest(t *testing.T) {
 
 	// No right, whatever his row says.
 	inWorld(t, w, func(w *sim.World) { w.Actors[jeffHere].IsAdmin = true })
-	for _, path := range []string{"GET /api/village/config", "GET /api/village/activity/recent", "GET /api/village/roads", "POST /api/village/admin/phase"} {
+	for _, path := range []string{"GET /api/village/admin/settings", "GET /api/village/activity/recent", "GET /api/village/roads", "POST /api/village/admin/phase"} {
 		method, path, _ := strings.Cut(path, " ")
 		if rec := guestRequest(h, method, path, `{"phase":"day"}`, nil, cookie); rec.Code != http.StatusForbidden {
 			t.Errorf("%s: %d for a guest", path, rec.Code)

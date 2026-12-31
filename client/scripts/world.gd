@@ -36,6 +36,8 @@ signal village_date_changed(village_date: String, season: String, month_overridd
 ## The village's hour (0–23, -1 unknown) turned (LLM-854). The top bar shows it
 ## in its title.
 signal village_hour_changed(hour: int)
+## current_phase was set, by the clock or by an operator.
+signal phase_set
 
 const MapGenerator = preload("res://scripts/map_generator.gd")
 const TerrainRendererScript = preload("res://scripts/terrain_renderer.gd")
@@ -141,7 +143,7 @@ const PHASE_TRANSITION_DURATION := 3600.0  # 60 minutes end-to-end, mid-latitude
 # marching a bright screen DOWN through blue-hour first.
 const PHASE_CURVE: Array[Color] = [DAY_COLOR, GOLDEN_COLOR, DUSK_COLOR, BLUE_HOUR_COLOR, NIGHT_COLOR]
 
-# An operator force-phase (config panel / umbilical, forced=true on the WS
+# An operator force-phase (settings window / umbilical, forced=true on the WS
 # frame) renders fast — the whole remaining curve in seconds — so the button
 # visibly responds. Scheduled dawn/dusk keeps PHASE_TRANSITION_DURATION.
 const FORCED_PHASE_TWEEN_DURATION := 8.0
@@ -2587,12 +2589,13 @@ func reload_terrain() -> void:
 ## its share, and a duplicate/no-op event (From == To re-emits) moves nothing.
 ## Pass tween=false to snap (tests / explicit hard-set); forced=true is the
 ## operator force-phase, which sweeps in seconds instead of an hour so the
-## config-panel buttons visibly respond.
+## buttons of the settings window visibly respond.
 func set_phase(phase: String, tween: bool = true, forced: bool = false) -> void:
     # A repeated night frame (From == To) keeps the night's start.
     if phase == "night" and current_phase != "night":
         night_began_unix = engine_now_unix()
     current_phase = phase
+    phase_set.emit()
     if canvas_modulate == null:
         return
     _kill_phase_tween()

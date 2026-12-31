@@ -52,6 +52,7 @@ const POPUPS := {
     "door": ["_step_door", "_step_door_unanswered", "_step_note", "_step_feed"],
     "fire": ["_step_fire", "_step_fire_game", "_step_candle", "_step_notice"],
     "grave": ["_step_look", "_step_look_long"],
+    "settings": ["_step_settings", "_step_settings_page", "_step_settings_typing"],
     "sign": ["_step_sign", "_step_sign_two", "_step_sign_long"],
     "woods": ["_step_woods"],     # a Toast too
     "note": ["_step_note", "_step_note_ready"],
@@ -504,6 +505,23 @@ func _coordinator_on(says: Dictionary) -> void:
         _vp.add_child(_coordinator_panel)
     _coordinator_panel.close()
     _coordinator.begin(true)
+
+
+## The window of the admins (LLM-1666). On a desktop, "desktop settings".
+func _step_settings() -> void:
+    var model: Node = load("res://scripts/village_settings.gd").new()
+    model.send = func(_method, _route, _body, answer): answer.call(200, FileAccess.get_file_as_string("res://tests/fixtures/village_settings.json"))
+    var panel: CanvasLayer = load("res://scripts/settings_panel.gd").new()
+    panel.model = model
+    panel.add_child(model)
+    _popup(panel)
+    panel.open()
+
+func _step_settings_page() -> void:
+    _shown.turn_to(2)
+
+func _step_settings_typing() -> void:
+    _shown.rows["court_daily_case_limit"].field.grab_focus()
 
 
 func _step_coordinator_none() -> void:

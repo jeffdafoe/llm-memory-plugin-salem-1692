@@ -1,0 +1,640 @@
+{
+ "sections": [
+  {
+   "name": "Right now",
+   "about": "The hours of the day, and two switches",
+   "keys": [
+    "agent_ticks_paused",
+    "eco_enabled",
+    "world_dawn_time",
+    "world_dusk_time",
+    "lodging_bedtime_hour",
+    "world_timezone"
+   ]
+  },
+  {
+   "name": "People",
+   "about": "Those who live here, who visit and who play",
+   "keys": [
+    "huddle_loop_max_turns",
+    "eco_social_gap_seconds",
+    "eco_economy_gap_seconds",
+    "eco_audience_idle_seconds",
+    "visitor_max_concurrent",
+    "guests_max_present",
+    "player_journeys_per_day",
+    "world_zoom_min_regular",
+    "world_zoom_min_admin",
+    "night_watch_players",
+    "privacy_policy"
+   ]
+  },
+  {
+   "name": "The village",
+   "about": "Its name, its money and its court",
+   "keys": [
+    "village_name",
+    "constable_wage_per_day",
+    "estate_rate_pct_per_day",
+    "public_works_bounty",
+    "lodging_default_weekly_rate",
+    "court_live",
+    "court_sitting_time",
+    "court_daily_case_limit"
+   ]
+  },
+  {
+   "name": "Weather and trouble",
+   "about": "Storms, damage and omens",
+   "keys": [
+    "storm_interval_minutes",
+    "storm_duration_minutes",
+    "well_damage_chance_permille",
+    "omen_chance_permille"
+   ]
+  }
+ ],
+ "settings": [
+  {
+   "key": "privacy_policy",
+   "kind": "string",
+   "value": "",
+   "default": "",
+   "name": "Privacy policy",
+   "about": "Your page /privacy, in markdown. The login screen has a link to it.",
+   "long": true,
+   "takes_effect": "immediately"
+  },
+  {
+   "key": "world_dawn_time",
+   "kind": "string",
+   "value": "07:00",
+   "default": "07:00",
+   "name": "Dawn",
+   "about": "The day begins.",
+   "takes_effect": "immediately"
+  },
+  {
+   "key": "world_dusk_time",
+   "kind": "string",
+   "value": "19:00",
+   "default": "19:00",
+   "name": "Dusk",
+   "about": "The night begins, and the lamps are lit.",
+   "takes_effect": "immediately"
+  },
+  {
+   "key": "world_timezone",
+   "kind": "string",
+   "value": "America/New_York",
+   "default": "America/New_York",
+   "name": "Time zone",
+   "about": "For example America/New_York.",
+   "takes_effect": "on_restart"
+  },
+  {
+   "key": "village_month_override",
+   "kind": "int",
+   "value": "0",
+   "default": "0",
+   "takes_effect": "immediately"
+  },
+  {
+   "key": "checkpoint_interval_seconds",
+   "kind": "duration",
+   "value": "60",
+   "default": "60",
+   "takes_effect": "on_restart"
+  },
+  {
+   "key": "world_zoom_min_admin",
+   "kind": "float",
+   "value": "0.1",
+   "default": "0.1",
+   "name": "Farthest view of an admin",
+   "takes_effect": "immediately"
+  },
+  {
+   "key": "world_zoom_min_regular",
+   "kind": "float",
+   "value": "0.3",
+   "default": "0.3",
+   "name": "Farthest view of a player",
+   "about": "A smaller number shows more of the village.",
+   "heading": "Players",
+   "takes_effect": "immediately"
+  },
+  {
+   "key": "night_watch_players",
+   "kind": "string",
+   "value": "",
+   "default": "",
+   "name": "Who can play the night watch",
+   "about": "Account names, with commas between them.",
+   "takes_effect": "immediately"
+  },
+  {
+   "key": "village_name",
+   "kind": "string",
+   "value": "Salem",
+   "default": "Salem",
+   "name": "Name",
+   "about": "It cannot change here: the NPCs' memories have the old one.",
+   "fixed": true,
+   "takes_effect": "immediately"
+  },
+  {
+   "key": "village_id",
+   "kind": "string",
+   "value": "",
+   "default": "",
+   "fixed": true,
+   "takes_effect": "never"
+  },
+  {
+   "key": "coordinator_address",
+   "kind": "string",
+   "value": "",
+   "default": "",
+   "fixed": true,
+   "takes_effect": "never"
+  },
+  {
+   "key": "agent_ticks_paused",
+   "kind": "bool",
+   "value": "false",
+   "default": "false",
+   "name": "NPCs think",
+   "about": "Off stops the AI. The NPCs still sleep, eat and walk home.",
+   "opposite": true,
+   "takes_effect": "immediately"
+  },
+  {
+   "key": "lodging_bedtime_hour",
+   "kind": "int",
+   "value": "22",
+   "default": "22",
+   "name": "Bedtime",
+   "about": "The hour when NPCs who rent a room go to bed.",
+   "unit": "o'clock (0 to 23)",
+   "takes_effect": "immediately"
+  },
+  {
+   "key": "lodging_default_weekly_rate",
+   "kind": "int",
+   "value": "28",
+   "default": "28",
+   "name": "A room at the inn",
+   "about": "The usual price.",
+   "unit": "coins a week",
+   "takes_effect": "immediately"
+  },
+  {
+   "key": "estate_rate_pct_per_day",
+   "kind": "int",
+   "value": "5",
+   "default": "5",
+   "name": "The rate",
+   "about": "What the constable collects from the rich, of the coins above a sum that he leaves them.",
+   "unit": "% a day",
+   "takes_effect": "immediately"
+  },
+  {
+   "key": "constable_wage_per_day",
+   "kind": "int",
+   "value": "16",
+   "default": "12",
+   "name": "The constable's wage",
+   "about": "From the town chest. 0 pays none.",
+   "unit": "coins a day",
+   "heading": "Money",
+   "takes_effect": "immediately"
+  },
+  {
+   "key": "well_damage_chance_permille",
+   "kind": "int",
+   "value": "25",
+   "default": "100",
+   "name": "A well breaks",
+   "about": "The chance in a day, for a well that is much used.",
+   "unit": "%",
+   "per": 10,
+   "takes_effect": "immediately"
+  },
+  {
+   "key": "public_works_bounty",
+   "kind": "int",
+   "value": "12",
+   "default": "12",
+   "name": "Reward for a mended well",
+   "about": "The town pays it to the NPC or the player who mends it.",
+   "unit": "coins",
+   "takes_effect": "immediately"
+  },
+  {
+   "key": "omen_chance_permille",
+   "kind": "int",
+   "value": "250",
+   "default": "250",
+   "name": "An omen",
+   "about": "The chance in a day that somebody sees one.",
+   "unit": "%",
+   "per": 10,
+   "takes_effect": "immediately"
+  },
+  {
+   "key": "storm_interval_minutes",
+   "kind": "duration",
+   "value": "180",
+   "default": "180",
+   "name": "Time between two storms",
+   "about": "About so long, while a player is there. A new value counts from the next storm.",
+   "unit": "minutes",
+   "takes_effect": "immediately"
+  },
+  {
+   "key": "storm_duration_minutes",
+   "kind": "duration",
+   "value": "15",
+   "default": "15",
+   "name": "Length of a storm",
+   "unit": "minutes",
+   "takes_effect": "immediately"
+  },
+  {
+   "key": "visitor_max_concurrent",
+   "kind": "int",
+   "value": "2",
+   "default": "2",
+   "name": "Passing NPCs at once",
+   "about": "Peddlers and other strangers that the engine makes up.",
+   "unit": "NPCs",
+   "heading": "Visitors",
+   "takes_effect": "immediately"
+  },
+  {
+   "key": "guests_max_present",
+   "kind": "int",
+   "value": "5",
+   "default": "5",
+   "name": "Guests at once",
+   "about": "Players and NPCs from other villages, over the roads.",
+   "unit": "guests",
+   "takes_effect": "immediately"
+  },
+  {
+   "key": "player_journeys_per_day",
+   "kind": "int",
+   "value": "6",
+   "default": "6",
+   "name": "Journeys of a player",
+   "about": "How often one player can leave for another village in a day.",
+   "unit": "a day",
+   "takes_effect": "immediately"
+  },
+  {
+   "key": "court_sitting_time",
+   "kind": "string",
+   "value": "12:00",
+   "default": "12:00",
+   "name": "The court sits at",
+   "takes_effect": "immediately"
+  },
+  {
+   "key": "court_daily_case_limit",
+   "kind": "int",
+   "value": "2",
+   "default": "2",
+   "name": "Cases in one day",
+   "unit": "cases",
+   "takes_effect": "immediately"
+  },
+  {
+   "key": "court_live",
+   "kind": "bool",
+   "value": "false",
+   "default": "false",
+   "name": "A court with people in the room",
+   "about": "Off: the Magistrate rules on paper.",
+   "heading": "The court",
+   "takes_effect": "immediately"
+  },
+  {
+   "key": "court_reading_lead_minutes",
+   "kind": "duration",
+   "value": "30",
+   "default": "30",
+   "takes_effect": "immediately"
+  },
+  {
+   "key": "court_call_lead_minutes",
+   "kind": "duration",
+   "value": "20",
+   "default": "20",
+   "takes_effect": "immediately"
+  },
+  {
+   "key": "court_limit_minutes",
+   "kind": "duration",
+   "value": "45",
+   "default": "45",
+   "takes_effect": "immediately"
+  },
+  {
+   "key": "court_late_wait_minutes",
+   "kind": "duration",
+   "value": "5",
+   "default": "5",
+   "takes_effect": "immediately"
+  },
+  {
+   "key": "court_ruling_lead_minutes",
+   "kind": "duration",
+   "value": "10",
+   "default": "10",
+   "takes_effect": "immediately"
+  },
+  {
+   "key": "court_after_ruling_minutes",
+   "kind": "duration",
+   "value": "5",
+   "default": "5",
+   "takes_effect": "immediately"
+  },
+  {
+   "key": "court_linger_minutes",
+   "kind": "duration",
+   "value": "10",
+   "default": "10",
+   "takes_effect": "immediately"
+  },
+  {
+   "key": "court_quiet_seconds",
+   "kind": "duration",
+   "value": "60",
+   "default": "60",
+   "takes_effect": "immediately"
+  },
+  {
+   "key": "court_rounds",
+   "kind": "int",
+   "value": "60",
+   "default": "60",
+   "takes_effect": "immediately"
+  },
+  {
+   "key": "court_villager_wait_seconds",
+   "kind": "duration",
+   "value": "45",
+   "default": "45",
+   "takes_effect": "immediately"
+  },
+  {
+   "key": "court_player_wait_seconds",
+   "kind": "duration",
+   "value": "120",
+   "default": "120",
+   "takes_effect": "immediately"
+  },
+  {
+   "key": "court_room_wait_seconds",
+   "kind": "duration",
+   "value": "240",
+   "default": "240",
+   "takes_effect": "immediately"
+  },
+  {
+   "key": "court_room_turns",
+   "kind": "int",
+   "value": "12",
+   "default": "12",
+   "takes_effect": "immediately"
+  },
+  {
+   "key": "court_room_enough",
+   "kind": "int",
+   "value": "4",
+   "default": "4",
+   "takes_effect": "immediately"
+  },
+  {
+   "key": "court_floor",
+   "kind": "bool",
+   "value": "true",
+   "default": "true",
+   "takes_effect": "immediately"
+  },
+  {
+   "key": "court_floor_minutes",
+   "kind": "duration",
+   "value": "15",
+   "default": "15",
+   "takes_effect": "immediately"
+  },
+  {
+   "key": "court_floor_rounds",
+   "kind": "int",
+   "value": "40",
+   "default": "40",
+   "takes_effect": "immediately"
+  },
+  {
+   "key": "court_floor_case_limit",
+   "kind": "int",
+   "value": "2",
+   "default": "2",
+   "takes_effect": "immediately"
+  },
+  {
+   "key": "court_request_mail_to",
+   "kind": "string",
+   "value": "",
+   "default": "",
+   "takes_effect": "immediately"
+  },
+  {
+   "key": "huddle_silence_timeout_minutes",
+   "kind": "duration",
+   "value": "120",
+   "default": "120",
+   "takes_effect": "unaudited"
+  },
+  {
+   "key": "huddle_live_window_seconds",
+   "kind": "duration",
+   "value": "300",
+   "default": "300",
+   "takes_effect": "unaudited"
+  },
+  {
+   "key": "huddle_loop_timeout_seconds",
+   "kind": "duration",
+   "value": "0",
+   "default": "0",
+   "takes_effect": "immediately"
+  },
+  {
+   "key": "huddle_loop_repeat_percent",
+   "kind": "int",
+   "value": "60",
+   "default": "60",
+   "takes_effect": "immediately"
+  },
+  {
+   "key": "huddle_loop_max_turns",
+   "kind": "int",
+   "value": "16",
+   "default": "16",
+   "name": "Longest conversation",
+   "about": "After so many lines, NPCs who talk with each other come to an end.",
+   "unit": "lines",
+   "heading": "NPCs, and what they cost",
+   "takes_effect": "immediately"
+  },
+  {
+   "key": "huddle_continuity_window_seconds",
+   "kind": "duration",
+   "value": "300",
+   "default": "300",
+   "takes_effect": "unaudited"
+  },
+  {
+   "key": "eco_enabled",
+   "kind": "bool",
+   "value": "false",
+   "default": "true",
+   "name": "Slow down when nobody plays",
+   "about": "The NPCs talk less while no player is there. This saves money.",
+   "takes_effect": "immediately"
+  },
+  {
+   "key": "eco_social_gap_seconds",
+   "kind": "duration",
+   "value": "60",
+   "default": "60",
+   "name": "Pause in small talk, when nobody plays",
+   "about": "The least time between two thoughts of an NPC who only talks.",
+   "unit": "seconds",
+   "takes_effect": "immediately"
+  },
+  {
+   "key": "eco_economy_gap_seconds",
+   "kind": "duration",
+   "value": "30",
+   "default": "30",
+   "name": "Pause in trade, when nobody plays",
+   "about": "The same for an NPC who buys, sells or works.",
+   "unit": "seconds",
+   "takes_effect": "immediately"
+  },
+  {
+   "key": "eco_audience_idle_seconds",
+   "kind": "duration",
+   "value": "3600",
+   "default": "3600",
+   "name": "A player counts as gone after",
+   "about": "So long without a click or a key.",
+   "unit": "minutes",
+   "per": 60,
+   "takes_effect": "immediately"
+  },
+  {
+   "key": "pricing_recompute_interval_seconds",
+   "kind": "duration",
+   "value": "3600",
+   "default": "3600",
+   "takes_effect": "immediately"
+  },
+  {
+   "key": "pricing_sensitivity_pct",
+   "kind": "int",
+   "value": "25",
+   "default": "25",
+   "takes_effect": "immediately"
+  },
+  {
+   "key": "pricing_floor_pct",
+   "kind": "int",
+   "value": "50",
+   "default": "50",
+   "takes_effect": "immediately"
+  },
+  {
+   "key": "pricing_ceiling_pct",
+   "kind": "int",
+   "value": "150",
+   "default": "150",
+   "takes_effect": "immediately"
+  },
+  {
+   "key": "pricing_cost_margin_pct",
+   "kind": "int",
+   "value": "15",
+   "default": "15",
+   "takes_effect": "immediately"
+  },
+  {
+   "key": "pricing_window_days",
+   "kind": "int",
+   "value": "7",
+   "default": "7",
+   "takes_effect": "immediately"
+  },
+  {
+   "key": "pricing_target_cover_days",
+   "kind": "int",
+   "value": "3",
+   "default": "3",
+   "takes_effect": "immediately"
+  },
+  {
+   "key": "pricing_deadband_pct",
+   "kind": "int",
+   "value": "25",
+   "default": "25",
+   "takes_effect": "immediately"
+  },
+  {
+   "key": "pricing_min_sales",
+   "kind": "int",
+   "value": "3",
+   "default": "3",
+   "takes_effect": "immediately"
+  },
+  {
+   "key": "pricing_stale_days",
+   "kind": "int",
+   "value": "5",
+   "default": "5",
+   "takes_effect": "immediately"
+  },
+  {
+   "key": "pricing_meal_purse_high",
+   "kind": "int",
+   "value": "5",
+   "default": "5",
+   "takes_effect": "immediately"
+  },
+  {
+   "key": "pricing_meal_purse_low",
+   "kind": "int",
+   "value": "3",
+   "default": "3",
+   "takes_effect": "immediately"
+  },
+  {
+   "key": "pricing_engine_assist",
+   "kind": "string",
+   "value": "shadow",
+   "default": "shadow",
+   "takes_effect": "immediately"
+  },
+  {
+   "key": "pricing_overrides",
+   "kind": "string",
+   "value": "{}",
+   "default": "{}",
+   "takes_effect": "immediately"
+  }
+ ]
+}

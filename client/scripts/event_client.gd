@@ -854,7 +854,7 @@ func _on_world_phase_changed(data: Dictionary) -> void:
         return
     var phase: String = data.get("phase", "day")
     # forced marks an operator force-phase (LLM-578) — rendered as a short
-    # sweep so the config-panel buttons visibly respond; scheduled dawn/dusk
+    # sweep so the buttons of the settings window visibly respond; scheduled dawn/dusk
     # transitions keep the hour-long sunset pace.
     world.set_phase(phase, true, data.get("forced", false))
 

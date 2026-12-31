@@ -4,7 +4,8 @@ extends Node2D
 
 const TopBarScript = preload("res://scripts/top_bar.gd")
 const EditorPanelScript = preload("res://scripts/editor_panel.gd")
-const ConfigPanelScript = preload("res://scripts/config_panel.gd")
+const VillageSettingsScript = preload("res://scripts/village_settings.gd")
+const SettingsPanelScript = preload("res://scripts/settings_panel.gd")
 const AssetPopupScript = preload("res://scripts/asset_popup.gd")
 const NPCSpritePickerScript = preload("res://scripts/npc_sprite_picker.gd")
 const CharacterCreatorScript = preload("res://scripts/character_creator.gd")
@@ -50,7 +51,9 @@ const ROAD_SIGN_PICTURE := "road-sign"
 # UI elements (created after auth)
 var top_bar: PanelContainer = null
 var editor_panel: PanelContainer = null
-var config_panel: Control = null
+## The village's settings (LLM-1666): what the engine told, and the window that shows it.
+var village_settings: Node = null
+var settings_panel_layer: CanvasLayer = null
 var asset_popup: Control = null
 var npc_sprite_picker: Control = null
 var character_creator: Control = null
@@ -439,6 +442,7 @@ func _on_authenticated() -> void:
     # Update username display
     top_bar.menu.set_username(Auth.username)
     top_bar.menu.set_admin(Auth.may_edit())
+    top_bar.menu.set_settings_visible(Auth.village_admin)
     coordinator.begin(Auth.village_admin)
     top_bar.visible = true
 
@@ -582,7 +586,7 @@ func _build_ui() -> void:
 
     # Wire top bar signals after it's in the tree and _ready has run
     top_bar.menu.edit_toggled.connect(_on_edit_toggled)
-    top_bar.menu.config_pressed.connect(_on_config_pressed)
+    top_bar.menu.settings_pressed.connect(_on_settings_pressed)
     top_bar.menu.logout_pressed.connect(_on_logout)
     top_bar.menu.clothes_pressed.connect(_open_character_creator)
     camera.register_ui_panel(top_bar.menu.ui_panel())
@@ -596,17 +600,13 @@ func _build_ui() -> void:
         top_bar.menu.set_village_date(world.village_date, world.village_season, world.village_month_overridden)
         top_bar.menu.set_village_hour(world.village_hour)
 
-    # Config panel — full-screen overlay on a higher CanvasLayer
+    # The asset window, the sprite picker and the wardrobe
     var config_layer = CanvasLayer.new()
     config_layer.name = "ConfigLayer"
     config_layer.layer = 5  # Above editor, below login
     get_parent().add_child(config_layer)
 
-    config_panel = Control.new()
-    config_panel.set_script(ConfigPanelScript)
-    config_layer.add_child(config_panel)
-    config_panel.visible = false
-    config_panel.closed.connect(func(): _set_modal_blocker("config", false))
+    _build_settings()
 
     # Editor side panel — also on the editor CanvasLayer, hidden by default
     editor_panel = PanelContainer.new()
@@ -682,7 +682,7 @@ func _build_ui() -> void:
     # The script extends CanvasLayer and owns its own layer ordering, mouse
     # filtering, and visibility — main.gd only needs to instantiate it.
     # layer = 3 puts the panel above the editor UI (default 1) and below
-    # the config screen (5) and login (10). Without an explicit layer
+    # the settings window (5) and login (10). Without an explicit layer
     # the panel rendered behind the editor's top bar / sidebar in some
     # play-mode layouts, hiding the launcher pill from the player.
     talk_panel_layer = CanvasLayer.new()
@@ -756,7 +756,7 @@ func _build_ui() -> void:
 
     # Notice panel (ZBBS-112) — modal for reading noticeboard content
     # after the PC walks up to one. Layer = 4: above editor (1) and
-    # talk panel (3), below config (5) and login (10). attach_world
+    # talk panel (3), below the settings (5) and login (10). attach_world
     # is deferred until the World node is reachable in
     # _on_authenticated, since main.gd builds UI before the world is
     # populated.
@@ -918,7 +918,7 @@ func _build_ui() -> void:
 
     # Inventory popover — shows the player's pack when the top-bar
     # icon is clicked. Layer = 4 so it floats above the talk panel
-    # (3) and below the modal config screen (5); a player can open
+    # (3) and below the settings window (5); a player can open
     # their pack mid-conversation without dismissing the chat. Not a
     # modal — outside-clicks close, and only an open card dims the world.
     inventory_panel_layer = CanvasLayer.new()
@@ -1105,10 +1105,26 @@ func _on_map_place_pressed(world_pos: Vector2) -> void:
     camera.go_and_stay(world_pos)
 
 
-func _on_config_pressed() -> void:
-    if config_panel != null:
-        config_panel.visible = not config_panel.visible
-        _set_modal_blocker("config", config_panel.visible)
+func _build_settings() -> void:
+    village_settings = Node.new()
+    village_settings.name = "VillageSettings"
+    village_settings.set_script(VillageSettingsScript)
+    add_child(village_settings)
+    settings_panel_layer = CanvasLayer.new()
+    settings_panel_layer.name = "SettingsPanelLayer"
+    settings_panel_layer.set_script(SettingsPanelScript)
+    settings_panel_layer.model = village_settings
+    settings_panel_layer.world = world
+    add_child(settings_panel_layer)
+    settings_panel_layer.opened.connect(_on_editor_asking.bind(true, settings_panel_layer))
+    settings_panel_layer.closed.connect(_on_editor_asking.bind(false, settings_panel_layer))
+    world.village_hour_changed.connect(func(_hour: int): settings_panel_layer.on_time_changed())
+    world.phase_set.connect(settings_panel_layer.on_time_changed)
+
+
+func _on_settings_pressed() -> void:
+    if not _another_window_than("settings"):
+        settings_panel_layer.open()
 
 
 ## Forward purse updates from the talk panel to the top bar's coin
@@ -1246,17 +1262,18 @@ func _show_login_screen(message: String) -> void:
     if coordinator != null:
         coordinator_panel_layer.reset()
         coordinator.forget()
+    if village_settings != null:
+        village_settings.forget()
     if look_panel_layer != null:
         _forget_look()
         look_panel_layer.close()
     if top_bar != null:
         top_bar.menu.set_admin(false)
+        top_bar.menu.set_settings_visible(false)
         top_bar.menu.set_night_watch_visible(false)
         top_bar.visible = false
     if editor_panel != null:
         editor_panel.visible = false
-    if config_panel != null:
-        config_panel.visible = false
     editor.active = false
     camera.editor_active = false
     world.roaming_fish.editing = false
@@ -1575,7 +1592,7 @@ func _bootstrap_pc_refetch() -> void:
         push_warning("PC bootstrap /pc/me refetch failed: %s" % err)
 
 ## Click-to-walk in play mode. Edit mode and modal-open states are
-## owned by editor.gd / config_panel / sprite_picker respectively, so
+## owned by editor.gd / the windows / sprite_picker respectively, so
 ## this handler steps aside in those cases. The walk-pending state
 ## machine handles the camera-pan vs walk-click ambiguity; see the
 ## _PC_CLICK_DRAG_THRESHOLD comment block above.
@@ -2498,7 +2515,7 @@ func _on_item_action_requested(item_kind: String, action: String, panel: Control
         panel.action_finished()
 
 ## Modal blocker helper — flips camera.modal_open based on the OR of
-## currently-open modals. Every modal (config, asset popup, sprite
+## currently-open modals. Every modal (asset popup, sprite
 ## picker, talk panel pay modal, notice panel) calls this on open and
 ## close so concurrent modals (e.g. talk pay modal + notice panel)
 ## don't release the world-input lock for each other. World input

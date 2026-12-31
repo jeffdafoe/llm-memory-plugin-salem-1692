@@ -285,7 +285,7 @@ func TestRequireAdmin_RefusalRunsNoCommand(t *testing.T) {
 	}
 
 	before := w.Published()
-	if rec := send(t, h, http.MethodGet, "/api/village/config", ""); rec.Code != http.StatusForbidden {
+	if rec := send(t, h, http.MethodGet, "/api/village/admin/settings", ""); rec.Code != http.StatusForbidden {
 		t.Errorf("login without an actor = %d, want 403", rec.Code)
 	}
 	if w.Published() != before {
@@ -299,8 +299,7 @@ func TestRequireAdmin_RefusalRunsNoCommand(t *testing.T) {
 		{http.MethodPost, "/api/village/admin/object/delete", `{"id":"x"}`},
 		{http.MethodPost, "/api/village/admin/npc/create", `{"sprite_id":"sprite-1"}`},
 		{http.MethodPatch, "/api/assets/a/door", `{"x":1,"y":1}`},
-		{http.MethodGet, "/api/village/config", ""},
-		{http.MethodGet, "/api/village/items/catalog", ""},
+		{http.MethodGet, "/api/village/admin/settings", ""},
 	}
 	for _, rt := range routes {
 		if rec := send(t, h, rt.method, rt.path, rt.body); rec.Code != http.StatusForbidden {
@@ -313,7 +312,7 @@ func TestRequireAdmin_RefusalRunsNoCommand(t *testing.T) {
 
 	setAdmin(true)
 	for i := 0; i < pcActionRateMax+50; i++ {
-		if rec := send(t, h, http.MethodGet, "/api/village/config", ""); rec.Code != http.StatusOK {
+		if rec := send(t, h, http.MethodGet, "/api/village/admin/settings", ""); rec.Code != http.StatusOK {
 			t.Fatalf("admin call %d = %d, want 200; body=%s", i, rec.Code, rec.Body.String())
 		}
 	}
