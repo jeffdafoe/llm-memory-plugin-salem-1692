@@ -37,15 +37,18 @@ const TESTS := [
     "_test_apple_for_one_who_left",
     "_test_smoke_slows_and_does_not_add_up",
     "_test_dog_chases_it_back",
+    "_test_dog_goes_anywhere",
     "_test_dogs_do_not_hold_an_animal_for_good",
     "_test_chased_to_the_woods_it_waits_there",
     "_test_chased_it_runs",
     "_test_chased_it_does_not_run_through_the_corn",
     "_test_duck_goes_for_the_largest",
     "_test_duck_sits_down_on_the_way",
+    "_test_duck_sits_down_in_front_of_somebody",
     "_test_sitting_duck_gets_up_when_sold",
     "_test_second_duck_and_louder_duck",
     "_test_acorns_pay_for_pieces",
+    "_test_a_choice_at_the_start_and_pay_for_each_wave",
     "_test_waves_come_and_can_be_called",
     "_test_each_wave_wishes_for_more",
     "_test_corn_runs_out",
@@ -663,6 +666,33 @@ func _test_dog_chases_it_back() -> void:
     _done()
 
 
+## The last guard: anywhere on the field, and always the one nearest to the corn.
+func _test_dog_goes_anywhere() -> void:
+    var w := _watch()
+    w.place("dog", _cell(w, 2, 2))
+    var dog: Watch.Runner = w.pieces[0].runners[0]
+    _animal_at(w, "rabbit", 3, 5)
+    var last := _animal_at(w, "deer", 16, 5)
+    last.wish = 1000.0
+    w.step()
+    _check("not the one next to the kennel", [dog.run, dog.target], [Run.OUT, last])
+    _check("across the whole field", _until(w, "the dog reaches it", func() -> bool: return last.scare_left > 0.0, 5.0), true)
+    # From a kennel near the corn it is there sooner.
+    var times := []
+    for x: int in [2, 15]:
+        w = _watch()
+        w.place("dog", _cell(w, x, 2))
+        var a := _animal_at(w, "deer", 17, 5)
+        a.wish = 1000.0
+        for i in 300:
+            if a.scare_left > 0.0:
+                break
+            w.step()
+        times.append(w.clock)
+    _check("where the kennel stands makes the difference", times[0] > times[1] + 1.0, true)
+    _done()
+
+
 func _test_dogs_do_not_hold_an_animal_for_good() -> void:
     var w := _watch()
     for x in range(3, 19, 2):
@@ -767,7 +797,74 @@ func _test_duck_sits_down_on_the_way() -> void:
     duck.run = Run.GO_SIT
     _step_for(w, 1.0)
     _check("not in the last gap", w.ground[_cell(w, 10, 5)], Ground.OPEN)
-    _check("the spots are on the way", w._map(false, false)[w._spot_to_sit(w.piece_at(_cell(w, 8, 4)))] < Watch.FAR, true)
+    _done()
+
+
+## In front of whoever is coming, and looking at him. Then it goes on to chase.
+func _test_duck_sits_down_in_front_of_somebody() -> void:
+    var w := _watch()
+    w.place("duck", _cell(w, 9, 3))
+    var p: Watch.Piece = w.pieces[0]
+    var duck: Watch.Runner = p.runners[0]
+    var a := _animal_at(w, "deer", 6, 5)
+    a.wish = 1000.0
+    var spot: int = w._spot_in_front(p, duck)
+    _check("a few steps ahead of it", spot, _cell(w, 6 + Watch.SIT_NEAREST, 5))
+    _check("looking at it", duck.to_west, true)
+    duck.sit = spot
+    duck.run = Run.GO_SIT
+    _check("it sits before the deer is there", _until(w, "the duck sits", func() -> bool: return duck.run == Run.SIT, 3.0) and a.pos.x < 9.0, true)
+    var highest := 0.0
+    for i in roundi(Watch.SIT_TIME / Watch.STEP) + 2:
+        if duck.run != Run.SIT:
+            break
+        w.step()
+        highest = maxf(highest, absf(a.pos.y - 5.5))
+    _check("the deer walks round it", highest >= 0.9, true)
+    _check("then the duck goes for the deer", [duck.run, duck.target], [Run.OUT, a])
+    _check("and the way is open again", [w.ground[spot], w._map(false, false)[_cell(w, 0, 5)]], [Watch.Ground.OPEN, 21 * Watch.STRAIGHT])
+    a.gone = true
+    w._clear_gone()
+    w.step()
+    _check("the deer is gone: back to the basket", [duck.run, duck.target], [Run.BACK, null])
+    # The cell that somebody is walking into is the first one ahead.
+    w = _watch()
+    w.place("duck", _cell(w, 9, 3))
+    p = w.pieces[0]
+    a = _animal_at(w, "deer", 6, 5)
+    a.next = _cell(w, 7, 5)
+    a.pos.x += 0.5
+    _check("somebody between two cells", w._spot_in_front(p, p.runners[0]), _cell(w, 6 + Watch.SIT_NEAREST, 5))
+    # Round the end of a wall and back toward the woods: they come from the other side.
+    w = _watch()
+    w.place("fence", _cell(w, 10, 1))
+    for y in range(2, 6):
+        w.place("fence", _cell(w, 10, y))
+    for x in range(5, 10):
+        w.place("fence", _cell(w, x, 5))
+    w.place("duck", _cell(w, 12, 4))
+    p = w.pieces[-1]
+    _animal_at(w, "rabbit", 9, 4).wish = 1000.0
+    spot = w._spot_in_front(p, p.runners[0])
+    _check("the way leads back to the woods", spot >= 0 and spot % w.cols < 9, true)
+    _check("so it looks to the corn", p.runners[0].to_west, false)
+    # In a lane one cell wide it would close the way. A crow, or nobody, is not worth it.
+    w = _watch()
+    for x in range(1, 21):
+        w.place("fence", _cell(w, x, 3))
+        w.place("fence", _cell(w, x, 7))
+        if x % 2 == 0:
+            for y: int in [4, 6]:
+                w.place("fence", _cell(w, x, y))
+            w.place("fence", _cell(w, x + 1, 4))
+            w.place("fence", _cell(w, x + 1, 6))
+    w.place("duck", _cell(w, 10, 1))
+    p = w.pieces[-1]
+    _check("nobody is there", w._spot_in_front(p, p.runners[0]), -1)
+    _animal_at(w, "crow", 8, 5)
+    _check("a crow", w._spot_in_front(p, p.runners[0]), -1)
+    _animal_at(w, "rabbit", 8, 5)
+    _check("not where that closes the way", w._spot_in_front(p, p.runners[0]), -1)
     _done()
 
 
@@ -789,16 +886,21 @@ func _test_second_duck_and_louder_duck() -> void:
     var w := _watch()
     w.place("duck", _cell(w, 8, 4))
     var p: Watch.Piece = w.pieces[0]
-    var near := _animal_at(w, "rabbit", 9, 6)
     var deer := _animal_at(w, "deer", 8, 6)
+    var close := _animal_at(w, "rabbit", 8, 6)
+    var near := _animal_at(w, "rabbit", 8, 6)
     var far := _animal_at(w, "rabbit", 14, 6)
+    close.pos.x += 0.6
+    near.pos.x += 0.75
+    close.wish = 1000.0
+    near.wish = 1000.0
     p.runners[0].target = deer
     w._reach(p, p.runners[0])
-    _check("the first duck startles one", [deer.scare_left > 0.0, near.scare_left > 0.0], [true, false])
+    _check("the first duck startles it, and whoever is right beside it", [deer.scare_left > 0.0, close.scare_left > 0.0, near.scare_left > 0.0], [true, true, false])
     deer.scare_again = 0.0
     w.improve(p)
     w._reach(p, p.runners[0])
-    _check("the louder one those beside it", [near.gone or near.scare_left > 0.0, far.scare_left > 0.0], [true, false])
+    _check("the louder one reaches a little farther", [near.scare_left > 0.0, far.scare_left > 0.0], [true, false])
     _check("one duck so far", p.runners.size(), 1)
     w.improve(p)
     _check("then there are two", p.runners.size(), 2)
@@ -826,6 +928,46 @@ func _test_acorns_pay_for_pieces() -> void:
     _check("the acorns", w.acorns, 22)
     _check("not sold twice", [w.sell(p), w.acorns], [false, 22])
     _check("not improved after that", w.improve(p), Why.UNKNOWN)
+    _done()
+
+
+## The first round is a choice, and Moses pays for each wave that is over.
+func _test_a_choice_at_the_start_and_pay_for_each_wave() -> void:
+    var w: Watch = Watch.start("corn", "short", 1)
+    var one_of_each := 0
+    for kind: String in Watch.PIECES:
+        one_of_each += int(Watch.PIECES[kind][0]["cost"])
+        _check("%s can be the first" % kind, w.may_place(kind, _cell(w, 5, 5)), Why.OK)
+    _check("one of everything is too much", w.acorns * 2 < one_of_each, true)
+    w.sheaves = Watch.SHEAVES
+    var before := w.acorns
+    w.send_next()
+    w.step()
+    _check("not while they are out", w.acorns, before)
+    for a in w.animals:
+        a.gone = true
+    if not _until(w, "the first wave is over", func() -> bool: return w._queue.is_empty() and w.animals.is_empty()):
+        return
+    _check("paid once", [w.acorns, _count(w.take_events(), "pay")], [before + Watch.WAVE_PAY, 1])
+    _step_for(w, 1.0)
+    _check("and no more", w.acorns, before + Watch.WAVE_PAY)
+    # Called while they are out: paid as the next one begins.
+    w.send_next()
+    if not _until(w, "the second wave is out", func() -> bool: return w._queue.is_empty()):
+        return
+    _check("somebody is still out", w.animals.is_empty(), false)
+    w.take_events()
+    w.send_next()
+    _check("paid for the second", [w.acorns, _count(w.take_events(), "pay")], [before + 2 * Watch.WAVE_PAY, 1])
+    # The last one pays for the one before, and nothing for itself.
+    w = _watch()
+    w.wave = w.waves_total() - 1
+    w._owed = Watch.WAVE_PAY
+    w.send_next()
+    _check("paid for the one before the last", _count(w.take_events(), "pay"), 1)
+    w._queue.clear()
+    _step_for(w, 1.0)
+    _check("won", [w.state, _count(w.take_events(), "pay")], [Watch.State.WON, 0])
     _done()
 
 

@@ -29,6 +29,8 @@ const TESTS := [
     "_test_opening_counts_nothing_twice",
     "_test_the_end",
     "_test_two_ducks",
+    "_test_the_sitting_duck_looks_at_them",
+    "_test_moses_pays",
     "_test_the_nearest_sheaf",
     "_test_stars_for_the_level",
 ]
@@ -484,6 +486,37 @@ func _test_two_ducks() -> void:
     w.sell(p)
     s.advance(1.0 / 30.0)
     _check("sold, and nobody is left behind", [_all(s, "basket").size(), _all(s, "duck").size(), s._actors.size()], [0, 0, 0])
+    s.free()
+    _done()
+
+
+func _test_the_sitting_duck_looks_at_them() -> void:
+    var s := _stage()
+    var w := s.watch
+    w.place("duck", _cell(s, 8, 7))
+    var duck: Watch.Runner = w.pieces[0].runners[0]
+    duck.run = Run.SIT
+    duck.left = 2.0
+    duck.sit = _cell(s, 10, 5)
+    duck.pos = w.middle(duck.sit)
+    for to_west: bool in [true, false]:
+        duck.to_west = to_west
+        s.refresh()
+        _check("to the woods: %s" % to_west, _all(s, "duck", "sit").map(func(p: Stage.Picture) -> bool: return p.mirrored), [to_west])
+    s.free()
+    _done()
+
+
+func _test_moses_pays() -> void:
+    var s := _stage()
+    var paid := []
+    s.paid.connect(func(acorns: int) -> void: paid.append(acorns))
+    s.watch.send_next()
+    s.advance(1.0 / 30.0)
+    s.watch._queue.clear()
+    s.watch.animals[0].gone = true
+    s.advance(1.0 / 30.0)
+    _check("the stage tells it", paid, [Watch.WAVE_PAY])
     s.free()
     _done()
 

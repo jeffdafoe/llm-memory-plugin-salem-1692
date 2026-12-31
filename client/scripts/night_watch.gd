@@ -25,7 +25,10 @@ const STEP := 1.0 / 30.0
 const MAX_CATCH_UP := 0.25
 
 const SHEAVES := 20
-const START_ACORNS := 80
+## Not enough for one of everything: the first round is a choice (Jeff, 2026-12-31).
+const START_ACORNS := 30
+## What Moses pays for each wave that is over.
+const WAVE_PAY := 5
 const SELL_SHARE := 0.75
 ## Seconds from the last animal of a wave out of the woods to the next wave.
 const WAVE_GAP := 20.0
@@ -57,8 +60,11 @@ const FLEE_SPEED := 80.0 / 55.0
 const SCARE_AGAIN := 4.5
 
 const TOUCH := 0.6  # cells from an animal at which a dog or duck has reached it
-const DUCK_SITS := 0.25  # how often the duck sits down on the way instead
+const DUCK_SITS := 0.25  # how often the duck sits down in front of somebody instead
 const SIT_TIME := 3.0
+## So many steps ahead of an animal the duck sits down.
+const SIT_NEAREST := 3
+const SIT_FARTHEST := 8
 
 const VERSION := 2
 const MOST := 1e9  # no number of a saved watch is larger; far larger ones do not fit an int
@@ -100,8 +106,10 @@ const ANIMALS := {
 ## cost is what that level costs, reach is in cells from the piece's middle, every is
 ## seconds between two goes, takes is how much wish a hit takes away. slows (smoke) is
 ## the share of its speed an animal keeps.
-## runners is how many dogs or ducks live there, and around (duck) is how many cells
-## from the chased animal the others take fright too.
+## runs is how many seconds one chase lasts, runners is how many dogs or ducks live there,
+## and around (duck) is how many cells from the chased animal the others take fright too.
+## The dog has no reach: it goes anywhere on the field, and has the time for it. Only its
+## way there and back makes a difference, so it matters where its kennel stands.
 const PIECES := {
     "fence": [
         {"cost": 1, "reach": 0.0},
@@ -117,14 +125,14 @@ const PIECES := {
         {"cost": 25, "reach": 2.5, "slows": 0.45},
     ],
     "dog": [
-        {"cost": 25, "reach": 4.0, "every": 2.5, "takes": 14.0, "speed": 6.0, "runs": 3.0, "runners": 1},
-        {"cost": 25, "reach": 4.5, "every": 2.2, "takes": 28.0, "speed": 6.5, "runs": 3.0, "runners": 1},
-        {"cost": 45, "reach": 5.5, "every": 1.8, "takes": 55.0, "speed": 7.0, "runs": 3.0, "runners": 1},
+        {"cost": 20, "reach": 0.0, "every": 1.5, "takes": 14.0, "speed": 7.0, "runs": 60.0, "runners": 1},
+        {"cost": 25, "reach": 0.0, "every": 1.2, "takes": 28.0, "speed": 8.0, "runs": 60.0, "runners": 1},
+        {"cost": 45, "reach": 0.0, "every": 1.0, "takes": 55.0, "speed": 9.0, "runs": 60.0, "runners": 1},
     ],
     "duck": [
-        {"cost": 30, "reach": 7.0, "every": 3.0, "takes": 9.0, "speed": 4.0, "runs": 4.0, "runners": 1, "around": 0.0},
-        {"cost": 30, "reach": 7.0, "every": 2.5, "takes": 18.0, "speed": 4.5, "runs": 4.5, "runners": 1, "around": 1.5},
-        {"cost": 50, "reach": 8.0, "every": 2.5, "takes": 30.0, "speed": 4.5, "runs": 4.5, "runners": 2, "around": 1.5},
+        {"cost": 25, "reach": 7.0, "every": 3.0, "takes": 10.0, "speed": 4.0, "runs": 4.0, "runners": 1, "around": 0.65},
+        {"cost": 30, "reach": 7.0, "every": 2.5, "takes": 13.0, "speed": 4.5, "runs": 4.5, "runners": 1, "around": 0.8},
+        {"cost": 50, "reach": 8.0, "every": 2.5, "takes": 14.0, "speed": 4.5, "runs": 4.5, "runners": 2, "around": 0.8},
     ],
 }
 
@@ -201,6 +209,7 @@ class Runner:
     var bite := 0.0  # seconds until it can startle the same animal again
     var target: Animal = null
     var sit := -1  # the cell it is on its way to sit in, or sits in
+    var to_west := true  # which way it looks while it sits: at whoever is coming
 
 
 class Apple:
@@ -242,6 +251,7 @@ var _queue: Array = []  # the rest of this wave: [animal, seconds after the one 
 var _queue_wait := 0.0
 var _behind := 0.0  # time handed to update() and not yet played
 var _last_id := 0
+var _owed := 0  # what Moses pays when the field is empty, or the next wave begins
 var _events: Array[Dictionary] = []
 ## The maps of ways that have been asked for since the ground last changed, see _map().
 var _maps: Array[PackedInt32Array] = []
@@ -312,7 +322,7 @@ func waves_total() -> int:
 
 
 ## Everything that happened since the last call, in order: dictionaries with "what"
-## ("wave", "throw", "land", "home", "ate", "jump", "chase", "sit", "over") and "pos".
+## ("wave", "throw", "land", "home", "ate", "jump", "chase", "sit", "pay", "over") and "pos".
 func take_events() -> Array[Dictionary]:
     var out := _events
     _events = []
@@ -459,6 +469,8 @@ func step() -> void:
         _end(State.LOST)
     elif wave == _waves.size() and _queue.is_empty() and animals.is_empty():
         _end(State.WON)
+    elif _queue.is_empty() and animals.is_empty():
+        _pay()
 
 
 func _end(how: State) -> void:
@@ -476,7 +488,19 @@ func _tell(what: String, pos: Vector2, more := {}) -> void:
 # --- Waves -------------------------------------------------------------------
 
 
+## Once for each wave.
+func _pay() -> void:
+    if _owed == 0:
+        return
+    acorns += _owed
+    _tell("pay", Vector2.ZERO, {"acorns": _owed})
+    _owed = 0
+
+
 func _begin_wave() -> void:
+    _pay()
+    # After the last one there is nothing left to buy.
+    _owed = WAVE_PAY if wave + 1 < _waves.size() else 0
     for group: Array in _waves[wave]:
         for i in int(group[1]):
             _queue.append([group[0], float(group[2])])
@@ -895,7 +919,11 @@ func _run(p: Piece, r: Runner) -> void:
             r.left -= STEP
             if r.left <= 0.0:
                 _stand_up(r)
-                _turn_back(r)
+                var who := _whom(p, r)
+                if who == null:
+                    _turn_back(r)
+                else:
+                    _chase(p, r, who)
         Run.BACK:
             r.pos = r.pos.move_toward(p.pos, s["speed"] * STEP)
             if r.pos.is_equal_approx(p.pos):
@@ -908,36 +936,45 @@ func _turn_back(r: Runner) -> void:
     r.target = null
 
 
-## The dog takes the one nearest to the corn. The duck takes no orders: it goes for the
-## largest, or sits down on the way.
 func _set_off(p: Piece, r: Runner) -> void:
-    var s := stats(p)
+    var who := _whom(p, r)
+    if who == null:
+        return
+    if p.kind == "duck" and _rng.randf() < DUCK_SITS:
+        r.sit = _spot_in_front(p, r)
+        if r.sit >= 0:
+            r.run = Run.GO_SIT
+            return
+    _chase(p, r, who)
+
+
+func _chase(p: Piece, r: Runner, who: Animal) -> void:
+    r.target = who
+    r.run = Run.OUT
+    r.left = stats(p)["runs"]
+    r.bite = 0.0
+    _tell("chase", r.pos, {"by": p.kind, "id": who.id})
+
+
+## The dog takes the one nearest to the corn, wherever that is. The duck takes no orders:
+## it goes for the largest within its reach.
+func _whom(p: Piece, r: Runner) -> Animal:
+    var reach: float = stats(p)["reach"]
     var best: Animal = null
     var best_rank := 0.0
     for a in animals:
-        if a.flies or a.gone or p.pos.distance_to(a.pos) > s["reach"]:
+        if a.flies or a.gone or (reach > 0.0 and p.pos.distance_to(a.pos) > reach):
             continue
         var rank := -way_left(a)
         if p.kind == "duck":
             # Of two of a size, the nearer one. No way on a field is 1000 cells long.
-            rank = ANIMALS[a.kind]["size"] * 1000.0 - p.pos.distance_to(a.pos)
+            rank = ANIMALS[a.kind]["size"] * 1000.0 - r.pos.distance_to(a.pos)
         elif a.scare_again > 0.0:
             continue
         if best == null or rank > best_rank:
             best = a
             best_rank = rank
-    if best == null:
-        return
-    if p.kind == "duck" and _rng.randf() < DUCK_SITS:
-        r.sit = _spot_to_sit(p)
-        if r.sit >= 0:
-            r.run = Run.GO_SIT
-            return
-    r.target = best
-    r.run = Run.OUT
-    r.left = s["runs"]
-    r.bite = 0.0
-    _tell("chase", p.pos, {"by": p.kind, "id": best.id})
+    return best
 
 
 func _reach(p: Piece, r: Runner) -> void:
@@ -953,14 +990,26 @@ func _reach(p: Piece, r: Runner) -> void:
         _turn_back(r)
 
 
-## A cell on the walkers' way within the duck's reach, or -1.
-func _spot_to_sit(p: Piece) -> int:
-    var spots: Array[int] = []
-    var reach: float = stats(p)["reach"]
-    var map := _map(false, false)
-    var at := woods[0]
-    while map[at] > 0:
-        var steps := _steps_from(at, false)
+## A cell on the way of the nearest walker, a few steps ahead of it, where the duck is
+## before it and may sit. -1 when there is none.
+func _spot_in_front(p: Piece, r: Runner) -> int:
+    var s := stats(p)
+    var near: Animal = null
+    for a in animals:
+        if a.flies or a.gone or a.jumping or a.scare_left > 0.0 or p.pos.distance_to(a.pos) > s["reach"]:
+            continue
+        if near == null or r.pos.distance_to(a.pos) < r.pos.distance_to(near.pos):
+            near = a
+    if near == null:
+        return -1
+    var map := _map(false, near.jumps)
+    # The cell that it is walking into is the first one ahead.
+    var at := near.next if near.next >= 0 else near.cell
+    var ahead := 1 if near.next >= 0 else 0
+    var way := near.pos.distance_to(middle(at))
+    while ahead < SIT_FARTHEST:
+        ahead += 1
+        var steps := _steps_from(at, near.jumps)
         var nearer := -1
         var best := FAR
         for i in range(0, steps.size(), 2):
@@ -968,16 +1017,21 @@ func _spot_to_sit(p: Piece) -> int:
             if far < best:
                 best = far
                 nearer = steps[i]
-        # Each step comes nearer to the corn. If one ever does not, stop: a loop without
-        # an end would freeze the browser.
         if nearer < 0 or map[nearer] >= map[at]:
             return -1
+        var before := middle(at)
         at = nearer
-        if not corn.has(at) and not woods.has(at) and p.pos.distance_to(middle(at)) <= reach:
-            spots.append(at)
-    if spots.is_empty():
-        return -1
-    return spots[_rng.randi_range(0, spots.size() - 1)]
+        way += before.distance_to(middle(at))
+        if ahead < SIT_NEAREST:
+            continue
+        var there_first: bool = r.pos.distance_to(middle(at)) / s["speed"] < way / ANIMALS[near.kind]["speed"]
+        if there_first and _may_stand(at, Ground.DUCK) == Why.OK:
+            # To where they come into this cell from, which in a bend is not where they are
+            # now. On a way straight up or down that says nothing.
+            var from := near.pos.x if is_equal_approx(before.x, middle(at).x) else before.x
+            r.to_west = from <= middle(at).x
+            return at
+    return -1
 
 
 ## It sits only where that closes no way. Meanwhile somebody may have come there.

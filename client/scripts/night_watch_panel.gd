@@ -820,6 +820,7 @@ func _build_ui() -> void:
     stage.clip_contents = true
     stage.mouse_filter = Control.MOUSE_FILTER_IGNORE
     stage.over.connect(_on_over)
+    stage.paid.connect(func(acorns: int) -> void: _say("Moses gives you %d acorns for that wave." % acorns))
     root.add_child(stage)
     aim = Control.new()
     aim.clip_contents = true
