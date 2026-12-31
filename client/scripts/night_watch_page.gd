@@ -5,8 +5,8 @@ extends "res://scripts/parchment_window.gd"
 
 const WORDS := {
     "fence": "Whatever you build stands in their way, and they walk around it. Make the way long. Crows just fly over.",
-    "apples": "The boy throws them apples, the smoke slows them down, and the dog and the duck chase them off.",
-    "acorn": "An animal that goes home drops acorns. Acorns pay for all you build.",
+    "apples": "The boy throws them apples, and smoke slows them down. The dog runs after whoever is nearest to the corn, the duck after the biggest.",
+    "acorn": "An animal that goes home drops acorns, and Moses gives you some after each wave. Acorns pay for all you build.",
     "corn": "An animal that gets to the corn eats some of it. When all of it is gone, the watch is lost.",
 }
 const SIDE := 52
