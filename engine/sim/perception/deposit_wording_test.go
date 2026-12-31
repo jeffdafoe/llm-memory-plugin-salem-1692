@@ -52,7 +52,7 @@ func (tc spareStockCase) offerWithDeposit(t *testing.T) (*sim.World, func(), sim
 		item = "nail"
 	}
 	send(t, w, func(world *sim.World) (any, error) {
-		world.Actors["bob"].Inventory = map[sim.ItemKind]int{item: tc.held}
+		world.Actors["bob"].Goods = sim.GoodsOf(map[sim.ItemKind]int{item: tc.held})
 		if tc.worn {
 			world.ItemKinds[item].WearMinutes = 600 // what makes a kind a garment
 		}
@@ -76,7 +76,7 @@ func (tc spareStockCase) offerWithDeposit(t *testing.T) (*sim.World, func(), sim
 			HuddleID: alice.CurrentHuddleID, CreatedAt: now, ExpiresAt: now.Add(3 * time.Minute),
 		}
 		if tc.barter {
-			alice.Inventory = map[sim.ItemKind]int{"widget": 1}
+			alice.Goods = sim.GoodsOf(map[sim.ItemKind]int{"widget": 1})
 			e.PayItems = []sim.ItemKindQty{{Kind: "widget", Qty: 1}}
 		}
 		world.PayLedger[77] = e

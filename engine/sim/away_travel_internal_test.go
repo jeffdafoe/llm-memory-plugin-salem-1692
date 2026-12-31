@@ -37,11 +37,9 @@ func awayTown(t *testing.T) (w *World, john, hannah, wendy *Actor) {
 	w.ItemKinds["coat"].WearMinutes = 100
 	seen := awayNow
 	john = &Actor{ID: "john", DisplayName: "John Ellis", Kind: KindNPCShared, LLMAgent: VendorAgentName, HomeStructureID: "inn", WorkStructureID: "inn",
-		State: StateIdle, Coins: 60, Needs: map[NeedKey]int{"hunger": 5}, Inventory: map[ItemKind]int{"flour": 20, "coat": 3, "salt": 4},
-		GarmentWear: map[ItemKind]int{"coat": 40}, WornSpares: map[ItemKind][]int{"coat": {70}},
-		BoughtFrom: map[ItemKind]Purchase{"flour": {Seller: "Joseph Scott", At: awayNow.Add(-time.Hour)}, "salt": {Seller: "Silas Thorne"}}}
-	hannah = &Actor{ID: "hannah", DisplayName: "Hannah Boggs", Kind: KindNPCShared, LLMAgent: VendorAgentName, State: StateIdle, Coins: 50, Inventory: map[ItemKind]int{}}
-	wendy = &Actor{ID: "wendy", DisplayName: "Wendy", Kind: KindPC, LoginUsername: "wendy", LastPCSeenAt: &seen, State: StateIdle, Coins: 30, Inventory: map[ItemKind]int{}}
+		State: StateIdle, Coins: 60, Needs: map[NeedKey]int{"hunger": 5}, Goods: GoodsOf(map[ItemKind]int{"flour": 20, "coat": 3, "salt": 4}).WithGarmentWear(map[ItemKind]int{"coat": 40}).WithSpares(map[ItemKind][]int{"coat": {70}}).WithBought(map[ItemKind]Purchase{"flour": {Seller: "Joseph Scott", At: awayNow.Add(-time.Hour)}, "salt": {Seller: "Silas Thorne"}})}
+	hannah = &Actor{ID: "hannah", DisplayName: "Hannah Boggs", Kind: KindNPCShared, LLMAgent: VendorAgentName, State: StateIdle, Coins: 50}
+	wendy = &Actor{ID: "wendy", DisplayName: "Wendy", Kind: KindPC, LoginUsername: "wendy", LastPCSeenAt: &seen, State: StateIdle, Coins: 30}
 	for _, a := range []*Actor{john, hannah, wendy} {
 		w.Actors[a.ID] = a
 		w.outdoorActors[a.ID] = struct{}{}
@@ -62,7 +60,7 @@ func awayDo(t *testing.T, w *World, c Command) any {
 
 // owned is all that John has: at home, and on the road.
 func owned(a *Actor) (coins int, goods map[ItemKind]int) {
-	coins, goods = a.Coins, maps.Clone(a.Inventory)
+	coins, goods = a.Coins, maps.Clone(a.Goods.Counts())
 	if a.Away != nil {
 		coins += a.Away.Coins
 		for _, g := range a.Away.Pack {
@@ -104,8 +102,8 @@ func TestAway_GoingAndComingBack(t *testing.T) {
 
 	awayDo(t, w, SendAway("john", 15, []ActorInventoryRow{{ItemKind: "Flour", Quantity: 5}, {ItemKind: "coat", Quantity: 3}, {ItemKind: "salt", Quantity: 4}}, awayNow))
 	same("while he is away")
-	if w.Actors["john"] != nil || w.AwayActors["john"] != john || john.Away.Coins != 15 || john.Coins != 45 || john.Inventory["flour"] != 15 {
-		t.Errorf("he took %+v and left %d coins and %v", john.Away, john.Coins, john.Inventory)
+	if w.Actors["john"] != nil || w.AwayActors["john"] != john || john.Away.Coins != 15 || john.Coins != 45 || john.Goods.Count("flour") != 15 {
+		t.Errorf("he took %+v and left %d coins and %v", john.Away, john.Coins, john.Goods.Counts())
 	}
 	for name, index := range map[string]map[ActorID]struct{}{"outdoors": w.outdoorActors, "in the Inn": w.actorsByStructure["inn"], "in the conversation": w.actorsByHuddle[huddle.ID]} {
 		if _, in := index["john"]; in {
@@ -124,12 +122,12 @@ func TestAway_GoingAndComingBack(t *testing.T) {
 	if w.Actors["john"] != john || len(w.AwayActors) != 0 || john.Away != nil || john.Coins != coins || res.Coins != 15 {
 		t.Errorf("after his return: %+v", john.Away)
 	}
-	if john.BoughtFrom["flour"].Seller != "Joseph Scott" || !john.BoughtFrom["flour"].At.Equal(awayNow.Add(-time.Hour)) || john.BoughtFrom["salt"].Seller != "Silas Thorne" {
-		t.Errorf("who he bought of: %+v", john.BoughtFrom)
+	if john.Goods.Row("flour").Bought.Seller != "Joseph Scott" || !john.Goods.Row("flour").Bought.At.Equal(awayNow.Add(-time.Hour)) || john.Goods.Row("salt").Bought.Seller != "Silas Thorne" {
+		t.Errorf("who he bought of: %+v", john.Goods.Rows())
 	}
 	// Three coats: a new one, one worn to 70 and the one he wore, at 40.
-	if worn := slices.Sorted(slices.Values(john.WornSpares["coat"])); !slices.Equal(worn, []int{40, 70}) || john.GarmentWear["coat"] != 0 {
-		t.Errorf("his coats came home with wear %v and %v", worn, john.GarmentWear)
+	if worn := slices.Sorted(slices.Values(john.Goods.Row("coat").Spares)); !slices.Equal(worn, []int{40, 70}) || john.Goods.Row("coat").GarmentLeft != 0 {
+		t.Errorf("his coats came home with wear %v and %v", worn, john.Goods.Row("coat"))
 	}
 	if john.Needs["hunger"] != 5 || john.Relationships["hannah"] == nil || john.HomeStructureID != "inn" {
 		t.Errorf("needs %v, relationships %v, home %q", john.Needs, john.Relationships, john.HomeStructureID)
@@ -249,7 +247,7 @@ func TestAway_WhoCannotBeSent(t *testing.T) {
 			t.Errorf("%s: %v, want %v", name, err, c.want)
 		}
 	}
-	if john := w.Actors["john"]; john == nil || john.Coins != 60 || john.Inventory["flour"] != 20 {
+	if john := w.Actors["john"]; john == nil || john.Coins != 60 || john.Goods.Count("flour") != 20 {
 		t.Errorf("a refusal has changed him: %+v", john)
 	}
 }
@@ -276,12 +274,12 @@ func TestAway_TwoCommandsForOnePerson(t *testing.T) {
 	}{
 		"a player":       {&Actor{Kind: KindPC, Coins: 1, Away: &AwayRecord{Status: AwayTraveling, Coins: 2}}, ErrNotAVillager},
 		"too many coins": {&Actor{Kind: KindNPCShared, Coins: 1 << 30, Away: &AwayRecord{Status: AwayTraveling, Coins: 1 << 30}}, ErrHoldingsOverflow},
-		"too many goods": {&Actor{Kind: KindNPCShared, Inventory: map[ItemKind]int{"flour": 32760}, Away: &AwayRecord{Status: AwayTraveling, Pack: []AwayGoods{{Kind: "flour", Qty: 8}}}}, ErrHoldingsOverflow},
+		"too many goods": {&Actor{Kind: KindNPCShared, Goods: GoodsOf(map[ItemKind]int{"flour": 32760}), Away: &AwayRecord{Status: AwayTraveling, Pack: []AwayGoods{{Kind: "flour", Qty: 8}}}}, ErrHoldingsOverflow},
 	} {
 		c.a.ID = "x"
 		w.AwayActors["x"] = c.a
 		was := CloneActor(c.a)
-		if _, err := BringBack("x", awayNow).Fn(w); !errors.Is(err, c.want) || w.Actors["x"] != nil || w.AwayActors["x"] != c.a || c.a.Coins != was.Coins || !maps.Equal(c.a.Inventory, was.Inventory) || !reflect.DeepEqual(c.a.Away, was.Away) {
+		if _, err := BringBack("x", awayNow).Fn(w); !errors.Is(err, c.want) || w.Actors["x"] != nil || w.AwayActors["x"] != c.a || c.a.Coins != was.Coins || !maps.Equal(c.a.Goods.Counts(), was.Goods.Counts()) || !reflect.DeepEqual(c.a.Away, was.Away) {
 			t.Errorf("%s: %v, and he has %+v", name, err, c.a)
 		}
 		delete(w.AwayActors, "x")
@@ -352,7 +350,7 @@ func dealOnTheTable(t *testing.T, job LaborID, away bool) {
 		w.PayLedger[id] = &PayLedgerEntry{ID: id, BuyerID: buyer, SellerID: seller, ItemKind: "flour", Qty: 1, Amount: 4, State: PayLedgerStatePending,
 			HuddleID: h, SceneID: scene, CreatedAt: awayNow, ExpiresAt: awayNow.Add(3 * time.Minute)}
 	}
-	hannah.Inventory["flour"] = 5
+	hannah.Goods.Set("flour", 5)
 	entry(1, "john", "hannah")
 	entry(2, "hannah", "john")
 	worker, employer := ActorID("john"), ActorID("hannah")
@@ -388,8 +386,8 @@ func dealOnTheTable(t *testing.T, job LaborID, away bool) {
 	if offer.State != LaborStateExpired && offer.State != LaborStateFailedUnavailable {
 		t.Errorf("the job offer is %s after its time", offer.State)
 	}
-	if john.Coins != 45 || hannah.Coins != 50 || hannah.Inventory["flour"] != 5 || john.Inventory["flour"] != 20 {
-		t.Errorf("John %d coins %v, Hannah %d coins %v: something was traded", john.Coins, john.Inventory, hannah.Coins, hannah.Inventory)
+	if john.Coins != 45 || hannah.Coins != 50 || hannah.Goods.Count("flour") != 5 || john.Goods.Count("flour") != 20 {
+		t.Errorf("John %d coins %v, Hannah %d coins %v: something was traded", john.Coins, john.Goods.Counts(), hannah.Coins, hannah.Goods.Counts())
 	}
 	if len(w.Orders) != 0 {
 		t.Errorf("an order was made with a man who is away: %+v", w.Orders)

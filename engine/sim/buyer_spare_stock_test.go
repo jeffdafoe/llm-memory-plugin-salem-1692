@@ -29,7 +29,7 @@ func TestActorHasBuyPath_SpareStock(t *testing.T) {
 			buyer := reseller("buyer", KindNPCStateful, "ale", 20, 0)
 			w := restockWorld(buyer)
 			v := addSupplier(w, "brewer", "ale")
-			v.Inventory["ale"] = tc.held
+			v.Goods.Set("ale", tc.held)
 			source := RestockSourceForage
 			if tc.makes {
 				source = RestockSourceProduce
@@ -62,9 +62,10 @@ func TestConsumableNeedResolvable_SpareStock(t *testing.T) {
 	for owed, want := range map[int]bool{0: true, 1: true, 2: false} {
 		buyer := reseller("buyer", KindNPCStateful, "ale", 20, 0)
 		w := restockWorld(buyer)
-		buyer.Coins, buyer.Inventory = 10, map[ItemKind]int{}
+		buyer.Coins = 10
+		buyer.Goods = Goods{}
 		v := addSupplier(w, "brewer", "ale")
-		v.Inventory["ale"] = 2
+		v.Goods.Set("ale", 2)
 		w.ItemKinds = map[ItemKind]*ItemKindDef{"ale": {Name: "ale", Satisfies: []ItemSatisfaction{{Attribute: "thirst", Immediate: 4}}}}
 		if owed > 0 {
 			w.Orders = map[OrderID]*Order{7: {

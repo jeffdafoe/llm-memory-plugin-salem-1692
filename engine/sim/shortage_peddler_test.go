@@ -25,7 +25,7 @@ func (vw *visitorWorld) seedShortKeeper(t *testing.T) (sim.StructureID, sim.Acto
 			ID: keeperID, DisplayName: "John Ellis", Kind: sim.KindNPCStateful, State: sim.StateIdle,
 			WorkStructureID: shop, InsideStructureID: shop, Pos: sim.WorldPos{X: 320, Y: 320}.Tile(),
 			Needs:              map[sim.NeedKey]int{},
-			Inventory:          map[sim.ItemKind]int{"meat": 1, "water": 10},
+			Goods:              sim.GoodsOf(map[sim.ItemKind]int{"meat": 1, "water": 10}),
 			BusinessownerState: &sim.BusinessownerState{Flavor: "tavernkeeper"},
 			RestockPolicy: &sim.RestockPolicy{Restock: []sim.RestockEntry{
 				{Item: "stew", Source: sim.RestockSourceProduce, Max: 30},
@@ -96,8 +96,8 @@ func TestTickVisitorCascade_ShortagePeddler(t *testing.T) {
 		if tr != nil && tr.ShipmentQty != 4 {
 			t.Errorf("ShipmentQty = %d, want 4 (2 batches × 2 a batch)", tr.ShipmentQty)
 		}
-		if len(peddler.Inventory) != 1 || peddler.Inventory["meat"] != 4 {
-			t.Errorf("pack = %v, want exactly 4 meat", peddler.Inventory)
+		if peddler.Goods.Len() != 1 || peddler.Goods.Count("meat") != 4 {
+			t.Errorf("pack = %v, want exactly 4 meat", peddler.Goods.Counts())
 		}
 		if peddler.Coins < 30 || peddler.Coins > 50 || peddler.VisitorState.SpendBudget != peddler.Coins {
 			t.Errorf("purse = %d budget = %d, want a traveler's 30..50 with budget = purse", peddler.Coins, peddler.VisitorState.SpendBudget)
@@ -157,7 +157,7 @@ func TestTickVisitorCascade_ShortagePeddlerOff(t *testing.T) {
 				world.Settings.VisitorMerchantCorrectionChancePermille = 0
 				world.Settings.VisitorPasserSpawnChancePermille = 0
 				world.Settings.ShortagePeddlerDays = tc.days
-				world.Actors["john"].Inventory["meat"] = tc.meat
+				world.Actors["john"].Goods.Set("meat", tc.meat)
 				world.Environment.InputShortages = []sim.InputShortage{
 					{KeeperID: "john", Item: "meat", Days: tc.age, LastSeenAt: now.Add(-16 * time.Hour)},
 				}

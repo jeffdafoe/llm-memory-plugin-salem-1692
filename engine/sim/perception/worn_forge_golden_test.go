@@ -68,7 +68,7 @@ func wornForgeSmith(water int) *sim.ActorSnapshot {
 		ScheduleStartMin:  &start,
 		ScheduleEndMin:    &end,
 		Coins:             487,
-		Inventory:         inv,
+		Goods:             sim.GoodsOf(inv),
 		RestockPolicy: &sim.RestockPolicy{Restock: []sim.RestockEntry{
 			{Item: "nail", Source: sim.RestockSourceProduce, Max: 20},
 			{Item: "water", Source: sim.RestockSourceBuy, Max: 12},
@@ -90,7 +90,7 @@ func wornForgeSnapshot(smith *sim.ActorSnapshot, wear int) (*sim.Snapshot, sim.A
 	)
 	now := 600 // 10:00 — on shift
 	josiah := distributorKeeper(sim.TilePos{X: -59, Y: -96}, "")
-	josiah.Inventory = map[sim.ItemKind]int{"water": 20, "linens": 8}
+	josiah.Goods = sim.GoodsOf(map[sim.ItemKind]int{"water": 20, "linens": 8})
 	vobjs, structs := distributorObjects()
 	vobjs[sim.VillageObjectID(forge)] = &sim.VillageObject{
 		ID:           sim.VillageObjectID(forge),

@@ -39,11 +39,10 @@ func buildBakeTestWorld(t *testing.T) (*sim.World, context.CancelFunc, time.Time
 		"alice": {ID: "alice", DisplayName: "Silence Walker", LLMAgent: "silence",
 			Kind: sim.KindNPCStateful, HomeStructureID: "home", InsideStructureID: "home",
 			Attributes: map[string][]byte{sim.AttrWorker: nil}, // unscheduled worker (the Walker-women shape)
-			Inventory:  map[sim.ItemKind]int{"flour": 2}},
+			Goods:      sim.GoodsOf(map[sim.ItemKind]int{"flour": 2})},
 		"bob": {ID: "bob", DisplayName: "Patience Walker", LLMAgent: "patience",
 			Kind: sim.KindNPCStateful, HomeStructureID: "home", InsideStructureID: "home",
-			Attributes: map[string][]byte{sim.AttrWorker: nil},
-			Inventory:  map[sim.ItemKind]int{}},
+			Attributes: map[string][]byte{sim.AttrWorker: nil}},
 	})
 	w, err := sim.LoadWorld(context.Background(), repo)
 	if err != nil {
@@ -295,7 +294,7 @@ func TestBake_CompletionWithVanishedFlourMintsNothing(t *testing.T) {
 	}
 	until := res.(sim.SourceActivityStartResult).Until
 	// Flour spent out-of-band (an operator command) between start and completion.
-	setActor(t, w, "alice", func(a *sim.Actor) { delete(a.Inventory, "flour") })
+	setActor(t, w, "alice", func(a *sim.Actor) { a.Goods.Set("flour", 0) })
 	mustSend(t, w, func(world *sim.World) { sim.CompleteDueSourceActivities(world, until.Add(time.Second)) })
 	if got := inventoryOf(t, w, "alice", "bread"); got != 0 {
 		t.Errorf("bread = %d, want 0 (no flour, no batch)", got)

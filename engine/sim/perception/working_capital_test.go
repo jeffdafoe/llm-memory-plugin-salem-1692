@@ -122,7 +122,7 @@ func TestMerchantConserve(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			subj := &sim.ActorSnapshot{Coins: tc.coins, Inventory: tc.inv, RestockPolicy: tc.policy}
+			subj := &sim.ActorSnapshot{Coins: tc.coins, Goods: sim.GoodsOf(tc.inv), RestockPolicy: tc.policy}
 			snap := &sim.Snapshot{
 				Actors:            map[sim.ActorID]*sim.ActorSnapshot{"keeper": subj},
 				ItemKinds:         wcCatalog(),
@@ -345,7 +345,7 @@ func TestMerchantConserve_WareScopingCases(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			subj := &sim.ActorSnapshot{
 				Coins:         2, // below the floor in every case — the coin half is not what's under test
-				Inventory:     c.inventory,
+				Goods:         sim.GoodsOf(c.inventory),
 				RestockPolicy: c.policy,
 			}
 			snap := &sim.Snapshot{
@@ -384,8 +384,8 @@ func TestMerchantConserve_ProductionInputIsNotOverstock(t *testing.T) {
 			Inputs: []sim.RecipeInput{{Item: "flour", Qty: 2}, {Item: "water", Qty: 5}}},
 	}
 	subj := &sim.ActorSnapshot{
-		Coins:     2,
-		Inventory: map[sim.ItemKind]int{"water": 19, "flour": 1, "porridge": 0},
+		Coins: 2,
+		Goods: sim.GoodsOf(map[sim.ItemKind]int{"water": 19, "flour": 1, "porridge": 0}),
 		RestockPolicy: wcPolicy(
 			sim.RestockEntry{Item: "porridge", Source: sim.RestockSourceProduce, Max: 30},
 			sim.RestockEntry{Item: "water", Source: sim.RestockSourceBuy, Max: 10},
@@ -427,7 +427,7 @@ func TestBuildRestocking_ConserveWiredThrough(t *testing.T) {
 		Coins: 1,
 		// Overstocked on its OWN produced porridge (19 >= absFloor 8, zero sales),
 		// and low on the milk it buys as an input (0 of 12).
-		Inventory:       map[sim.ItemKind]int{"porridge": 19, "milk": 0},
+		Goods:           sim.GoodsOf(map[sim.ItemKind]int{"porridge": 19, "milk": 0}),
 		RestockPolicy:   wcPolicy(sim.RestockEntry{Item: "milk", Source: sim.RestockSourceBuy, Max: 12}, sim.RestockEntry{Item: "porridge", Source: sim.RestockSourceProduce, Max: 30}),
 		CurrentHuddleID: "h1",
 	}
@@ -436,7 +436,7 @@ func TestBuildRestocking_ConserveWiredThrough(t *testing.T) {
 		DisplayName:     "Elizabeth Ellis",
 		RestockPolicy:   wcPolicy(sim.RestockEntry{Item: "milk", Source: sim.RestockSourceProduce, Max: 40}),
 		WorkStructureID: "farm",
-		Inventory:       map[sim.ItemKind]int{"milk": 40},
+		Goods:           sim.GoodsOf(map[sim.ItemKind]int{"milk": 40}),
 		CurrentHuddleID: "h1",
 	}
 	snap := &sim.Snapshot{

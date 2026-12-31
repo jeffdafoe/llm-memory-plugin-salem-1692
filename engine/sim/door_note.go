@@ -98,10 +98,10 @@ func IsNoteWritingGood(kind ItemKind) bool {
 // it for the door popup, and LeaveDoorNote refuses with it.
 func noteKitLack(w *World, a *Actor) string {
 	var missing []string
-	if a.Inventory[NoteQuillKind] <= 0 {
+	if a.Goods.Count(NoteQuillKind) <= 0 {
 		missing = append(missing, "a quill and ink")
 	}
-	if a.Inventory[NoteParchmentKind] <= 0 {
+	if a.Goods.Count(NoteParchmentKind) <= 0 {
 		missing = append(missing, "a sheet of parchment")
 	}
 	if len(missing) == 0 {
@@ -221,10 +221,7 @@ func LeaveDoorNote(actorID ActorID, structureID StructureID, recipientID ActorID
 			if lack := noteKitLack(w, actor); lack != "" {
 				return nil, fmt.Errorf("%w: %s", ErrDoorNoteRefused, lack)
 			}
-			actor.Inventory[NoteParchmentKind]--
-			if actor.Inventory[NoteParchmentKind] <= 0 {
-				actor.removeStock(NoteParchmentKind)
-			}
+			actor.Goods.Spend(NoteParchmentKind, 1)
 			if w.DoorNotes == nil {
 				w.DoorNotes = make(map[DoorNoteID]*DoorNote)
 			}

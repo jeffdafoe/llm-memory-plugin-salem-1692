@@ -50,8 +50,8 @@ func TestAssessFarmUpkeep_RecordsWornShovels(t *testing.T) {
 
 	assessFarmUpkeep(w, day1)
 
-	if owner.Inventory[ShovelItemKind] != 0 {
-		t.Fatalf("shovels should be consumed, have %d", owner.Inventory[ShovelItemKind])
+	if owner.Goods.Count(ShovelItemKind) != 0 {
+		t.Fatalf("shovels should be consumed, have %d", owner.Goods.Count(ShovelItemKind))
 	}
 	if owner.FarmToolsWorn == nil || owner.FarmToolsWorn.Qty != 3 || !owner.FarmToolsWorn.At.Equal(day1) {
 		t.Fatalf("FarmToolsWorn = %+v, want 3 at %v", owner.FarmToolsWorn, day1)
@@ -84,7 +84,7 @@ func TestAssessFarmUpkeep_RecordsWornShovels(t *testing.T) {
 	}
 
 	// Day 3 she held one: the record is replaced, singular wording.
-	owner.Inventory[ShovelItemKind] = 1
+	owner.Goods.Set(ShovelItemKind, 1)
 	day3 := day1.Add(48 * time.Hour)
 	assessFarmUpkeep(w, day3)
 	if owner.FarmToolsWorn == nil || owner.FarmToolsWorn.Qty != 1 || !owner.FarmToolsWorn.At.Equal(day3) {
@@ -150,7 +150,7 @@ func TestSpokenFor_UpkeepShovels(t *testing.T) {
 	if c.Qty != 3 || c.Reason != SpokenForUpkeep {
 		t.Errorf("shovel claim = %+v, want 3 for upkeep", c)
 	}
-	if spare := SpareQty(owner.Inventory, claims, ShovelItemKind); spare != 2 {
+	if spare := SpareQty(owner.Goods.Counts(), claims, ShovelItemKind); spare != 2 {
 		t.Errorf("spare shovels = %d, want 2", spare)
 	}
 	sa := w.publishedActorSnapshot(owner, time.Now(), nil, nil)
@@ -163,7 +163,7 @@ func TestSpokenFor_UpkeepShovels(t *testing.T) {
 	// 3-shovel bundle is refused.
 	snap := &Snapshot{VillageObjects: w.VillageObjects, Actors: map[ActorID]*ActorSnapshot{owner.ID: sa}}
 	snapClaims := SpokenFor(nil, nil, SnapshotBarterHolder(snap, owner.ID, sa))
-	if spare := SpareQty(sa.Inventory, snapClaims, ShovelItemKind); spare != 2 {
+	if spare := SpareQty(sa.Goods.Counts(), snapClaims, ShovelItemKind); spare != 2 {
 		t.Errorf("snapshot-side spare shovels = %d, want 2", spare)
 	}
 	if !buyerCanSparePayItems(w, owner, []ItemKindQty{{Kind: ShovelItemKind, Qty: 2}}) {

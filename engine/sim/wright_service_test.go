@@ -61,10 +61,10 @@ func buildWrightWorld(t *testing.T) (*sim.World, func()) {
 	})
 	handles.Actors.Seed(map[sim.ActorID]*sim.Actor{
 		"lewis": {ID: "lewis", DisplayName: "Lewis Walker", Kind: sim.KindNPCShared, State: sim.StateIdle,
-			WorkStructureID: "workshop", Inventory: map[sim.ItemKind]int{}, CurrentHuddleID: wsHuddle,
+			WorkStructureID: "workshop", CurrentHuddleID: wsHuddle,
 			RecentActions: sim.NewRingBuffer[sim.Action](4)},
 		"ezekiel": {ID: "ezekiel", DisplayName: "Ezekiel Crane", Kind: sim.KindNPCShared, State: sim.StateIdle,
-			WorkStructureID: "stall", Coins: 50, Inventory: map[sim.ItemKind]int{"bread": 3}, CurrentHuddleID: wsHuddle,
+			WorkStructureID: "stall", Coins: 50, Goods: sim.GoodsOf(map[sim.ItemKind]int{"bread": 3}), CurrentHuddleID: wsHuddle,
 			RecentActions: sim.NewRingBuffer[sim.Action](4)},
 	})
 	w, err := sim.LoadWorld(context.Background(), repo)
@@ -168,7 +168,7 @@ func standInside(t *testing.T, w *sim.World) {
 
 func giveLewis(t *testing.T, w *sim.World, kind sim.ItemKind, n int) {
 	t.Helper()
-	mustSend(t, w, func(world *sim.World) { world.Actors["lewis"].Inventory[kind] = n })
+	mustSend(t, w, func(world *sim.World) { world.Actors["lewis"].Goods.Set(kind, n) })
 }
 
 func wantModelFacing(t *testing.T, err error, fragment string) {
@@ -470,7 +470,7 @@ func TestOwnerRepair_TakesNoBoards(t *testing.T) {
 	mustSend(t, w, func(world *sim.World) {
 		world.Settings.StallBoardsPerRepair = 2
 		world.VillageObjects["stall"].Wear = 300
-		world.Actors["ezekiel"].Inventory[sim.NailItemKind] = 5
+		world.Actors["ezekiel"].Goods.Set(sim.NailItemKind, 5)
 		world.Actors["ezekiel"].Pos = sim.WorldPos{X: 100, Y: 100}.Tile()
 	})
 	if _, err := w.Send(sim.StartRepair("ezekiel")); err != nil {
@@ -580,7 +580,7 @@ func TestWrightOrder_OwnerSelfRepairClosesOrder(t *testing.T) {
 	sink := withLapseSink(t, w)
 	mustSend(t, w, func(world *sim.World) {
 		world.VillageObjects["stall"].Wear = 300 // degraded: the owner may mend it himself
-		world.Actors["ezekiel"].Inventory[sim.NailItemKind] = 5
+		world.Actors["ezekiel"].Goods.Set(sim.NailItemKind, 5)
 		world.Actors["ezekiel"].Pos = sim.WorldPos{X: 100, Y: 100}.Tile()
 	})
 	if _, err := w.Send(sim.StartRepair("ezekiel")); err != nil {
@@ -603,7 +603,7 @@ func TestOwnerRepair_ReservedForWright(t *testing.T) {
 	ownerAtStall := func(t *testing.T, w *sim.World, wear int) {
 		mustSend(t, w, func(world *sim.World) {
 			world.VillageObjects["stall"].Wear = wear
-			world.Actors["ezekiel"].Inventory[sim.NailItemKind] = 5
+			world.Actors["ezekiel"].Goods.Set(sim.NailItemKind, 5)
 			world.Actors["ezekiel"].Pos = sim.WorldPos{X: 100, Y: 100}.Tile()
 		})
 	}
@@ -639,7 +639,7 @@ func TestOwnerRepair_ReservedForWright(t *testing.T) {
 		defer done()
 		mustSend(t, w, func(world *sim.World) {
 			world.VillageObjects["workshop"].Wear = 200
-			world.Actors["lewis"].Inventory[sim.NailItemKind] = 5
+			world.Actors["lewis"].Goods.Set(sim.NailItemKind, 5)
 			world.Actors["lewis"].Pos = sim.WorldPos{X: 900, Y: 900}.Tile()
 		})
 		if _, err := w.Send(sim.StartRepair("lewis")); err != nil {

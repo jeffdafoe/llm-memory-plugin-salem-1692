@@ -97,8 +97,8 @@ func TestTheWinsladesMoveIn_Integration(t *testing.T) {
 	if p := reuben.RestockPolicy; p == nil || !p.ProducesOrForages("cider") || !p.ProducesOrForages(sim.CiderKeg) || len(p.BuyEntries()) != 1 {
 		t.Errorf("his trade is %+v", p)
 	}
-	if reuben.Inventory[sim.CiderKeg] != 30 || reuben.Inventory["apples"] != 40 {
-		t.Errorf("he has %v", reuben.Inventory)
+	if reuben.Goods.Count(sim.CiderKeg) != 30 || reuben.Goods.Count("apples") != 40 {
+		t.Errorf("he has %v", reuben.Goods.Counts())
 	}
 	mill := w.VillageObjects[ciderMansion]
 	if mill.OwnerActorID != reubenID || strings.Join(mill.Tags, " ") != "business cider-mill" {

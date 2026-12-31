@@ -593,7 +593,7 @@ func TestGoodsOfAList(t *testing.T) {
 			t.Fatalf("goods that are known are said %d times", c.said[journeyCarries])
 		}
 		c.guest(1).Coins, c.guest(3).Coins = 31, 33
-		c.guest(3).Inventory = map[ItemKind]int{"ale": 2}
+		c.guest(3).Goods = GoodsOf(map[ItemKind]int{"ale": 2})
 		c.pass(10 * time.Minute)
 		coins(c, 1, 31)
 		coins(c, 3, 33)

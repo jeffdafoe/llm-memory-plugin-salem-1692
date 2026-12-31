@@ -35,8 +35,8 @@ func init() {
 func keeperAfterBuyingOutPeddlerScenario() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
 	snap := peddlerSnapshot()
 	peddler, john := snap.Actors[peddlerID], snap.Actors[peddlerKeeperID]
-	john.Inventory["meat"] += peddler.Inventory["meat"]
-	delete(peddler.Inventory, "meat")
+	john.Goods.Add("meat", peddler.Goods.Count("meat"))
+	peddler.Goods.Set("meat", 0)
 	peddler.VisitorState.Trade.Delivered = 4
 	peddler.VisitorState.Trade.Settled = true
 	return snap, peddlerKeeperID, nil
@@ -45,7 +45,7 @@ func keeperAfterBuyingOutPeddlerScenario() (*sim.Snapshot, sim.ActorID, []sim.Wa
 func distributorViewsSoldOutFactorScenario() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
 	snap, josiahID, warrants := distributorViewsFactorScenario()
 	factor := snap.Actors["vstr-0000fac0"]
-	factor.Inventory = map[sim.ItemKind]int{"wheat": 5}
+	factor.Goods = sim.GoodsOf(map[sim.ItemKind]int{"wheat": 5})
 	factor.VisitorState.ReceivedFrom = map[sim.ActorID]map[sim.ItemKind]int{josiahID: {"wheat": 5}}
 	return snap, josiahID, warrants
 }
@@ -63,7 +63,7 @@ func errandVisitOf(build func() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta),
 func TestPeddlerCueEndsWithTheDeal(t *testing.T) {
 	pack := func(qty int, settled bool) func(*sim.Snapshot) {
 		return func(snap *sim.Snapshot) {
-			snap.Actors[peddlerID].Inventory["meat"] = qty
+			snap.Actors[peddlerID].Goods.Set("meat", qty)
 			snap.Actors[peddlerID].VisitorState.Trade.Settled = settled
 		}
 	}
@@ -79,7 +79,7 @@ func TestPeddlerCueEndsWithTheDeal(t *testing.T) {
 		{"sold out and settled", pack(0, true), false},
 		{"sold out of the good, holding goods taken in payment", func(snap *sim.Snapshot) {
 			pack(0, false)(snap)
-			snap.Actors[peddlerID].Inventory["ale"] = 6
+			snap.Actors[peddlerID].Goods.Set("ale", 6)
 		}, false},
 		{"goods meant for another keeper", func(snap *sim.Snapshot) {
 			snap.Actors[peddlerID].VisitorState.Trade.Keeper = "hannah"
@@ -98,7 +98,7 @@ func TestCarterCueEndsWithAnEmptyPack(t *testing.T) {
 		t.Fatal("fixture: want the cue while he carries the wheat")
 	}
 	if v := errandVisitOf(keeperViewsCarterScenario, func(snap *sim.Snapshot) {
-		snap.Actors[carterID].Inventory["wheat"] = 0
+		snap.Actors[carterID].Goods.Set("wheat", 0)
 	}); v != nil {
 		t.Errorf("cue shown for a carter with no wheat left: %+v", v)
 	}
@@ -139,7 +139,7 @@ func TestFactorCueWhenSoldOut(t *testing.T) {
 	const factorID = sim.ActorID("vstr-0000fac0")
 	hold := func(inv map[sim.ItemKind]int, from map[sim.ActorID]map[sim.ItemKind]int) func(*sim.Snapshot) {
 		return func(snap *sim.Snapshot) {
-			snap.Actors[factorID].Inventory = inv
+			snap.Actors[factorID].Goods = sim.GoodsOf(inv)
 			snap.Actors[factorID].VisitorState.ReceivedFrom = from
 			snap.ItemKinds = map[sim.ItemKind]*sim.ItemKindDef{
 				"nights_stay": {Name: "nights_stay", DisplayLabel: "Night's stay", Capabilities: []string{"service"}},
@@ -204,7 +204,7 @@ func TestWrightRoundsWithASettledTrader(t *testing.T) {
 	rounds := func(stones int, mut func(*sim.Snapshot)) string {
 		return renderScenario(perceptionScenario{build: func() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
 			snap, subject, warrants := wrightViewsPeddlerScenario()
-			snap.Actors[wrightPeddlerID].Inventory[sim.WhetstoneKind] = stones
+			snap.Actors[wrightPeddlerID].Goods.Set(sim.WhetstoneKind, stones)
 			snap.Actors[wrightPeddlerID].VisitorState.Trade.Settled = true
 			if mut != nil {
 				mut(snap)

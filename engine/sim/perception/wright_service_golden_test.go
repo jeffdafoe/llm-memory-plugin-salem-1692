@@ -116,7 +116,7 @@ func init() {
 			summary: "LLM-1528: the same with both in hand: the start line names the repair tool, the nails and the boards.",
 			build: func() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
 				snap, id, warrants := wrightRepairJobShortBoardsScenario()
-				snap.Actors["lewis"].Inventory[sim.BoardItemKind] = 2
+				snap.Actors["lewis"].Goods.Set(sim.BoardItemKind, 2)
 				return snap, id, warrants
 			},
 		},
@@ -144,7 +144,7 @@ func wrightVillageBase(wear, use int) *sim.Snapshot {
 		InsideStructureID: "smithy",
 		Coins:             60,
 		Needs:             map[sim.NeedKey]int{},
-		Inventory:         map[sim.ItemKind]int{sim.NailItemKind: 2},
+		Goods:             sim.GoodsOf(map[sim.ItemKind]int{sim.NailItemKind: 2}),
 	}
 	lewis := &sim.ActorSnapshot{
 		Kind:            sim.KindNPCShared,
@@ -155,7 +155,6 @@ func wrightVillageBase(wear, use int) *sim.Snapshot {
 		WorkStructureID: "workshop",
 		Coins:           3,
 		Needs:           map[sim.NeedKey]int{},
-		Inventory:       map[sim.ItemKind]int{},
 	}
 	return &sim.Snapshot{
 		LocalMinuteOfDay:             &now,
@@ -245,7 +244,7 @@ func ownerRepairBookedWithDepositScenario() (*sim.Snapshot, sim.ActorID, []sim.W
 
 func ownerDegradedMendsOwnWithWrightScenario() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
 	snap := wrightVillageBase(300, 0)
-	snap.Actors["ezekiel"].Inventory[sim.NailItemKind] = 5
+	snap.Actors["ezekiel"].Goods.Set(sim.NailItemKind, 5)
 	return snap, "ezekiel", nil
 }
 
@@ -261,7 +260,7 @@ func wrightRepairJobHereWithNailsScenario() (*sim.Snapshot, sim.ActorID, []sim.W
 	bookWright(snap, 51, sim.BusinessRepairKind, 16, 0)
 	lewis := snap.Actors["lewis"]
 	lewis.Pos = sim.WorldPos{X: 320, Y: 320}.Tile() // the Blacksmith's pin, outside
-	lewis.Inventory[sim.NailItemKind] = 5
+	lewis.Goods.Set(sim.NailItemKind, 5)
 	return snap, "lewis", nil
 }
 
@@ -271,7 +270,7 @@ func wrightEquipmentJobInsideWithStoneScenario() (*sim.Snapshot, sim.ActorID, []
 	lewis := snap.Actors["lewis"]
 	lewis.Pos = sim.TilePos{X: -90, Y: -126}
 	lewis.InsideStructureID = "smithy"
-	lewis.Inventory[sim.WhetstoneKind] = 1
+	lewis.Goods.Set(sim.WhetstoneKind, 1)
 	return snap, "lewis", nil
 }
 
@@ -287,7 +286,8 @@ func wrightPromisedAtTheInn(in time.Duration) *sim.Snapshot {
 	lewis.Pos, lewis.InsideStructureID = sim.TilePos{X: -90, Y: -126}, "smithy"
 	lewis.AttributeSlugs = []string{sim.AttrWorker}
 	lewis.Acquaintances = map[string]sim.Acquaintance{"Hannah Boggs": {}, "Ezekiel Crane": {}}
-	lewis.Inventory[sim.WhetstoneKind], lewis.Inventory[sim.NailItemKind] = 1, 5
+	lewis.Goods.Set(sim.WhetstoneKind, 1)
+	lewis.Goods.Set(sim.NailItemKind, 5)
 	snap.Actors["hannah"] = &sim.ActorSnapshot{Kind: sim.KindNPCShared, DisplayName: "Hannah Boggs", State: sim.StateIdle,
 		Pos: sim.TilePos{X: -60, Y: -96}, WorkStructureID: "inn", InsideStructureID: "inn"}
 	snap.Structures["inn"] = plainStructure("inn", "Inn")
@@ -307,7 +307,7 @@ func wrightJobsWalkFromPostScenario() (*sim.Snapshot, sim.ActorID, []sim.Warrant
 	lewis.InsideStructureID = "workshop"
 	lewis.ScheduleStartMin = &start
 	lewis.ScheduleEndMin = &end
-	lewis.Inventory[sim.NailItemKind] = 5
+	lewis.Goods.Set(sim.NailItemKind, 5)
 	return snap, "lewis", nil
 }
 
@@ -336,7 +336,6 @@ func wrightCallTwoOwnersCopresentScenario() (*sim.Snapshot, sim.ActorID, []sim.W
 		CurrentHuddleID:   "h1",
 		Coins:             40,
 		Needs:             map[sim.NeedKey]int{},
-		Inventory:         map[sim.ItemKind]int{},
 	}
 	snap.Huddles["h1"].Members["hannah"] = struct{}{}
 	snap.Structures["inn"] = plainStructure("inn", "Inn")
@@ -351,13 +350,13 @@ func wrightRepairJobShortNailsOwnerSellsScenario() (*sim.Snapshot, sim.ActorID, 
 	bookWright(snap, 51, sim.BusinessRepairKind, 16, 0)
 	huddleUp(snap)
 	ezekiel := snap.Actors["ezekiel"]
-	ezekiel.Inventory[sim.NailItemKind] = 10
+	ezekiel.Goods.Set(sim.NailItemKind, 10)
 	ezekiel.RestockPolicy = &sim.RestockPolicy{Restock: []sim.RestockEntry{
 		{Item: sim.NailItemKind, Source: sim.RestockSourceProduce, Max: 20},
 	}}
 	snap.Recipes[sim.NailItemKind] = &sim.ItemRecipe{OutputItem: sim.NailItemKind, OutputQty: 5, RateQty: 5,
 		RatePerHours: 1, WholesalePrice: 1, RetailPrice: 2}
-	snap.Actors["lewis"].Inventory[sim.NailItemKind] = 2
+	snap.Actors["lewis"].Goods.Set(sim.NailItemKind, 2)
 	snap.Actors["lewis"].Coins = 20
 	return snap, "lewis", nil
 }
@@ -376,14 +375,14 @@ func withBoards(snap *sim.Snapshot) {
 		OwnerActorID: "jotham", Tags: []string{sim.TagBusiness, sim.TagSawmill}, LoiterOffsetX: &zero, LoiterOffsetY: &zero}
 	snap.Actors["jotham"] = &sim.ActorSnapshot{Kind: sim.KindNPCShared, DisplayName: "Jotham Garrick", Role: "sawyer", State: sim.StateIdle,
 		Pos: sim.WorldPos{X: 1000, Y: 1000}.Tile(), WorkStructureID: "sawmill", InsideStructureID: "sawmill", Needs: map[sim.NeedKey]int{},
-		Inventory:     map[sim.ItemKind]int{sim.BoardItemKind: 12},
+		Goods:         sim.GoodsOf(map[sim.ItemKind]int{sim.BoardItemKind: 12}),
 		RestockPolicy: &sim.RestockPolicy{Restock: []sim.RestockEntry{{Item: sim.BoardItemKind, Source: sim.RestockSourceProduce, Max: 20}}}}
 }
 
 func wrightRepairJobShortBoardsScenario() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
 	snap, id, warrants := wrightRepairJobHereWithNailsScenario()
 	withBoards(snap)
-	snap.Actors["lewis"].Inventory[sim.BoardItemKind] = 1
+	snap.Actors["lewis"].Goods.Set(sim.BoardItemKind, 1)
 	snap.Actors["lewis"].Coins = 20
 	return snap, id, warrants
 }
@@ -595,7 +594,7 @@ func TestWrightRounds_BlockedShortageDoesNotStallAStockedJob(t *testing.T) {
 	bookWright(snap, 51, sim.BusinessRepairKind, 16, 0) // nails: none to be had
 	bookWright(snap, 52, "equipment_service", 10, 0)    // stone: in hand
 	lewis := snap.Actors["lewis"]
-	lewis.Inventory[sim.WhetstoneKind] = 1
+	lewis.Goods.Set(sim.WhetstoneKind, 1)
 	p := Build(snap, "lewis", nil)
 	v := p.WrightRounds
 	if v == nil || v.WalkTo == nil || v.WalkTo.OrderID != 52 {

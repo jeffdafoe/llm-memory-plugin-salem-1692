@@ -49,7 +49,7 @@ func buildShovelSmithWorld(t *testing.T, inv map[sim.ItemKind]int, helperInside 
 			Kind:              sim.KindNPCStateful,
 			InsideStructureID: "forge",
 			WorkStructureID:   "forge",
-			Inventory:         inv,
+			Goods:             sim.GoodsOf(inv),
 			RestockPolicy: &sim.RestockPolicy{Restock: []sim.RestockEntry{
 				{Item: "shovel", Source: sim.RestockSourceProduce, Max: 20},
 			}},
@@ -70,7 +70,7 @@ func smithShovelInventory(t *testing.T, w *sim.World) map[sim.ItemKind]int {
 	t.Helper()
 	got, err := w.Send(sim.Command{Fn: func(world *sim.World) (any, error) {
 		out := map[sim.ItemKind]int{}
-		for k, v := range world.Actors["ezekiel"].Inventory {
+		for k, v := range world.Actors["ezekiel"].Goods.Kinds() {
 			out[k] = v
 		}
 		return out, nil

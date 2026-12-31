@@ -50,7 +50,7 @@ func wrightPeddlerActor() *sim.ActorSnapshot {
 		InsideStructureID: wrightScenarioShop,
 		CurrentHuddleID:   wrightScenarioHuddle,
 		Coins:             34,
-		Inventory:         map[sim.ItemKind]int{sim.WhetstoneKind: 2},
+		Goods:             sim.GoodsOf(map[sim.ItemKind]int{sim.WhetstoneKind: 2}),
 		Needs:             map[sim.NeedKey]int{},
 		VisitorState: &sim.VisitorState{
 			SpendBudget: 34,
@@ -75,7 +75,7 @@ func wrightKeeper() *sim.ActorSnapshot {
 		InsideStructureID: wrightScenarioShop,
 		CurrentHuddleID:   wrightScenarioHuddle,
 		Coins:             19,
-		Inventory:         map[sim.ItemKind]int{"nail": 6, "hammer": 1},
+		Goods:             sim.GoodsOf(map[sim.ItemKind]int{"nail": 6, "hammer": 1}),
 		Needs:             map[sim.NeedKey]int{},
 		// No BusinessownerState: he keeps the workshop as its owner (LLM-648).
 		RestockPolicy: &sim.RestockPolicy{Restock: []sim.RestockEntry{

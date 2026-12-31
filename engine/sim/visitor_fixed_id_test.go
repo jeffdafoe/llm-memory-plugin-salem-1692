@@ -346,11 +346,8 @@ func TestDeparture_DepositCommissionWithGoodsMadeIsForfeit(t *testing.T) {
 	var coins int
 	departAndCheck(t, w, func(world *sim.World, vid sim.ActorID) {
 		ez := world.Actors[fixedIDVillager]
-		ez.Coins += 2 // the deposit
-		if ez.Inventory == nil {
-			ez.Inventory = map[sim.ItemKind]int{}
-		}
-		ez.Inventory["stew"] = 1 // made, waiting for him
+		ez.Coins += 2           // the deposit
+		ez.Goods.Set("stew", 1) // made, waiting for him
 		coins = ez.Coins
 		world.Orders[905] = &sim.Order{
 			ID: 905, State: sim.OrderStateReady, BuyerID: vid, SellerID: fixedIDVillager, Item: "stew", Qty: 1,
@@ -366,7 +363,7 @@ func TestDeparture_DepositCommissionWithGoodsMadeIsForfeit(t *testing.T) {
 	withWorld(t, w, func(world *sim.World) {
 		state = world.Orders[905].State
 		ez := world.Actors[fixedIDVillager]
-		ezCoins, ezStew = ez.Coins, ez.Inventory["stew"]
+		ezCoins, ezStew = ez.Coins, ez.Goods.Count("stew")
 		for _, n := range ez.Notices {
 			if c, ok := n.Data.(sim.OrderLapsedChange); ok && c.Forfeited {
 				forfeit = true

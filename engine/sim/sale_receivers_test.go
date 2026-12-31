@@ -48,7 +48,7 @@ func readTreated(t *testing.T, w *sim.World, id sim.ActorID) treated {
 	t.Helper()
 	res, err := w.Send(sim.Command{Fn: func(world *sim.World) (any, error) {
 		a := world.Actors[id]
-		return treated{a.Coins, a.Inventory["water"], a.Inventory["bread"], a.Needs["thirst"]}, nil
+		return treated{a.Coins, a.Goods.Count("water"), a.Goods.Count("bread"), a.Needs["thirst"]}, nil
 	}})
 	if err != nil {
 		t.Fatal(err)
@@ -192,7 +192,7 @@ func TestTreat_StillToBeMade(t *testing.T) {
 	defer stop()
 	if _, err := w.Send(sim.Command{Fn: func(world *sim.World) (any, error) {
 		world.Actors["jefferey"] = &sim.Actor{ID: "jefferey", DisplayName: "Jefferey", Kind: sim.KindPC, State: sim.StateIdle,
-			CurrentHuddleID: "h1", Inventory: map[sim.ItemKind]int{}, RecentActions: sim.NewRingBuffer[sim.Action](4)}
+			CurrentHuddleID: "h1", RecentActions: sim.NewRingBuffer[sim.Action](4)}
 		world.Huddles["h1"].Members["jefferey"] = struct{}{}
 		sim.RebuildIndicesForTest(world)
 		return nil, nil

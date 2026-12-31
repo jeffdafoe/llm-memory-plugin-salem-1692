@@ -60,11 +60,11 @@ func init() {
 func smithAfterMending() (*sim.Snapshot, sim.ActorID) {
 	snap, smith, _ := smithWornClothesMenderPresent()
 	snap.PublishedAt = time.Date(2026, 6, 25, 10, 0, 0, 0, time.UTC) // the trail and the settled line need a clock
-	snap.Actors["hannah"].Inventory["linens"] = 1                    // dressed, so her prompt is about the sale
-	snap.Actors[smith].GarmentWear = nil
+	snap.Actors["hannah"].Goods.Set("linens", 1)                     // dressed, so her prompt is about the sale
+	snap.Actors[smith].Goods = sim.GoodsOf(snap.Actors[smith].Goods.Counts())
 	snap.Actors[smith].Coins -= 4
 	snap.Actors["hannah"].Coins += 4
-	snap.Actors["hannah"].Inventory[sim.MendThreadKind]--
+	snap.Actors["hannah"].Goods.Spend(sim.MendThreadKind, 1)
 	sold := snap.PublishedAt.Add(-time.Minute)
 	snap.PayLedger = map[sim.LedgerID]*sim.PayLedgerEntry{77: {
 		ID: 77, BuyerID: smith, SellerID: "hannah", ItemKind: "mending", Qty: 1, Amount: 4,

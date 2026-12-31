@@ -203,7 +203,7 @@ func TestPayWithItem_ReverseSaleGate(t *testing.T) {
 		w, stop, at := buildReverseGateWorld(t)
 		defer stop()
 		mustSend(t, w, func(world *sim.World) {
-			world.Actors["anne"].Inventory["ale"] = 3
+			world.Actors["anne"].Goods.Set("ale", 3)
 		})
 		// Prudence sells BREAD to Anne...
 		seedQuote(t, w, sim.SceneQuote{

@@ -71,7 +71,7 @@ func garrickSnapshot(logs, sonsLogs int, sonIn bool) *sim.Snapshot {
 		return &sim.ActorSnapshot{
 			Kind: sim.KindNPCStateful, DisplayName: name, Role: role, State: sim.StateIdle,
 			WorkStructureID: sawmillID, InsideStructureID: sawmillID, ScheduleStartMin: &start, ScheduleEndMin: &end,
-			Coins: coins, Inventory: inv, Needs: map[sim.NeedKey]int{},
+			Coins: coins, Goods: sim.GoodsOf(inv), Needs: map[sim.NeedKey]int{},
 			Acquaintances: map[string]sim.Acquaintance{knows: {}},
 			RestockPolicy: &sim.RestockPolicy{Restock: policy},
 		}

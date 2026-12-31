@@ -180,7 +180,7 @@ func TestEvaluateRestock_WithheldAlsoHoldsForageWake(t *testing.T) {
 	a.RestockPolicy = &RestockPolicy{Restock: []RestockEntry{
 		{Item: "raspberries", Source: RestockSourceForage, Max: 20},
 	}}
-	a.Inventory = map[ItemKind]int{"raspberries": 0}
+	a.Goods = GoodsOf(map[ItemKind]int{"raspberries": 0})
 	w.VillageObjects["bush1"] = forageBushObj(a.ID, "raspberries", 6)
 	rememberForageBush(a, "raspberries", "bush1")
 	now := publishAt(t, w, 1110)

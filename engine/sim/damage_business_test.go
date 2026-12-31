@@ -203,7 +203,7 @@ func TestKeeperNailMendLeavesTheTownsDamage(t *testing.T) {
 	mustSend(t, w, func(world *sim.World) {
 		world.VillageObjects["shop"].Wear = 200
 		world.Settings.StallNailsPerRepair = 1
-		world.Actors["joseph"].Inventory = map[sim.ItemKind]int{sim.NailItemKind: 1}
+		world.Actors["joseph"].Goods = sim.GoodsOf(map[sim.ItemKind]int{sim.NailItemKind: 1})
 	})
 	if _, err := w.Send(sim.StartRepair("joseph")); err != nil {
 		t.Fatalf("keeper nail-mend of a worn, damaged shop: %v", err)

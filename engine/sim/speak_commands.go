@@ -458,7 +458,7 @@ func filterSpeakMentions(w *World, speaker *Actor, mentions []SpeakMention) []Sp
 		if seen[kind] {
 			continue
 		}
-		if !itemHasCapability(w, kind, "service") && speaker.Inventory[kind] < 1 {
+		if !itemHasCapability(w, kind, "service") && speaker.Goods.Count(kind) < 1 {
 			continue
 		}
 		seen[kind] = true

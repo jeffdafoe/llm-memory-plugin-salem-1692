@@ -41,8 +41,8 @@ func TestIntegration_CourtRoom_RestartLeavesNoMagistrate(t *testing.T) {
 	}
 	w.Structures = map[sim.StructureID]*sim.Structure{meeting: {ID: meeting, DisplayName: "Meeting House"}}
 	w.Actors = map[sim.ActorID]*sim.Actor{
-		elizabeth: {ID: elizabeth, DisplayName: "Elizabeth Ellis", Kind: sim.KindNPCShared, LLMAgent: sim.VendorAgentName, State: sim.StateIdle, Inventory: map[sim.ItemKind]int{}},
-		john:      {ID: john, DisplayName: "John Ellis", Kind: sim.KindNPCShared, LLMAgent: sim.VendorAgentName, State: sim.StateIdle, Inventory: map[sim.ItemKind]int{}},
+		elizabeth: {ID: elizabeth, DisplayName: "Elizabeth Ellis", Kind: sim.KindNPCShared, LLMAgent: sim.VendorAgentName, State: sim.StateIdle},
+		john:      {ID: john, DisplayName: "John Ellis", Kind: sim.KindNPCShared, LLMAgent: sim.VendorAgentName, State: sim.StateIdle},
 	}
 	if _, err := f.Pool.Exec(ctx, `INSERT INTO asset (id, name, category) VALUES ($1, 'Meeting House', 'structure')`, string(asset)); err != nil {
 		t.Fatalf("seed asset: %v", err)

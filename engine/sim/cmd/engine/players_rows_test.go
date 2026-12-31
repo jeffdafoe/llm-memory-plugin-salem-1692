@@ -29,7 +29,8 @@ func (j *journeyTest) asPlayer() {
 		j.t.Fatal(err)
 	}
 	a := j.salem.w.Actors[j.who]
-	a.Coins, a.Inventory = 60, map[sim.ItemKind]int{journeyWare: 8, "ale": 5, sim.TentItemKind: 1}
+	a.Coins = 60
+	a.Goods = sim.GoodsOf(map[sim.ItemKind]int{journeyWare: 8, "ale": 5, sim.TentItemKind: 1})
 	a.Standing = 7
 	look, err := sim.NewOutfitSprite(j.who, "Wendy Cole", json.RawMessage(`[`+
 		`{"sheet":"res://assets/characters/layers/body.png","ramps":{"skin":4}},`+
@@ -138,12 +139,12 @@ var playerRows = []struct {
 			t.Fatal("the plan has sent her away")
 		}
 		j.arrives()
-		if a := home.AwayActors[j.who]; a.Coins != 100 || a.Inventory[sim.TentItemKind] != 1 || a.Away.Coins != 300 || a.Standing != 7 {
-			t.Errorf("at home there are %d coins and %v, with her %d, Standing %d", a.Coins, a.Inventory, a.Away.Coins, a.Standing)
+		if a := home.AwayActors[j.who]; a.Coins != 100 || a.Goods.Count(sim.TentItemKind) != 1 || a.Away.Coins != 300 || a.Standing != 7 {
+			t.Errorf("at home there are %d coins and %v, with her %d, Standing %d", a.Coins, a.Goods.Counts(), a.Away.Coins, a.Standing)
 		}
 		g := j.beverly.w.Actors[j.guest]
-		if !g.GuestIsPlayer() || g.LoginUsername != "wendy@salem" || g.DisplayName != "Wendy Cole of Salem" || g.Coins != 300 || g.Inventory[journeyWare] != 8 ||
-			g.Inventory[sim.TentItemKind] != 0 || g.Standing != 0 || g.IsAdmin || g.SpriteID != sim.OutfitSpriteID(j.guest) || len(j.beverly.w.StoryProgress[j.guest]) != 0 {
+		if !g.GuestIsPlayer() || g.LoginUsername != "wendy@salem" || g.DisplayName != "Wendy Cole of Salem" || g.Coins != 300 || g.Goods.Count(journeyWare) != 8 ||
+			g.Goods.Count(sim.TentItemKind) != 0 || g.Standing != 0 || g.IsAdmin || g.SpriteID != sim.OutfitSpriteID(j.guest) || len(j.beverly.w.StoryProgress[j.guest]) != 0 {
 			t.Errorf("in Beverly she is %+v", g)
 		}
 		if look := string(j.beverly.w.Sprites[g.SpriteID].Layers); !strings.Contains(look, "body.png") || !strings.Contains(look, "shirt.png") {
@@ -163,7 +164,7 @@ var playerRows = []struct {
 		j.beverly.must(sim.GoHome("wendy@salem", j.now))
 		j.settle()
 		j.is("home", "left, settled")
-		if a := home.Actors[j.who]; a.Coins != 390 || a.Needs["hunger"] != 9 || a.Inventory[journeyWare] != 8 || a.Inventory[sim.TentItemKind] != 1 || a.Standing != 7 || a.SpriteID != sim.OutfitSpriteID(j.who) {
+		if a := home.Actors[j.who]; a.Coins != 390 || a.Needs["hunger"] != 9 || a.Goods.Count(journeyWare) != 8 || a.Goods.Count(sim.TentItemKind) != 1 || a.Standing != 7 || a.SpriteID != sim.OutfitSpriteID(j.who) {
 			t.Errorf("home again she is %+v", a)
 		}
 		j.ended(sim.EndBack)
@@ -354,7 +355,9 @@ var playerRows = []struct {
 	{"T9 more comes home than may", func(j *journeyTest) {
 		j.arrives()
 		g := j.beverly.w.Actors[j.guest]
-		g.Coins, g.Inventory["ale"], g.Inventory[sim.HornLanternKind] = 100_000, 200, 1
+		g.Coins = 100_000
+		g.Goods.Set("ale", 200)
+		g.Goods.Set(sim.HornLanternKind, 1)
 		delete(j.salem.w.ItemKinds, sim.HornLanternKind) // Salem has no name for it
 		j.toSign(j.beverly, j.guest)
 		j.beverly.must(sim.GoHome("wendy@salem", j.now))
@@ -514,8 +517,8 @@ var playerRows = []struct {
 		j.beverly.must(sim.GoHome("wendy@salem", j.now))
 		j.settle()
 		j.is("home", "left, settled")
-		if a := j.salem.w.Actors[j.who]; a.Coins != 60 || a.Inventory[journeyWare] != 8 {
-			j.t.Errorf("she has %d coins and %v", a.Coins, a.Inventory)
+		if a := j.salem.w.Actors[j.who]; a.Coins != 60 || a.Goods.Count(journeyWare) != 8 {
+			j.t.Errorf("she has %d coins and %v", a.Coins, a.Goods.Counts())
 		}
 	}},
 }

@@ -55,7 +55,7 @@ func hrWorld(now time.Time) (w *World, worker, employer *Actor) {
 	until := now.Add(time.Hour)
 	worker.LaboringUntil = &until
 	worker.LaborID = 1
-	worker.Inventory = map[ItemKind]int{NailItemKind: 5} // enough to mend
+	worker.Goods = GoodsOf(map[ItemKind]int{NailItemKind: 5}) // enough to mend
 	worker.Needs = map[NeedKey]int{"hunger": 5, "thirst": 5, "tiredness": 5}
 	w.Actors[employer.ID] = employer
 	w.Actors[worker.ID] = worker
@@ -135,7 +135,7 @@ func TestHiredRepairBackstop_SkipsUnwornBusiness(t *testing.T) {
 // deliberate divergence from the nail-less one-shot awareness stamp).
 func TestHiredRepairBackstop_SkipsWithoutNails(t *testing.T) {
 	w, _, _ := hrWorld(hrNow)
-	w.Actors["silence"].Inventory[NailItemKind] = 4 // < StallNailsPerRepair (5)
+	w.Actors["silence"].Goods.Set(NailItemKind, 4) // < StallNailsPerRepair (5)
 
 	tm := evalHiredRepair(t, w, hrNow)
 	if tm.Stamped != 0 {

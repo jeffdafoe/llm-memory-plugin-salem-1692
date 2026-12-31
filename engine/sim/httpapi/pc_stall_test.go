@@ -36,7 +36,7 @@ func stallWorld(t *testing.T) *sim.World {
 				{Item: "sage", Source: sim.RestockSourceForage},
 				{Item: "skillet", Source: sim.RestockSourceProduce},
 			}},
-			Inventory: map[sim.ItemKind]int{"nail": 16, "sage": 3, "skillet": 1, "flour": 20},
+			Goods: sim.GoodsOf(map[sim.ItemKind]int{"nail": 16, "sage": 3, "skillet": 1, "flour": 20}),
 		}
 		return nil, nil
 	}}); err != nil {

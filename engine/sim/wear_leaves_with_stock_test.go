@@ -20,8 +20,8 @@ func wornGoodsWorld(t *testing.T, qty int) (*sim.World, func()) {
 	if _, err := w.Send(sim.Command{Fn: func(world *sim.World) (any, error) {
 		world.ItemKinds["homespun"] = &sim.ItemKindDef{Name: "homespun", WearMinutes: 600}
 		world.ItemKinds["skillet"] = &sim.ItemKindDef{Name: "skillet", DurabilityUses: 20}
-		world.Actors["alice"].GarmentWear = map[sim.ItemKind]int{"homespun": 5}
-		world.Actors["alice"].ToolWear = map[sim.ItemKind]int{"skillet": 2}
+		world.Actors["alice"].Goods = world.Actors["alice"].Goods.WithGarmentWear(map[sim.ItemKind]int{"homespun": 5})
+		world.Actors["alice"].Goods = world.Actors["alice"].Goods.WithToolWear(map[sim.ItemKind]int{"skillet": 2})
 		return nil, nil
 	}}); err != nil {
 		stop()
@@ -35,7 +35,7 @@ func itemWearOf(t *testing.T, w *sim.World, id sim.ActorID, kind sim.ItemKind) i
 	t.Helper()
 	res, err := w.Send(sim.Command{Fn: func(world *sim.World) (any, error) {
 		a := world.Actors[id]
-		return a.GarmentWear[kind] + a.ToolWear[kind], nil
+		return a.Goods.Row(kind).GarmentLeft + a.Goods.Row(kind).ToolLeft, nil
 	}})
 	if err != nil {
 		t.Fatalf("itemWearOf: %v", err)

@@ -176,7 +176,7 @@ func TestSell_Commission_StockedLotStillShortfalls(t *testing.T) {
 		t.Fatalf("a lot covered by stock must not be marked make-to-order: %+v", q)
 	}
 	if _, err := w.Send(sim.Command{Fn: func(world *sim.World) (any, error) {
-		world.Actors["smith"].Inventory["nail"] = 0
+		world.Actors["smith"].Goods.Set("nail", 0)
 		return nil, nil
 	}}); err != nil {
 		t.Fatalf("drain nails: %v", err)
@@ -225,7 +225,7 @@ func TestSell_Commission_MadeBeforeTakeHandsOver(t *testing.T) {
 
 	qid := postQuote(t, w, []sim.QuoteLineInput{{ItemName: "nail", Qty: 2}}, 12, at)
 	if _, err := w.Send(sim.Command{Fn: func(world *sim.World) (any, error) {
-		world.Actors["smith"].Inventory = map[sim.ItemKind]int{"nail": 2}
+		world.Actors["smith"].Goods = sim.GoodsOf(map[sim.ItemKind]int{"nail": 2})
 		return nil, nil
 	}}); err != nil {
 		t.Fatalf("forge nails: %v", err)

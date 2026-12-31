@@ -77,7 +77,7 @@ func tailorGlutSnapshot(assist sim.PricingAssist) *sim.Snapshot {
 		Needs:             map[sim.NeedKey]int{},
 		// One cloak on a shelf of 6 reads "running low"; 2 wool is one batch,
 		// under the two-batch floor, so the wool runway line would fire.
-		Inventory: map[sim.ItemKind]int{"cloak": 1, "wool": 2},
+		Goods: sim.GoodsOf(map[sim.ItemKind]int{"cloak": 1, "wool": 2}),
 		RestockPolicy: &sim.RestockPolicy{Restock: []sim.RestockEntry{
 			{Item: "cloak", Source: sim.RestockSourceProduce, Max: 6},
 			{Item: "wool", Source: sim.RestockSourceBuy, Max: 8},
@@ -96,7 +96,7 @@ func tailorGlutSnapshot(assist sim.PricingAssist) *sim.Snapshot {
 		Needs:             map[sim.NeedKey]int{},
 	}
 	josiah := distributorKeeper(sim.TilePos{X: -59, Y: -96}, "")
-	josiah.Inventory = map[sim.ItemKind]int{"wool": 12}
+	josiah.Goods = sim.GoodsOf(map[sim.ItemKind]int{"wool": 12})
 	vobjs, structs := distributorObjects()
 	vobjs[sim.VillageObjectID(shop)] = &sim.VillageObject{ID: sim.VillageObjectID(shop), Pos: sim.WorldPos{X: 640, Y: 640}}
 	structs[shop] = plainStructure(shop, "Hale Tailoring")
@@ -330,7 +330,7 @@ func TestGlutLossOnWholesaleLineNamesTheVillagePrice(t *testing.T) {
 func TestShortageWinsOverGlut(t *testing.T) {
 	render := func(shortage bool) string {
 		snap := tailorGlutSnapshot(sim.PricingAssistLive)
-		snap.Actors["abigail"].Inventory["cloak"] = 0
+		snap.Actors["abigail"].Goods.Set("cloak", 0)
 		if shortage {
 			snap.Environment.InputShortages = []sim.InputShortage{{KeeperID: "lewis", Item: "cloak", Days: 3}}
 		}

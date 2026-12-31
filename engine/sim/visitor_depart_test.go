@@ -21,7 +21,6 @@ func seedDepartVisitor(t *testing.T, w *sim.World, id sim.ActorID, phase sim.Vis
 			LLMAgent:    sim.VisitorAgentName,
 			Pos:         sim.TilePos{X: 10, Y: 10},
 			Needs:       sim.SeedVisitorNeedsForTest(),
-			Inventory:   map[sim.ItemKind]int{},
 			VisitorState: &sim.VisitorState{
 				Archetype: "messenger",
 				Origin:    "Boston",
@@ -255,7 +254,7 @@ func TestDepartVisitor_Refusals(t *testing.T) {
 	sendT(t, w, sim.Command{Fn: func(world *sim.World) (any, error) {
 		world.Actors["john"] = &sim.Actor{
 			ID: "john", DisplayName: "John Ellis", Kind: sim.KindNPCStateful,
-			Pos: sim.TilePos{X: 4, Y: 4}, Inventory: map[sim.ItemKind]int{}, State: sim.StateIdle,
+			Pos: sim.TilePos{X: 4, Y: 4}, State: sim.StateIdle,
 		}
 		return nil, nil
 	}})

@@ -106,7 +106,7 @@ func TestBuild_FlaggedActor_ThinsForageErrand(t *testing.T) {
 			InsideStructureID:  "apothecary",
 			ScheduleStartMin:   dutyMinPtr(480),
 			ScheduleEndMin:     dutyMinPtr(1080),
-			Inventory:          map[sim.ItemKind]int{"raspberries": 1},
+			Goods:              sim.GoodsOf(map[sim.ItemKind]int{"raspberries": 1}),
 			RestockPolicy:      &sim.RestockPolicy{Restock: []sim.RestockEntry{{Item: "raspberries", Source: sim.RestockSourceForage, Max: 10}}},
 			KnownPlaces: map[sim.PlaceRef]*sim.KnownPlace{
 				"bushA": {Ref: "bushA", Kind: sim.PlaceKindObject, Affordances: []string{"gather:raspberries"}},

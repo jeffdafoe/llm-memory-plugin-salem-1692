@@ -43,14 +43,14 @@ func quotesWorld(t *testing.T) *sim.World {
 			CurrentHuddleID: "h1",
 			// Backs john's stew quotes so the LLM-409 coverage reconcile leaves
 			// them Active — this test exercises handler eligibility, not coverage.
-			Inventory: map[sim.ItemKind]int{"stew": 5},
+			Goods: sim.GoodsOf(map[sim.ItemKind]int{"stew": 5}),
 		}
 		// Mary is in the scene's structure but NOT in the PC's huddle — her
 		// quote must be filtered (fast-path predicate 3 would reject a take).
 		world.Actors["npc-mary"] = &sim.Actor{
 			ID: "npc-mary", DisplayName: "Mary", Kind: sim.KindNPCShared,
 			State: sim.StateIdle, Pos: sim.TilePos{X: 3, Y: 4},
-			Inventory: map[sim.ItemKind]int{"stew": 1}, // backs quote 8 (LLM-409 reconcile)
+			Goods: sim.GoodsOf(map[sim.ItemKind]int{"stew": 1}), // backs quote 8 (LLM-409 reconcile)
 		}
 		// Two co-huddled "Bob"s: pc/pay's seller-by-display-name resolution
 		// rejects the ambiguous match (case-insensitively), so Bob's quote
@@ -59,7 +59,7 @@ func quotesWorld(t *testing.T) *sim.World {
 			ID: "npc-bob1", DisplayName: "Bob", Kind: sim.KindNPCShared,
 			State: sim.StateIdle, Pos: sim.TilePos{X: 3, Y: 4},
 			CurrentHuddleID: "h1",
-			Inventory:       map[sim.ItemKind]int{"stew": 1}, // backs quote 9 (LLM-409 reconcile)
+			Goods:           sim.GoodsOf(map[sim.ItemKind]int{"stew": 1}), // backs quote 9 (LLM-409 reconcile)
 		}
 		world.Actors["npc-bob2"] = &sim.Actor{
 			ID: "npc-bob2", DisplayName: "bob", Kind: sim.KindNPCShared,
@@ -252,7 +252,7 @@ func TestHandlePCQuotes_QuoteNamingOnlyThePlayerCanBeTaken(t *testing.T) {
 	srv := NewServer(w, okAuth{})
 	if _, err := w.Send(sim.Command{Fn: func(world *sim.World) (any, error) {
 		world.ItemKinds["nail"] = &sim.ItemKindDef{Name: "nail", DisplayLabel: "Nail", Category: sim.ItemCategoryMaterial}
-		world.Actors["hannah"].Inventory["nail"] = 3
+		world.Actors["hannah"].Goods.Set("nail", 3)
 		return nil, nil
 	}}); err != nil {
 		t.Fatalf("seed nails: %v", err)
@@ -280,7 +280,7 @@ func TestHandlePCQuotes_QuoteNamingOnlyThePlayerCanBeTaken(t *testing.T) {
 		t.Fatalf("take status = %d; body=%s", rec.Code, rec.Body.String())
 	}
 	snap := w.Published()
-	if got, left := snap.Actors["pc-buyer"].Inventory["nail"], snap.Actors["hannah"].Inventory["nail"]; got != 1 || left != 2 {
+	if got, left := snap.Actors["pc-buyer"].Goods.Count("nail"), snap.Actors["hannah"].Goods.Count("nail"); got != 1 || left != 2 {
 		t.Errorf("after the take the player holds %d nails and Hannah %d, want 1 and 2", got, left)
 	}
 }

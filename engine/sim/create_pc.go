@@ -130,7 +130,7 @@ func CreatePC(loginUsername, characterName, spriteID string, now time.Time) Comm
 				LoginUsername: loginUsername,
 				SpriteID:      SpriteID(spriteID), // "" when not yet picked
 				Needs:         seedVisitorNeeds(),
-				Inventory:     map[ItemKind]int{TentItemKind: 1},
+				Goods:         GoodsOf(map[ItemKind]int{TentItemKind: 1}),
 				Coins:         PCStarterCoins,
 				State:         StateIdle,
 			}

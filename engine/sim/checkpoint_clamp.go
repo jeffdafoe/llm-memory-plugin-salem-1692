@@ -291,30 +291,10 @@ func clampActors(actors map[ActorID]*Actor, r *ClampReport) {
 			}
 		}
 
-		// actor_inventory.quantity — SMALLINT, CHECK (quantity > 0). Zero is legal
-		// in memory and already means "no row": the writer skips a zero-quantity
-		// entry and the generation sweep removes it. So a negative quantity clamps
-		// to 0 — the actor holds none of the item, which is the only thing "-3
-		// bread" can honestly mean — and the existing zero path does the rest.
-		for kind, qty := range a.Inventory {
-			if c := clampInt(qty, 0, math.MaxInt16); c != qty {
-				r.record("actor_inventory", "quantity", key+"/"+string(kind), qty, c)
-				a.Inventory[kind] = c
-			}
-		}
-
-		// actor_inventory.uses_left — INTEGER, CHECK (uses_left IS NULL OR > 0).
-		// Tool wear rides on the inventory row (LLM-330); there is no separate
-		// table. A spent tool should have been removed from the map by
-		// applyToolWear, so a non-positive entry is a mechanics bug: clamp to 1
-		// (one use left — the nearest legal value to spent) rather than resurrect
-		// it to full durability, which is what dropping the entry would do.
-		for kind, wear := range a.ToolWear {
-			if c := clampInt(wear, 1, math.MaxInt32); c != wear {
-				r.record("actor_inventory", "uses_left", key+"/"+string(kind), wear, c)
-				a.ToolWear[kind] = c
-			}
-		}
+		// actor_inventory.quantity (SMALLINT, CHECK > 0) and uses_left (INTEGER, CHECK NULL or > 0).
+		a.Goods.clampForSave(func(column string, kind ItemKind, was, is int) {
+			r.record("actor_inventory", column, key+"/"+string(kind), was, is)
+		})
 
 		// actor_relationship.{interaction_count,dropped_fact_count} — INTEGER, both
 		// DEFAULT 0. No CHECK on the column; the writer rejects negatives because a

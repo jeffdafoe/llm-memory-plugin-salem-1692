@@ -438,7 +438,7 @@ func TestBuildDutySteer_OptionBSuppression(t *testing.T) {
 		snap, a := onShiftAway() // a.InsideStructureID = "general_store"
 		a.Needs = map[sim.NeedKey]int{"thirst": 11}
 		a.Coins = 20
-		seller := &sim.ActorSnapshot{WorkStructureID: "general_store", Inventory: map[sim.ItemKind]int{"water": 9}}
+		seller := &sim.ActorSnapshot{WorkStructureID: "general_store", Goods: sim.GoodsOf(map[sim.ItemKind]int{"water": 9})}
 		snap.Actors = map[sim.ActorID]*sim.ActorSnapshot{"moses": a, "wally": seller}
 		snap.Structures = map[sim.StructureID]*sim.Structure{"general_store": {ID: "general_store", DisplayName: "General Store"}}
 		snap.ItemKinds = foodDrinkCatalog()
@@ -448,7 +448,7 @@ func TestBuildDutySteer_OptionBSuppression(t *testing.T) {
 		snap, a := onShiftAway()
 		a.Needs = map[sim.NeedKey]int{"thirst": 11}
 		a.Coins = 0 // can't transact → march to work, don't park at the stall
-		seller := &sim.ActorSnapshot{WorkStructureID: "general_store", Inventory: map[sim.ItemKind]int{"water": 9}}
+		seller := &sim.ActorSnapshot{WorkStructureID: "general_store", Goods: sim.GoodsOf(map[sim.ItemKind]int{"water": 9})}
 		snap.Actors = map[sim.ActorID]*sim.ActorSnapshot{"moses": a, "wally": seller}
 		snap.Structures = map[sim.StructureID]*sim.Structure{"general_store": {ID: "general_store", DisplayName: "General Store"}}
 		snap.ItemKinds = foodDrinkCatalog()
@@ -477,7 +477,7 @@ func TestBuildDutySteer_OptionBSuppression(t *testing.T) {
 		a.Needs = map[sim.NeedKey]int{"thirst": 11}
 		a.Coins = 20
 		a.WorkStructureID = "general_store"
-		a.Inventory = map[sim.ItemKind]int{"water": 9}
+		a.Goods = sim.GoodsOf(map[sim.ItemKind]int{"water": 9})
 		snap.Actors = map[sim.ActorID]*sim.ActorSnapshot{"moses": a}
 		snap.Structures = map[sim.StructureID]*sim.Structure{"general_store": {ID: "general_store", DisplayName: "General Store"}}
 		snap.ItemKinds = foodDrinkCatalog()
@@ -492,7 +492,7 @@ func TestBuildDutySteer_OptionBSuppression(t *testing.T) {
 		snap, a := onShiftAway() // InsideStructureID = "general_store"
 		a.Needs = map[sim.NeedKey]int{"thirst": 11}
 		a.Coins = 20
-		seller := &sim.ActorSnapshot{WorkStructureID: "general_store", Inventory: map[sim.ItemKind]int{"water": 9}}
+		seller := &sim.ActorSnapshot{WorkStructureID: "general_store", Goods: sim.GoodsOf(map[sim.ItemKind]int{"water": 9})}
 		snap.Actors = map[sim.ActorID]*sim.ActorSnapshot{"moses": a, "wally": seller}
 		snap.Structures = map[sim.StructureID]*sim.Structure{"general_store": {ID: "general_store", DisplayName: "General Store"}}
 		snap.ItemKinds = foodDrinkCatalog()

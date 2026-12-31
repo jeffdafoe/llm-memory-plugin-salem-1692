@@ -103,7 +103,7 @@ func TestOmen_SourMilkSpoilsTheMilking(t *testing.T) {
 	}
 	finishWindow(t, w, dairyID)
 
-	if got := dairyActor(t, w, dairyID).Inventory["milk"]; got != 0 {
+	if got := dairyActor(t, w, dairyID).Goods.Count("milk"); got != 0 {
 		t.Errorf("milk = %d, want 0 (the milk turned)", got)
 	}
 	if got := *dairyActor(t, w, milkCow).Yield.Row.AvailableQuantity; got != 0 {
@@ -126,7 +126,7 @@ func TestOmen_LapsedOmenDoesNotHappen(t *testing.T) {
 		t.Fatalf("StartHarvest: %v", err)
 	}
 	finishWindow(t, w, dairyID)
-	if got := dairyActor(t, w, dairyID).Inventory["milk"]; got != 4 {
+	if got := dairyActor(t, w, dairyID).Goods.Count("milk"); got != 4 {
 		t.Errorf("milk = %d, want 4 (a lapsed omen never happens)", got)
 	}
 	if len(rec.notice) != 0 {
@@ -319,7 +319,7 @@ func TestOmen_SwitchedOffAfterArmingDoesNotHappen(t *testing.T) {
 		t.Fatalf("StartHarvest: %v", err)
 	}
 	finishWindow(t, w, dairyID)
-	if got := dairyActor(t, w, dairyID).Inventory["milk"]; got != 4 {
+	if got := dairyActor(t, w, dairyID).Goods.Count("milk"); got != 4 {
 		t.Errorf("milk = %d, want 4 (omens are off)", got)
 	}
 	if len(rec.notice) != 0 {

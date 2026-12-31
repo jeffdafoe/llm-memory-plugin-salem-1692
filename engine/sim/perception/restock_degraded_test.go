@@ -23,8 +23,8 @@ import (
 // setting (50 — the LLM-446 limping shop), not the legacy 0 full block.
 func degradedSmith(output, input, resale sim.ItemKind) (*sim.ActorSnapshot, *sim.Snapshot) {
 	subj := &sim.ActorSnapshot{
-		Coins:     50,
-		Inventory: map[sim.ItemKind]int{input: 1, resale: 1},
+		Coins: 50,
+		Goods: sim.GoodsOf(map[sim.ItemKind]int{input: 1, resale: 1}),
 		RestockPolicy: &sim.RestockPolicy{Restock: []sim.RestockEntry{
 			{Item: output, Source: sim.RestockSourceProduce, Max: 60},
 			{Item: input, Source: sim.RestockSourceBuy, Max: 10},

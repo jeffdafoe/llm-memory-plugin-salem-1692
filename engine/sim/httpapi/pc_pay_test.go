@@ -38,7 +38,7 @@ func payWorld(t *testing.T) *sim.World {
 			ID: "hannah", DisplayName: "Hannah", Kind: sim.KindNPCShared,
 			State: sim.StateIdle, Role: "innkeeper", LLMAgent: "hannah-va",
 			Pos: sim.TilePos{X: 3, Y: 4}, CurrentHuddleID: "h1",
-			Inventory: map[sim.ItemKind]int{"stew": 5},
+			Goods: sim.GoodsOf(map[sim.ItemKind]int{"stew": 5}),
 		},
 	})
 	w, err := sim.LoadWorld(context.Background(), repo)
@@ -152,7 +152,7 @@ func TestHandlePCPay_CoLocatedNoHuddle(t *testing.T) {
 		ID: "npc-john", DisplayName: "John Ellis", Kind: sim.KindNPCStateful,
 		State: sim.StateIdle, Pos: sim.TilePos{X: 3, Y: 4},
 		InsideStructureID: "tavern",
-		Inventory:         map[sim.ItemKind]int{"stew": 5},
+		Goods:             sim.GoodsOf(map[sim.ItemKind]int{"stew": 5}),
 	})
 	srv := NewServer(w, okAuth{})
 
@@ -239,7 +239,7 @@ func TestHandlePCPay_MakeToOrderTakeReportsCommissioned(t *testing.T) {
 		world.Actors["hannah"].RestockPolicy = &sim.RestockPolicy{Restock: []sim.RestockEntry{
 			{Item: "shovel", Source: sim.RestockSourceProduce, Max: 5},
 		}}
-		world.Actors["hannah"].Inventory["nail"] = 3
+		world.Actors["hannah"].Goods.Set("nail", 3)
 		return nil, nil
 	}}); err != nil {
 		t.Fatalf("seed shovel maker: %v", err)

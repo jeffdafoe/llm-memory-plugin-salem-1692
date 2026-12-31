@@ -33,7 +33,7 @@ func (vw *visitorWorld) seedResidueVillage(t *testing.T) {
 			ID: "liz", DisplayName: "Elizabeth Ellis", Kind: sim.KindNPCShared, State: sim.StateIdle,
 			WorkStructureID: "farm", InsideStructureID: "farm", Pos: sim.WorldPos{X: 160, Y: 160}.Tile(),
 			Needs: map[sim.NeedKey]int{}, Coins: 1,
-			Inventory:          map[sim.ItemKind]int{"wheat": 25, "milk": 2},
+			Goods:              sim.GoodsOf(map[sim.ItemKind]int{"wheat": 25, "milk": 2}),
 			BusinessownerState: &sim.BusinessownerState{Flavor: "dairykeeper"},
 			RestockPolicy: &sim.RestockPolicy{Restock: []sim.RestockEntry{
 				{Item: "milk", Source: sim.RestockSourceProduce, Max: 30},
@@ -43,7 +43,7 @@ func (vw *visitorWorld) seedResidueVillage(t *testing.T) {
 			ID: "joseph", DisplayName: "Joseph Scott", Kind: sim.KindNPCShared, State: sim.StateIdle,
 			WorkStructureID: "mill", InsideStructureID: "mill", Pos: sim.WorldPos{X: 480, Y: 480}.Tile(),
 			Needs: map[sim.NeedKey]int{}, Coins: 700,
-			Inventory:          map[sim.ItemKind]int{"wheat": 3, "flour": 10},
+			Goods:              sim.GoodsOf(map[sim.ItemKind]int{"wheat": 3, "flour": 10}),
 			BusinessownerState: &sim.BusinessownerState{Flavor: "miller"},
 			RestockPolicy: &sim.RestockPolicy{Restock: []sim.RestockEntry{
 				{Item: "flour", Source: sim.RestockSourceProduce, Max: 20},
@@ -123,8 +123,8 @@ func TestTickVisitorCascade_Carter(t *testing.T) {
 		if tr.Good != "wheat" || tr.Counterparty != "farm" || tr.Keeper != "liz" || tr.ShipmentQty != 0 {
 			t.Errorf("projected errand = good %q counterparty %q keeper %q shipment %d, want wheat/farm/liz/0", tr.Good, tr.Counterparty, tr.Keeper, tr.ShipmentQty)
 		}
-		if len(carter.Inventory) != 0 {
-			t.Errorf("pack = %v, want empty — everything he carries, he buys here", carter.Inventory)
+		if carter.Goods.Len() != 0 {
+			t.Errorf("pack = %v, want empty — everything he carries, he buys here", carter.Goods.Counts())
 		}
 		if carter.Coins != 45 || carter.VisitorState.SpendBudget != 45 {
 			t.Errorf("purse = %d budget = %d, want 45 (25 for the wheat + 20 travel reserve)", carter.Coins, carter.VisitorState.SpendBudget)

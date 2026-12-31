@@ -135,7 +135,7 @@ func TestBundleForOthers_RefusedCommitLeavesNoSale(t *testing.T) {
 			full = "bea"
 		}
 		if _, err := w.Send(sim.Command{Fn: func(world *sim.World) (any, error) {
-			world.Actors[full].Inventory = map[sim.ItemKind]int{"raspberries": math.MaxInt}
+			world.Actors[full].Goods = sim.GoodsOf(map[sim.ItemKind]int{"raspberries": math.MaxInt})
 			return nil, nil
 		}}); err != nil {
 			t.Fatal(err)

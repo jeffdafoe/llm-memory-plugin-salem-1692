@@ -128,7 +128,7 @@ func TestBuild_VendorCues_GatedOnAtOwnBusiness(t *testing.T) {
 			Kind:               sim.KindNPCShared,
 			CurrentHuddleID:    "h1",
 			BusinessownerState: &sim.BusinessownerState{},
-			Inventory:          map[sim.ItemKind]int{"stew": 5},
+			Goods:              sim.GoodsOf(map[sim.ItemKind]int{"stew": 5}),
 			Acquaintances:      map[string]sim.Acquaintance{"Goodwife Mary": {}},
 			WorkStructureID:    "tavern",
 			InsideStructureID:  inside,

@@ -17,18 +17,15 @@ func holdBought(t *testing.T, w *sim.World, id sim.ActorID, kind sim.ItemKind) {
 	t.Helper()
 	mustSend(t, w, func(world *sim.World) {
 		a := world.Actors[id]
-		if a.Inventory == nil {
-			a.Inventory = map[sim.ItemKind]int{}
-		}
-		a.Inventory[kind] = 1
-		a.BoughtFrom = map[sim.ItemKind]sim.Purchase{kind: {Seller: formerSeller, At: time.Now().UTC().Add(-48 * time.Hour)}}
+		a.Goods.Set(kind, 1)
+		a.Goods = a.Goods.WithBought(map[sim.ItemKind]sim.Purchase{kind: {Seller: formerSeller, At: time.Now().UTC().Add(-48 * time.Hour)}})
 	})
 }
 
 func boughtFrom(t *testing.T, w *sim.World, id sim.ActorID, kind sim.ItemKind) (held int, p sim.Purchase) {
 	t.Helper()
 	mustSend(t, w, func(world *sim.World) {
-		held, p = world.Actors[id].Inventory[kind], world.Actors[id].BoughtFrom[kind]
+		held, p = world.Actors[id].Goods.Count(kind), world.Actors[id].Goods.Row(kind).Bought
 	})
 	return held, p
 }
@@ -122,7 +119,7 @@ func TestBoughtFrom_ForgottenWhenMoreArrivesAnotherWay(t *testing.T) {
 		"taken as payment": func(t *testing.T) {
 			w, stop := wornGoodsWorld(t, 1)
 			defer stop()
-			mustSend(t, w, func(world *sim.World) { world.Actors["bob"].Inventory["stew"] = 5 })
+			mustSend(t, w, func(world *sim.World) { world.Actors["bob"].Goods.Set("stew", 5) })
 			holdBought(t, w, "bob", "skillet")
 			acceptSeeded(t, w, sim.PayLedgerEntry{BuyerID: "alice", SellerID: "bob", ItemKind: "stew", Qty: 1, PayItems: []sim.ItemKindQty{{Kind: "skillet", Qty: 1}}})
 			wantForgotten(t, w, "bob", "skillet")
@@ -158,8 +155,8 @@ func TestBoughtFrom_ForgottenWhenMoreArrivesAnotherWay(t *testing.T) {
 			holdBought(t, w, "pc", sim.HorseshoeKind)
 			mustSend(t, w, func(world *sim.World) {
 				pc := world.Actors["pc"]
-				pc.Inventory[sim.TentItemKind] = 1
-				pc.BoughtFrom[sim.TentItemKind] = pc.BoughtFrom[sim.HorseshoeKind]
+				pc.Goods.Set(sim.TentItemKind, 1)
+				pc.Goods = pc.Goods.WithBought(map[sim.ItemKind]sim.Purchase{sim.TentItemKind: pc.Goods.Row(sim.HorseshoeKind).Bought})
 			})
 			if _, err := w.Send(sim.StrikeTent("pc", now)); err != nil {
 				t.Fatalf("StrikeTent: %v", err)
@@ -216,7 +213,7 @@ func TestBoughtFrom_ASaleRecordsTheSeller(t *testing.T) {
 		"left over from an eat-here bundle": {func(t *testing.T, w *sim.World) { bundle(t, w, "bob", true) }, "Alice", time.Time{}},
 		"a bundle somebody else paid for": {func(t *testing.T, w *sim.World) {
 			mustSend(t, w, func(world *sim.World) {
-				world.Actors["carol"] = &sim.Actor{ID: "carol", DisplayName: "Carol", Kind: sim.KindNPCShared, CurrentHuddleID: "h1", Coins: 50, Inventory: map[sim.ItemKind]int{}}
+				world.Actors["carol"] = &sim.Actor{ID: "carol", DisplayName: "Carol", Kind: sim.KindNPCShared, CurrentHuddleID: "h1", Coins: 50}
 				world.Huddles["h1"].Members["carol"] = struct{}{}
 			})
 			bundle(t, w, "carol", false)

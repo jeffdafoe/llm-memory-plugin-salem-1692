@@ -212,7 +212,7 @@ func TestVisitorWageHeld_GivenBackOnce(t *testing.T) {
 			inWorld(t, w, func(world *sim.World) { delete(world.Actors, "anne") })
 		}, sim.LaborStateFailedUnavailable},
 		{"the goods of the wage are gone", func(t *testing.T, w *sim.World, _ sim.LaborID) {
-			inWorld(t, w, func(world *sim.World) { delete(world.Actors["tobias"].Inventory, "salt") })
+			inWorld(t, w, func(world *sim.World) { world.Actors["tobias"].Goods.Set("salt", 0) })
 		}, sim.LaborStateFailedUnavailable},
 		// A visitor keeps no shop, so today his jobs begin where they are agreed. If one is
 		// ever on the way or booked, its end gives the wage back too.

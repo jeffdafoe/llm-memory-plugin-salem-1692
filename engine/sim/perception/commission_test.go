@@ -24,7 +24,7 @@ func commissionSnap(sellerInv map[sim.ItemKind]int, produces bool) *sim.Snapshot
 	}
 	return &sim.Snapshot{
 		Actors: map[sim.ActorID]*sim.ActorSnapshot{
-			"smith": {DisplayName: "Smith", Kind: sim.KindNPCStateful, CurrentHuddleID: "h1", Inventory: sellerInv, RestockPolicy: &sim.RestockPolicy{Restock: restock}},
+			"smith": {DisplayName: "Smith", Kind: sim.KindNPCStateful, CurrentHuddleID: "h1", Goods: sim.GoodsOf(sellerInv), RestockPolicy: &sim.RestockPolicy{Restock: restock}},
 			"alice": {DisplayName: "Alice", Kind: sim.KindNPCShared, CurrentHuddleID: "h1"},
 		},
 		Orders: map[sim.OrderID]*sim.Order{

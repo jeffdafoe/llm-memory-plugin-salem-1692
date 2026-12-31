@@ -491,7 +491,7 @@ func (w *World) personElsewhere(villageID, saidBy string, p VisitPerson, now tim
 		w.forgetName(id, is.DisplayName)
 	}
 	if is == nil {
-		is = &Actor{ID: id, Kind: KindNPCShared, SpriteID: w.anySpriteOfAPerson(), Facing: "south", Inventory: map[ItemKind]int{}}
+		is = &Actor{ID: id, Kind: KindNPCShared, SpriteID: w.anySpriteOfAPerson(), Facing: "south"}
 		clearStateOfBeingHere(is)
 		fillMissingNeeds(is)
 		w.AwayActors[id] = is

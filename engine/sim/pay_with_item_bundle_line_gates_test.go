@@ -37,7 +37,7 @@ func TestPayWithItem_BundleLineGates(t *testing.T) {
 		w, stop, at := tagWholesaleWorld(t)
 		defer stop()
 		makeMillTransformer(t, w)
-		mustSend(t, w, func(world *sim.World) { world.Actors["moses"].Inventory["water"] = 10 })
+		mustSend(t, w, func(world *sim.World) { world.Actors["moses"].Goods.Set("water", 10) })
 		err := takeGatedBundle(t, w, at, 9, "hannah", "moses", "Moses James", 6,
 			sim.QuoteLine{ItemKind: "bread", Qty: 1}, sim.QuoteLine{ItemKind: "water", Qty: 3})
 		if err == nil || !strings.Contains(err.Error(), "wholesale goods are sold only to") || !strings.Contains(err.Error(), "buy your water") {
@@ -54,7 +54,7 @@ func TestPayWithItem_BundleLineGates(t *testing.T) {
 	t.Run("distributor_takes_the_same_bundle", func(t *testing.T) {
 		w, stop, at := tagWholesaleWorld(t)
 		defer stop()
-		mustSend(t, w, func(world *sim.World) { world.Actors["moses"].Inventory["water"] = 10 })
+		mustSend(t, w, func(world *sim.World) { world.Actors["moses"].Goods.Set("water", 10) })
 		if err := takeGatedBundle(t, w, at, 9, "josiah", "moses", "Moses James", 6,
 			sim.QuoteLine{ItemKind: "bread", Qty: 1}, sim.QuoteLine{ItemKind: "water", Qty: 3}); err != nil {
 			t.Fatalf("the distributor taking a wholesale bundle: %v", err)
@@ -72,7 +72,7 @@ func TestPayWithItem_BundleLineGates(t *testing.T) {
 		defer stop()
 		makeMillTransformer(t, w)
 		mustSend(t, w, func(world *sim.World) {
-			world.Actors["moses"].Inventory["water"] = 10
+			world.Actors["moses"].Goods.Set("water", 10)
 			world.Recipes["ale"].Inputs = append(world.Recipes["ale"].Inputs, sim.RecipeInput{Item: "water", Qty: 1})
 		})
 		if err := takeGatedBundle(t, w, at, 9, "hannah", "moses", "Moses James", 6,
@@ -90,8 +90,8 @@ func TestPayWithItem_BundleLineGates(t *testing.T) {
 			world.Actors["moses"].RestockPolicy = &sim.RestockPolicy{Restock: []sim.RestockEntry{
 				{Item: "bread", Source: sim.RestockSourceProduce, Max: 40},
 			}}
-			world.Actors["hannah"].Inventory["water"] = 5
-			world.Actors["hannah"].Inventory["bread"] = 5
+			world.Actors["hannah"].Goods.Set("water", 5)
+			world.Actors["hannah"].Goods.Set("bread", 5)
 		})
 		err := takeGatedBundle(t, w, at, 10, "moses", "hannah", "Hannah Boggs", 6,
 			sim.QuoteLine{ItemKind: "water", Qty: 1}, sim.QuoteLine{ItemKind: "bread", Qty: 2})
@@ -115,7 +115,7 @@ func TestPayWithItem_BundleLineGates(t *testing.T) {
 	t.Run("visitor_bundle_of_provisions_allowed", func(t *testing.T) {
 		w, stop, at := tagFactorWorld(t)
 		defer stop()
-		mustSend(t, w, func(world *sim.World) { world.Actors["hannah"].Inventory["ale"] = 5 })
+		mustSend(t, w, func(world *sim.World) { world.Actors["hannah"].Goods.Set("ale", 5) })
 		if err := takeGatedBundle(t, w, at, 11, "elias", "hannah", "Hannah Boggs", 6,
 			sim.QuoteLine{ItemKind: "bread", Qty: 1}, sim.QuoteLine{ItemKind: "ale", Qty: 1}); err != nil {
 			t.Fatalf("a factor buying a bundle of food and drink for himself: %v", err)

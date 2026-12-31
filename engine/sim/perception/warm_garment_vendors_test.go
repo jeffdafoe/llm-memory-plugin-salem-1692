@@ -35,11 +35,11 @@ func TestFindWarmGarmentVendors(t *testing.T) {
 			"bakery":        plainStructure("bakery", "Bakery"),
 		},
 		Actors: map[sim.ActorID]*sim.ActorSnapshot{
-			"josiah":   {Kind: sim.KindNPCStateful, DisplayName: "Josiah", WorkStructureID: "general_store", Inventory: map[sim.ItemKind]int{"coat": 2, "bread": 3}},
-			"clothier": {Kind: sim.KindNPCShared, DisplayName: "Clothier", WorkStructureID: "market", Inventory: map[sim.ItemKind]int{"cloak": 1}},
-			"baker":    {Kind: sim.KindNPCStateful, DisplayName: "Baker", WorkStructureID: "bakery", Inventory: map[sim.ItemKind]int{"bread": 5}},
-			"pc":       {Kind: sim.KindPC, DisplayName: "Player", WorkStructureID: "general_store", Inventory: map[sim.ItemKind]int{"coat": 1}},
-			"spent":    {Kind: sim.KindNPCStateful, DisplayName: "Spent", WorkStructureID: "market", Inventory: map[sim.ItemKind]int{"coat": 0}},
+			"josiah":   {Kind: sim.KindNPCStateful, DisplayName: "Josiah", WorkStructureID: "general_store", Goods: sim.GoodsOf(map[sim.ItemKind]int{"coat": 2, "bread": 3})},
+			"clothier": {Kind: sim.KindNPCShared, DisplayName: "Clothier", WorkStructureID: "market", Goods: sim.GoodsOf(map[sim.ItemKind]int{"cloak": 1})},
+			"baker":    {Kind: sim.KindNPCStateful, DisplayName: "Baker", WorkStructureID: "bakery", Goods: sim.GoodsOf(map[sim.ItemKind]int{"bread": 5})},
+			"pc":       {Kind: sim.KindPC, DisplayName: "Player", WorkStructureID: "general_store", Goods: sim.GoodsOf(map[sim.ItemKind]int{"coat": 1})},
+			"spent":    {Kind: sim.KindNPCStateful, DisplayName: "Spent", WorkStructureID: "market", Goods: sim.GoodsOf(map[sim.ItemKind]int{"coat": 0})},
 		},
 	}
 
@@ -68,8 +68,8 @@ func TestFindWarmGarmentVendors_MultiVendorOneStructure(t *testing.T) {
 			"general_store": plainStructure("general_store", "General Store"),
 		},
 		Actors: map[sim.ActorID]*sim.ActorSnapshot{
-			"anna": {Kind: sim.KindNPCStateful, WorkStructureID: "general_store", Inventory: map[sim.ItemKind]int{"coat": 1}},
-			"bram": {Kind: sim.KindNPCStateful, WorkStructureID: "general_store", Inventory: map[sim.ItemKind]int{"cloak": 1}},
+			"anna": {Kind: sim.KindNPCStateful, WorkStructureID: "general_store", Goods: sim.GoodsOf(map[sim.ItemKind]int{"coat": 1})},
+			"bram": {Kind: sim.KindNPCStateful, WorkStructureID: "general_store", Goods: sim.GoodsOf(map[sim.ItemKind]int{"cloak": 1})},
 		},
 	}
 	got := findWarmGarmentVendors(snap)
@@ -88,7 +88,7 @@ func TestFindWarmGarmentVendors_None(t *testing.T) {
 		ItemKinds:  warmVendorCatalog(),
 		Structures: map[sim.StructureID]*sim.Structure{"bakery": plainStructure("bakery", "Bakery")},
 		Actors: map[sim.ActorID]*sim.ActorSnapshot{
-			"baker": {Kind: sim.KindNPCStateful, WorkStructureID: "bakery", Inventory: map[sim.ItemKind]int{"bread": 5}},
+			"baker": {Kind: sim.KindNPCStateful, WorkStructureID: "bakery", Goods: sim.GoodsOf(map[sim.ItemKind]int{"bread": 5})},
 		},
 	}
 	if got := findWarmGarmentVendors(snap); got != nil {

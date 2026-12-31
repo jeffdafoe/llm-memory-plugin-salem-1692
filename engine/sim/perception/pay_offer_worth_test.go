@@ -50,7 +50,7 @@ func millerOfferedParitySwapForFlour() (*sim.Snapshot, sim.ActorID, []sim.Warran
 		WorkStructureID:   mill,
 		Coins:             10,
 		Needs:             map[sim.NeedKey]int{},
-		Inventory:         map[sim.ItemKind]int{"flour": 16, "wheat": 47},
+		Goods:             sim.GoodsOf(map[sim.ItemKind]int{"flour": 16, "wheat": 47}),
 		RestockPolicy: &sim.RestockPolicy{Restock: []sim.RestockEntry{
 			{Item: "flour", Source: sim.RestockSourceProduce, Max: 20},
 			{Item: "wheat", Source: sim.RestockSourceBuy, Max: 50},
@@ -67,7 +67,7 @@ func millerOfferedParitySwapForFlour() (*sim.Snapshot, sim.ActorID, []sim.Warran
 		WorkStructureID:   store,
 		Coins:             10,
 		Needs:             map[sim.NeedKey]int{},
-		Inventory:         map[sim.ItemKind]int{"wheat": 8},
+		Goods:             sim.GoodsOf(map[sim.ItemKind]int{"wheat": 8}),
 	}
 	pending := &sim.PayLedgerEntry{
 		ID: 3710, BuyerID: josiahID, SellerID: josephID,

@@ -151,7 +151,7 @@ func TestAGuestsVisit(t *testing.T) {
 			}
 			for _, a := range w.Actors { // whoever keeps a house for travelers has bread
 				if o := w.VillageObjects[sim.VillageObjectID(a.WorkStructureID)]; o != nil && o.HasTag("lodging") {
-					a.Inventory["bread"] += 6
+					a.Goods.Add("bread", 6)
 				}
 			}
 			id, err := sim.GuestArrives(sim.GuestArrival{

@@ -1165,7 +1165,7 @@ func TestBuildTradeValue_DurableToolInputIsReserved(t *testing.T) {
 	snap, subj := tvMakingsSnap(0, 0, inputs, "skillet")
 	subj.RestockPolicy.Restock = append(subj.RestockPolicy.Restock,
 		sim.RestockEntry{Item: "skillet", Source: sim.RestockSourceBuy, Max: 4})
-	subj.Inventory = map[sim.ItemKind]int{"skillet": 2} // exactly the 2-batch floor
+	subj.Goods = sim.GoodsOf(map[sim.ItemKind]int{"skillet": 2}) // exactly the 2-batch floor
 
 	v := buildTradeValue(snap, "hannah", subj, true)
 	if v == nil {
@@ -1212,7 +1212,7 @@ func TestBuildTradeValue_MendClaimBeatsBenchReserve(t *testing.T) {
 			{Item: "shovel", Source: sim.RestockSourceProduce, Max: 5},
 			{Item: sim.NailItemKind, Source: sim.RestockSourceBuy, Max: 20},
 		}},
-		Inventory: map[sim.ItemKind]int{sim.NailItemKind: 3},
+		Goods: sim.GoodsOf(map[sim.ItemKind]int{sim.NailItemKind: 3}),
 	}
 	zero := 0
 	snap := &sim.Snapshot{
@@ -1270,7 +1270,7 @@ func TestBuildTradeValue_MendClaimBeatsBenchReserve(t *testing.T) {
 func TestBuildTradeValue_HeldGoodOffPolicy(t *testing.T) {
 	subj := &sim.ActorSnapshot{
 		RestockPolicy: buyPolicy("cheese", 10),
-		Inventory:     map[sim.ItemKind]int{"iron": 2},
+		Goods:         sim.GoodsOf(map[sim.ItemKind]int{"iron": 2}),
 	}
 	published := time.Date(2026, 8, 25, 12, 0, 0, 0, time.UTC)
 	buys := sim.NewRingBuffer[sim.PriceObservation](4)
@@ -1317,11 +1317,11 @@ func TestBuildTradeValue_HeldGoodOffPolicy(t *testing.T) {
 func TestBuildTradeValue_HeldGoodGates(t *testing.T) {
 	subj := &sim.ActorSnapshot{
 		RestockPolicy: buyPolicy("cheese", 10),
-		Inventory: map[sim.ItemKind]int{
+		Goods: sim.GoodsOf(map[sim.ItemKind]int{
 			"cheese":  4, // also a policy kind — must not double
 			"mystery": 3, // no catalog entry — must stay silent
 			"iron":    0, // zero stock — must stay silent
-		},
+		}),
 	}
 	snap := &sim.Snapshot{
 		PublishedAt: time.Date(2026, 8, 25, 12, 0, 0, 0, time.UTC),
@@ -1347,7 +1347,7 @@ func TestBuildTradeValue_HeldGoodGates(t *testing.T) {
 func TestBuildTradeValue_HeldGoodNoWorkplace(t *testing.T) {
 	subj := &sim.ActorSnapshot{
 		RestockPolicy: buyPolicy("cheese", 10),
-		Inventory:     map[sim.ItemKind]int{"iron": 2},
+		Goods:         sim.GoodsOf(map[sim.ItemKind]int{"iron": 2}),
 	}
 	snap := &sim.Snapshot{
 		PublishedAt: time.Date(2026, 8, 25, 12, 0, 0, 0, time.UTC),
@@ -1373,7 +1373,7 @@ func TestBuildTradeValue_WardrobeGoodOnlyWhenHeld(t *testing.T) {
 			{Item: "indigo", Source: sim.RestockSourceBuy, Max: 3},
 			{Item: "cloak", Source: sim.RestockSourceBuy, Max: 4},
 		}},
-		Inventory: map[sim.ItemKind]int{"indigo": 1},
+		Goods: sim.GoodsOf(map[sim.ItemKind]int{"indigo": 1}),
 	}
 	snap := &sim.Snapshot{
 		PublishedAt: time.Date(2026, 10, 7, 12, 0, 0, 0, time.UTC),
@@ -1451,7 +1451,7 @@ func TestBuildTradeValue_UsedOnlyBuyLineNotAWare(t *testing.T) {
 		}
 	}
 
-	got = priced(&sim.ActorSnapshot{RestockPolicy: policy, Inventory: map[sim.ItemKind]int{"whetstone": 1}})
+	got = priced(&sim.ActorSnapshot{RestockPolicy: policy, Goods: sim.GoodsOf(map[sim.ItemKind]int{"whetstone": 1})})
 	if it, ok := got["whetstone"]; !ok || it.ReserveReason != sim.SpokenForMakings || it.ReserveHeld != 1 {
 		t.Errorf("held whetstone must keep its LLM-636 reservation line, got %+v (present=%v)", it, ok)
 	}

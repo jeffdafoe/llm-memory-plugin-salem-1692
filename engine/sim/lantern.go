@@ -79,14 +79,11 @@ func lightLantern(w *World, a *Actor, now time.Time) error {
 	if burn > 0 {
 		a.LanternCandleLeft = 0
 	} else {
-		if a.Inventory[TallowCandleKind] <= 0 {
+		if a.Goods.Count(TallowCandleKind) <= 0 {
 			return refuseItemAction("You have no candle for it.")
 		}
 		burn = lanternCandleDuration(w.Settings)
-		a.Inventory[TallowCandleKind]--
-		if a.Inventory[TallowCandleKind] <= 0 {
-			a.removeStock(TallowCandleKind)
-		}
+		a.Goods.Spend(TallowCandleKind, 1)
 	}
 	// LLM-845: the lantern omen. The candle is spent all the same, but it burns
 	// out in omenLanternGutter.
@@ -116,7 +113,7 @@ func putOutLantern(w *World, a *Actor, now time.Time) {
 // putOutUnheldLantern puts out a lit lantern the actor no longer holds — sold,
 // given or paid away. Run by the familiar ticker, so the pay paths need no hook.
 func putOutUnheldLantern(w *World, a *Actor, now time.Time) {
-	if a.Inventory[HornLanternKind] > 0 {
+	if a.Goods.Count(HornLanternKind) > 0 {
 		return
 	}
 	putOutLantern(w, a, now)

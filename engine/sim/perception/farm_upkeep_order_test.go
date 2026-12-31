@@ -56,7 +56,7 @@ func farmOwnerOwesUpkeepOrderInFlight() (*sim.Snapshot, sim.ActorID, []sim.Warra
 		ScheduleEndMin:   &end,
 		Coins:            72, // floor 30, band 20 → owes floor((72-30)/20) = 2
 		Needs:            map[sim.NeedKey]int{},
-		Inventory:        map[sim.ItemKind]int{"shovel": 1}, // holds 1 → short 1
+		Goods:            sim.GoodsOf(map[sim.ItemKind]int{"shovel": 1}), // holds 1 → short 1
 	}
 	// A supplier of record: far from Elizabeth (not co-present) and PRODUCES shovels,
 	// so findItemVendors would resolve him and name a destination — absent the fix,
@@ -72,7 +72,7 @@ func farmOwnerOwesUpkeepOrderInFlight() (*sim.Snapshot, sim.ActorID, []sim.Warra
 		WorkStructureID:  forge,
 		Coins:            0,
 		Needs:            map[sim.NeedKey]int{},
-		Inventory:        map[sim.ItemKind]int{"shovel": 12},
+		Goods:            sim.GoodsOf(map[sim.ItemKind]int{"shovel": 12}),
 		RestockPolicy:    producePolicy("shovel", 40),
 	}
 

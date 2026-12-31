@@ -26,8 +26,8 @@ func TestIntegration_RoomSquare_SurvivesCheckpoint(t *testing.T) {
 	seat := roomlayout.Square{X: 11, Y: 6}
 	jeff := &sim.Actor{
 		ID: jeffID, DisplayName: "Jefferey", Kind: sim.KindPC, LoginUsername: "jeff", State: sim.StateIdle,
-		Inventory: map[sim.ItemKind]int{}, InsideStructureID: tavern,
-		RoomSquare: &seat, RoomSquareRoom: "hall", RoomChore: "sweep",
+		InsideStructureID: tavern,
+		RoomSquare:        &seat, RoomSquareRoom: "hall", RoomChore: "sweep",
 	}
 	w := checkpointableWorld(repo)
 	w.Actors = map[sim.ActorID]*sim.Actor{jeffID: jeff}

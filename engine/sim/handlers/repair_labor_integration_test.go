@@ -83,7 +83,7 @@ func seedHiredRepairWorld(t *testing.T, f *integrationFixture, now time.Time) {
 		// Structure-backed businesses share their id with the structure, so
 		// standing inside == co-located with the business (AtBusiness inside-branch).
 		a.InsideStructureID = sim.StructureID(rlBusiness)
-		a.Inventory = map[sim.ItemKind]int{sim.NailItemKind: rlNails}
+		a.Goods = sim.GoodsOf(map[sim.ItemKind]int{sim.NailItemKind: rlNails})
 		a.Needs = map[sim.NeedKey]int{"hunger": 5, "thirst": 5, "tiredness": 5}
 
 		workingUntil := now.Add(time.Hour)
@@ -209,7 +209,7 @@ func readRepairState(t *testing.T, w *sim.World, id sim.ActorID) (nails int, has
 			return nil, fmt.Errorf("actor %s not found", id)
 		}
 		open := a.SourceActivity != nil && a.SourceActivity.Kind == sim.SourceActivityRepair
-		return [2]int{a.Inventory[sim.NailItemKind], boolToInt(open)}, nil
+		return [2]int{a.Goods.Count(sim.NailItemKind), boolToInt(open)}, nil
 	}})
 	if err != nil {
 		t.Fatalf("readRepairState: %v", err)

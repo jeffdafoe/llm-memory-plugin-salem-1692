@@ -138,7 +138,7 @@ func TestPayWithItem_Barter_SpokenForGoodsReject(t *testing.T) {
 		if _, err := w.Send(sim.Command{Fn: func(world *sim.World) (any, error) {
 			a := world.Actors["alice"]
 			a.RestockPolicy = &sim.RestockPolicy{Restock: []sim.RestockEntry{{Item: "wheat", Source: sim.RestockSourceBuy, Max: 6}}}
-			a.Inventory = inv
+			a.Goods = sim.GoodsOf(inv)
 			return nil, nil
 		}}); err != nil {
 			t.Fatalf("seed policy: %v", err)
@@ -466,7 +466,7 @@ func TestAcceptPay_Barter_SpokenForGoodsFlipsTerminal(t *testing.T) {
 	// Her pack shrinks to 7 before Bob answers: still HELD (7 >= 2), but only 1
 	// is spare now.
 	if _, err := w.Send(sim.Command{Fn: func(world *sim.World) (any, error) {
-		world.Actors["alice"].Inventory["wheat"] = 7
+		world.Actors["alice"].Goods.Set("wheat", 7)
 		return nil, nil
 	}}); err != nil {
 		t.Fatalf("shrink pack: %v", err)

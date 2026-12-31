@@ -91,8 +91,8 @@ func TestTickVisitorCascade_FactorSpawn(t *testing.T) {
 		t.Errorf("origin = %q, want Boston (forced for a factor)", got.VisitorState.Origin)
 	}
 	// Factor pack: at least one clothing/charm ware kind, and the heavier purse (>= min 120).
-	if got.Inventory["coat"] == 0 && got.Inventory["cloak"] == 0 && got.Inventory["homespun"] == 0 {
-		t.Errorf("factor pack carries no garments: %v", got.Inventory)
+	if got.Goods.Count("coat") == 0 && got.Goods.Count("cloak") == 0 && got.Goods.Count("homespun") == 0 {
+		t.Errorf("factor pack carries no garments: %v", got.Goods.Counts())
 	}
 	if got.Coins < sim.DefaultVisitorFactorPurseMin {
 		t.Errorf("factor purse = %d, want >= %d (heavier than an ordinary traveler)", got.Coins, sim.DefaultVisitorFactorPurseMin)

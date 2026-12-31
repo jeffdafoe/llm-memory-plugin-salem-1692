@@ -80,7 +80,6 @@ func TestLoadWorldAndActorSnapshot(t *testing.T) {
 			State:         sim.StateWalking,
 			RecentActions: sim.NewRingBuffer[sim.Action](16),
 			Needs:         map[sim.NeedKey]int{},
-			Inventory:     map[sim.ItemKind]int{},
 		},
 	})
 

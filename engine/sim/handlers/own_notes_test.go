@@ -381,7 +381,7 @@ func TestHarness_OwnNotesOnEveryRoundOfTheTurn(t *testing.T) {
 	r := NewRegistry()
 	eatFn := func(in HandlerInput) (sim.Command, error) {
 		return sim.Command{Fn: func(world *sim.World) (any, error) {
-			world.Actors[in.ActorID].Inventory["bread"]--
+			world.Actors[in.ActorID].Goods.Spend("bread", 1)
 			return sim.ConsumeResult{Kind: "bread", Requested: 1, Consumed: 1}, nil
 		}}, nil
 	}
@@ -408,7 +408,7 @@ func TestHarness_OwnNotesOnEveryRoundOfTheTurn(t *testing.T) {
 		alice.Kind = sim.KindNPCStateful
 		alice.LLMAgent = "zbbs-alice"
 		alice.CurrentHuddleID = "h1"
-		alice.Inventory = map[sim.ItemKind]int{"bread": 3}
+		alice.Goods = sim.GoodsOf(map[sim.ItemKind]int{"bread": 3})
 		alice.Acquaintances = map[string]sim.Acquaintance{"Bob Hale": {}}
 		world.Huddles["h1"] = &sim.Huddle{ID: "h1", Members: map[sim.ActorID]struct{}{"alice": {}, "bob": {}}, StartedAt: now}
 		return nil, nil

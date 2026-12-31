@@ -99,7 +99,7 @@ func carterActor(selling bool) *sim.ActorSnapshot {
 		InsideStructureID: inside,
 		CurrentHuddleID:   carterScenarioHuddle,
 		Coins:             coins,
-		Inventory:         inventory,
+		Goods:             sim.GoodsOf(inventory),
 		Needs:             map[sim.NeedKey]int{},
 		VisitorState: &sim.VisitorState{
 			SpendBudget: 45,
@@ -128,7 +128,7 @@ func carterHolder(withWheat bool) *sim.ActorSnapshot {
 		HomeStructureID:    carterScenarioFarm,
 		CurrentHuddleID:    carterScenarioHuddle,
 		Coins:              1,
-		Inventory:          inventory,
+		Goods:              sim.GoodsOf(inventory),
 		Needs:              map[sim.NeedKey]int{},
 		BusinessownerState: &sim.BusinessownerState{Flavor: "dairykeeper"},
 		RestockPolicy: &sim.RestockPolicy{Restock: []sim.RestockEntry{
@@ -150,7 +150,7 @@ func carterKeeper() *sim.ActorSnapshot {
 		HomeStructureID:    carterScenarioMill,
 		CurrentHuddleID:    carterScenarioHuddle,
 		Coins:              700,
-		Inventory:          map[sim.ItemKind]int{"wheat": 3, "flour": 10},
+		Goods:              sim.GoodsOf(map[sim.ItemKind]int{"wheat": 3, "flour": 10}),
 		Needs:              map[sim.NeedKey]int{},
 		BusinessownerState: &sim.BusinessownerState{Flavor: "miller"},
 		RestockPolicy: &sim.RestockPolicy{Restock: []sim.RestockEntry{
@@ -232,7 +232,6 @@ func holderViewsCarterWithCustomerScenario() (*sim.Snapshot, sim.ActorID, []sim.
 		InsideStructureID: carterScenarioFarm,
 		CurrentHuddleID:   carterScenarioHuddle,
 		Coins:             30,
-		Inventory:         map[sim.ItemKind]int{},
 		Needs:             map[sim.NeedKey]int{},
 	}
 	snap.Huddles[carterScenarioHuddle].Members[carterCustomerID] = struct{}{}
@@ -330,7 +329,7 @@ func TestCarterContactBrakeYieldsToGoodsInHand(t *testing.T) {
 	}
 	sold := renderScenario(perceptionScenario{build: func() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
 		snap, id, w := carterBackAtKeeperScenario()
-		snap.Actors[carterID].Inventory = map[sim.ItemKind]int{}
+		snap.Actors[carterID].Goods = sim.Goods{}
 		return snap, id, w
 	}})
 	if !strings.Contains(sold, brake) {
@@ -462,7 +461,7 @@ func TestCarterBuyLegShopMateStillSeesCustom(t *testing.T) {
 		InsideStructureID:  carterScenarioFarm,
 		CurrentHuddleID:    carterScenarioHuddle,
 		Coins:              5,
-		Inventory:          map[sim.ItemKind]int{"cheese": 2},
+		Goods:              sim.GoodsOf(map[sim.ItemKind]int{"cheese": 2}),
 		Needs:              map[sim.NeedKey]int{},
 		BusinessownerState: &sim.BusinessownerState{Flavor: "dairykeeper"},
 	}

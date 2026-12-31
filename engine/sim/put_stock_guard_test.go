@@ -11,9 +11,9 @@ import (
 )
 
 // TestPackEntriesArriveThroughPutStock reads the engine source and fails on goods that
-// reach a pack without Actor.putStock: a write to x.Inventory[…] other than -= or --,
+// reach a pack outside of goods.go: a write to x.Inventory[…] other than -= or --,
 // a filled map put in x.Inventory, or maps.Copy into it. Such an arrival leaves
-// Actor.BoughtFrom standing, and the villager is then told that a gift or his own work
+// BoughtFrom standing, and the villager is then told that a gift or his own work
 // was bought of somebody (LLM-1462).
 //
 // It sees writes that name x.Inventory. It does not see one through another variable
@@ -21,9 +21,6 @@ import (
 func TestPackEntriesArriveThroughPutStock(t *testing.T) {
 	// The functions that write a count and are not an arrival.
 	notArrivals := map[string]string{
-		"CloneActor":           "copies a pack, and BoughtFrom beside it",
-		"clampActors":          "caps the count in the checkpoint copy",
-		"loadAllInventory":     "loads a pack, and bought_from beside it",
 		"applyVisitorPlan":     "loads a visitor's pack; his purchases are not kept",
 		"encodeVisitorPlan":    "fills a JSON row",
 		"handlePCMe":           "fills a wire struct",
@@ -31,7 +28,7 @@ func TestPackEntriesArriveThroughPutStock(t *testing.T) {
 		"withShelf":            "a view of a person to read, with the goods of his shelf in it",
 		"WithShelf":            "the same of a snapshot",
 	}
-	inPutStock := 0
+	inGoods := 0
 	fset := token.NewFileSet()
 	err := filepath.WalkDir(".", func(path string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
@@ -49,10 +46,10 @@ func TestPackEntriesArriveThroughPutStock(t *testing.T) {
 			ast.Inspect(decl, func(n ast.Node) bool {
 				switch {
 				case !raisesPack(n):
-				case name == "putStock":
-					inPutStock++
+				case path == "goods.go":
+					inGoods++
 				case notArrivals[name] == "":
-					t.Errorf("%s: goods arrive in a pack in %s — use putStock, or putBought for a purchase", fset.Position(n.Pos()), name)
+					t.Errorf("%s: goods arrive in a pack in %s — use a function of goods.go", fset.Position(n.Pos()), name)
 				}
 				return true
 			})
@@ -63,8 +60,8 @@ func TestPackEntriesArriveThroughPutStock(t *testing.T) {
 		t.Fatalf("walk the engine source: %v", err)
 	}
 	// Proves the scan still recognises the write it looks for.
-	if inPutStock != 1 {
-		t.Errorf("found %d writes to Inventory in putStock, want 1", inPutStock)
+	if inGoods == 0 {
+		t.Error("found no write to Inventory in goods.go")
 	}
 }
 

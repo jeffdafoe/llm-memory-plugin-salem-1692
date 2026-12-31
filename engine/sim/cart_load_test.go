@@ -231,7 +231,7 @@ func TestCarryMax_CountsWhatIsCarried(t *testing.T) {
 	if err := buy("Jotham", "jotham", 1); err == nil || !strings.Contains(err.Error(), "you carry 5 bundles of firewood already") {
 		t.Errorf("one more after an armful: %v", err)
 	}
-	mustSend(t, w, func(w *sim.World) { w.Actors["wendy"].Inventory["firewood"] = 1 }) // she has burned four
+	mustSend(t, w, func(w *sim.World) { w.Actors["wendy"].Goods.Set("firewood", 1) }) // she has burned four
 	if err := buy("Jotham", "jotham", 4); err != nil {
 		t.Errorf("four more after four are gone: %v", err)
 	}
@@ -248,8 +248,8 @@ func TestCarryMax_WhomNothingLimits(t *testing.T) {
 		ok     bool
 	}{
 		"away from her shop":     {func(w *sim.World) {}, false, "firewood", false},
-		"to be had on the spot":  {func(w *sim.World) { w.ItemKinds["ale"].CarryMax = 5; w.Actors["joseph"].Inventory["ale"] = 30 }, true, "ale", true},
-		"ale to take home":       {func(w *sim.World) { w.ItemKinds["ale"].CarryMax = 5; w.Actors["joseph"].Inventory["ale"] = 30 }, false, "ale", false},
+		"to be had on the spot":  {func(w *sim.World) { w.ItemKinds["ale"].CarryMax = 5; w.Actors["joseph"].Goods.Set("ale", 30) }, true, "ale", true},
+		"ale to take home":       {func(w *sim.World) { w.ItemKinds["ale"].CarryMax = 5; w.Actors["joseph"].Goods.Set("ale", 30) }, false, "ale", false},
 		"a good without a limit": {func(w *sim.World) { w.ItemKinds["firewood"].CarryMax = 0 }, false, "firewood", true},
 		"a traveler with a cart": {func(w *sim.World) {
 			w.Environment.Carts["cart-hannah"] = &sim.Cart{ID: "cart-hannah", Kind: sim.CartKindHorse, Owner: "hannah"}
@@ -320,7 +320,7 @@ func TestCarryMax_AGuestWhoseArmsAreFull(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	mustSend(t, w, func(w *sim.World) { w.Actors["wendy"].Inventory = map[sim.ItemKind]int{"firewood": 4} })
+	mustSend(t, w, func(w *sim.World) { w.Actors["wendy"].Goods = sim.GoodsOf(map[sim.ItemKind]int{"firewood": 4}) })
 	if _, err := w.Send(sim.AcceptPay("joseph", res.(sim.PayWithItemResult).LedgerID, at)); err == nil || !strings.Contains(err.Error(), "more than they can take") {
 		t.Errorf("he accepts: %v", err)
 	}
@@ -344,7 +344,7 @@ func TestCarryMax_AKeeperWithoutAStore(t *testing.T) {
 			a := w.Actors["hannah"]
 			a.InsideStructureID, a.RestockPolicy = "", nil // out, and it is no trade good of hers
 			a.Pos = sim.TilePos{X: 90, Y: 90}
-			a.Inventory["firewood"] = 9
+			a.Goods.Set("firewood", 9)
 		})
 		_, err := buyWood(w, "hannah", "Joseph", "firewood", 5, 5, time.Now().UTC())
 		if (err == nil) == store {
@@ -374,7 +374,7 @@ func TestCartLoad_AcceptedTooLate(t *testing.T) {
 		done  func(*sim.World)
 		want  string
 	}{
-		"her arms are full": {carried, func(w *sim.World) { w.Actors["hannah"].Inventory["firewood"] = 3 }, "more than they can take"},
+		"her arms are full": {carried, func(w *sim.World) { w.Actors["hannah"].Goods.Set("firewood", 3) }, "more than they can take"},
 		"a load is on order": {load, func(w *sim.World) {
 			w.Orders[80] = &sim.Order{ID: 80, State: sim.OrderStateReady, BuyerID: "hannah", SellerID: "jotham", Item: "firewood", Qty: 6, Amount: 8, CartFee: 2, ConsumerIDs: []sim.ActorID{"hannah"}, ExpiresAt: at.Add(time.Hour)}
 		}, "cannot take this load"},

@@ -520,7 +520,7 @@ func TestNobodyDealsWithTheMagistrate(t *testing.T) {
 	mustCourt(t, w, EnterCourt(courtNoon))
 	john := w.Actors["john"]
 	john.Attributes = map[string][]byte{AttrWorker: nil}
-	john.Inventory = map[ItemKind]int{"ale": 3}
+	john.Goods = GoodsOf(map[ItemKind]int{"ale": 3})
 	w.ItemKinds = map[ItemKind]*ItemKindDef{"ale": {Name: "ale", DisplayLabel: "Ale", Capabilities: []string{"portable"}}}
 	for name, cmd := range map[string]Command{
 		"pay":          Pay("jeff", "Magistrate", 5, "for his trouble", courtNoon),

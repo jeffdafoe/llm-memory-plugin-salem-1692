@@ -84,7 +84,7 @@ func TestVisitorSpawn_DayPlanSeeds(t *testing.T) {
 	}
 	// Pack: at least one ware seeded, and a purse in the seeded range.
 	wares := 0
-	for _, q := range got.Inventory {
+	for _, q := range got.Goods.Kinds() {
 		wares += q
 	}
 	if wares == 0 {
@@ -238,7 +238,6 @@ func (vw *visitorWorld) seedBusiness(t *testing.T, id sim.StructureID, name stri
 			InsideStructureID:  id,
 			Pos:                pos.Tile(),
 			Needs:              map[sim.NeedKey]int{},
-			Inventory:          map[sim.ItemKind]int{},
 			BusinessownerState: &sim.BusinessownerState{Flavor: "smith"},
 		},
 	})
@@ -419,7 +418,6 @@ func (vw *visitorWorld) seedPost(t *testing.T, id sim.StructureID, name string, 
 			InsideStructureID: id,
 			Pos:               pos.Tile(),
 			Needs:             map[sim.NeedKey]int{},
-			Inventory:         map[sim.ItemKind]int{},
 		},
 	})
 }
@@ -710,7 +708,6 @@ func TestSellErrandSettlesOnDelivery(t *testing.T) {
 				WorkStructureID: "tavern",
 				Pos:             sim.TilePos{X: 5, Y: 4},
 				Needs:           sim.SeedVisitorNeedsForTest(),
-				Inventory:       map[sim.ItemKind]int{},
 			}
 			world.Actors[factorID] = &sim.Actor{
 				ID:          factorID,
@@ -719,7 +716,7 @@ func TestSellErrandSettlesOnDelivery(t *testing.T) {
 				LLMAgent:    sim.VisitorAgentName,
 				Pos:         sim.TilePos{X: 4, Y: 4},
 				Needs:       sim.SeedVisitorNeedsForTest(),
-				Inventory:   map[sim.ItemKind]int{iron: shipment},
+				Goods:       sim.GoodsOf(map[sim.ItemKind]int{iron: shipment}),
 				VisitorState: &sim.VisitorState{
 					Archetype: "factor",
 					Phase:     sim.VisitorPhaseMakingRounds,

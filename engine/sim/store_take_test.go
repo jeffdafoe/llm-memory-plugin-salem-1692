@@ -21,9 +21,9 @@ func storeWorld(t *testing.T, stock, lineCap, carried int) (*sim.World, func()) 
 		row := world.VillageObjects["sell_bush"].Refreshes[0]
 		row.Attribute, row.AvailableQuantity, row.MaxQuantity, row.RefreshPeriodHours = "", &stock, &most, nil
 		h := world.Actors["hannah"]
-		h.Inventory = map[sim.ItemKind]int{}
+		h.Goods = sim.Goods{}
 		if carried > 0 {
-			h.Inventory["berries"] = carried
+			h.Goods.Set("berries", carried)
 		}
 		h.RestockPolicy = nil
 		if lineCap >= 0 {

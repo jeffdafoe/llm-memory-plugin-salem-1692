@@ -192,7 +192,7 @@ func PlaceHomeWard(actorID ActorID, item ItemKind, now time.Time) Command {
 			if home == "" || a.InsideStructureID != home {
 				return nil, ModelFacingError{Msg: "you can only put it up at your own home, from inside it."}
 			}
-			if a.Inventory[item] <= 0 {
+			if a.Goods.Count(item) <= 0 {
 				return nil, ModelFacingError{Msg: fmt.Sprintf("you have no %s with you.", item)}
 			}
 			house := w.VillageObjects[VillageObjectID(home)]
@@ -213,10 +213,7 @@ func PlaceHomeWard(actorID ActorID, item ItemKind, now time.Time) Command {
 			if _, err := AddVillageObjectTag(house.ID, tag).Fn(w); err != nil {
 				return nil, fmt.Errorf("PlaceHomeWard: tag %q: %w", house.ID, err)
 			}
-			a.Inventory[item]--
-			if a.Inventory[item] <= 0 {
-				a.removeStock(item)
-			}
+			a.Goods.Spend(item, 1)
 			text := homeWardPlacedText(item)
 			log.Printf("sim/ward: %s placed %s at home %s", a.ID, item, house.ID)
 			w.emit(&WardPlaced{ActorID: a.ID, Item: item, ObjectID: house.ID, Text: text, At: now})

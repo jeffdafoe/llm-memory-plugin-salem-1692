@@ -39,7 +39,7 @@ func buildProducerWorld(t *testing.T, restock []sim.RestockEntry, inv map[sim.It
 			Kind:              sim.KindNPCStateful,
 			InsideStructureID: "forge",
 			WorkStructureID:   "forge",
-			Inventory:         inv,
+			Goods:             sim.GoodsOf(inv),
 			RestockPolicy:     &sim.RestockPolicy{Restock: restock},
 		},
 	})

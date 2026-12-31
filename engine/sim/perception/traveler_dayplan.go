@@ -932,7 +932,7 @@ func buildErrandVisit(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.Ac
 			view.Carter = true
 			view.SourceLabel = carterLegHolderName(snap, t, leg)
 			view.ForLabel = keeperProductsUsing(snap, actorSnap, t.Good)
-			lot := &sim.ActorSnapshot{Inventory: map[sim.ItemKind]int{t.Good: vs.Inventory[t.Good]}, VisitorState: vs.VisitorState}
+			lot := &sim.ActorSnapshot{Goods: sim.GoodsOf(map[sim.ItemKind]int{t.Good: vs.Inventory[t.Good]}), VisitorState: vs.VisitorState}
 			view.Pack = buildPackGoods(snap, actorID, lot)
 			view.PackKinds = packKinds(lot)
 			return view

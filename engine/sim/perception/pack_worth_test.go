@@ -40,12 +40,12 @@ func TestBuildPackGoods(t *testing.T) {
 
 	t.Run("catalog seed, sorted, unpriced named without figure", func(t *testing.T) {
 		snap := packWorthSnap(published)
-		seller := &sim.ActorSnapshot{Inventory: map[sim.ItemKind]int{
+		seller := &sim.ActorSnapshot{Goods: sim.GoodsOf(map[sim.ItemKind]int{
 			"iron":          11,
 			"salt":          5,
 			"silver_locket": 2, // no recipe, no history — Worth must stay 0
 			"thread":        0, // zero-qty entries never list
-		}}
+		})}
 		got := buildPackGoods(snap, keeperID, seller)
 		want := []PackGood{
 			{Noun: "iron ingots", Qty: 11, Worth: 6, Source: worthFromCatalog},
@@ -76,7 +76,7 @@ func TestBuildPackGoods(t *testing.T) {
 		ironBuys := sim.NewRingBuffer[sim.PriceObservation](8)
 		ironBuys.Push(sim.PriceObservation{BuyerID: keeperID, Amount: 24, Qty: 2, Consumers: 1, At: published.Add(-30 * time.Hour)})
 		snap.PriceBook[sim.PriceBookKey{SellerID: "vstr-x", Item: "iron"}] = ironBuys
-		seller := &sim.ActorSnapshot{Inventory: map[sim.ItemKind]int{"iron": 4}}
+		seller := &sim.ActorSnapshot{Goods: sim.GoodsOf(map[sim.ItemKind]int{"iron": 4})}
 		got := buildPackGoods(snap, keeperID, seller)
 		if len(got) != 1 || got[0].Worth != 10 || got[0].Source != worthFromSales {
 			t.Fatalf("got %+v, want one iron entry at realized sale worth 10 (worthFromSales)", got)
@@ -91,7 +91,7 @@ func TestBuildPackGoods(t *testing.T) {
 		ironBuys := sim.NewRingBuffer[sim.PriceObservation](8)
 		ironBuys.Push(sim.PriceObservation{BuyerID: keeperID, Amount: 24, Qty: 2, Consumers: 1, At: published.Add(-30 * time.Hour)})
 		snap.PriceBook[sim.PriceBookKey{SellerID: "vstr-x", Item: "iron"}] = ironBuys
-		seller := &sim.ActorSnapshot{Inventory: map[sim.ItemKind]int{"iron": 4}}
+		seller := &sim.ActorSnapshot{Goods: sim.GoodsOf(map[sim.ItemKind]int{"iron": 4})}
 		got := buildPackGoods(snap, keeperID, seller)
 		if len(got) != 1 || got[0].Worth != 12 || got[0].Source != worthFromPurchases {
 			t.Fatalf("got %+v, want one iron entry at purchase worth 12 (worthFromPurchases)", got)
@@ -104,7 +104,7 @@ func TestBuildPackGoods(t *testing.T) {
 	t.Run("provenance reads the keeper's own row, capped at holdings", func(t *testing.T) {
 		snap := packWorthSnap(published)
 		seller := &sim.ActorSnapshot{
-			Inventory: map[sim.ItemKind]int{"iron": 4, "salt": 5},
+			Goods: sim.GoodsOf(map[sim.ItemKind]int{"iron": 4, "salt": 5}),
 			VisitorState: &sim.VisitorState{ReceivedFrom: map[sim.ActorID]map[sim.ItemKind]int{
 				keeperID: {"salt": 9}, // more than he holds now: cap at 5
 				"hannah": {"iron": 4}, // someone else's goods: not this keeper's
@@ -212,7 +212,7 @@ func TestGoldensPackProvenanceOnlyForKeeperGoods(t *testing.T) {
 					continue
 				}
 				for kind, qty := range a.VisitorState.ReceivedFrom[actorID] {
-					if qty > 0 && a.Inventory[kind] > 0 {
+					if qty > 0 && a.Goods.Count(kind) > 0 {
 						return
 					}
 				}

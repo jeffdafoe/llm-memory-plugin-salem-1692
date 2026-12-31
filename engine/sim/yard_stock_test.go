@@ -59,7 +59,7 @@ func TestAStackShowsItsOwnersOwnTier(t *testing.T) {
 	} {
 		sawyer.RestockPolicy = &RestockPolicy{Restock: []RestockEntry{c.entry}}
 		for held, want := range c.want {
-			sawyer.Inventory = map[ItemKind]int{c.entry.Item: held}
+			sawyer.Goods = GoodsOf(map[ItemKind]int{c.entry.Item: held})
 			stack := &VillageObject{ID: "s", AssetID: AssetID(c.entry.Item), CurrentState: "none", OwnerActorID: "jotham"}
 			if refreshObjectStockState(w, stack); stack.CurrentState != want {
 				t.Errorf("%s, %d held: %q, want %q", c.name, held, stack.CurrentState, want)
@@ -68,7 +68,7 @@ func TestAStackShowsItsOwnersOwnTier(t *testing.T) {
 	}
 	// A board that is sold and waits to be fetched still lies in the yard.
 	sawyer.RestockPolicy = &RestockPolicy{Restock: []RestockEntry{entry("board", RestockSourceProduce, 20)}}
-	sawyer.Inventory = map[ItemKind]int{"board": 17}
+	sawyer.Goods = GoodsOf(map[ItemKind]int{"board": 17})
 	w.Orders = map[OrderID]*Order{1: {ID: 1, State: OrderStateReady, SellerID: "jotham", Item: "board", Qty: 1, ConsumerIDs: []ActorID{"lewis"}}}
 	sold := &VillageObject{ID: "b", AssetID: "board", CurrentState: "none", OwnerActorID: "jotham"}
 	refreshObjectStockState(w, sold)
@@ -76,7 +76,8 @@ func TestAStackShowsItsOwnersOwnTier(t *testing.T) {
 		t.Errorf("17 boards, one of them sold: %d free and the stack %q, want 16 and full", free, sold.CurrentState)
 	}
 	// Somebody without a trade in it, and nobody at all.
-	sawyer.RestockPolicy, sawyer.Inventory = nil, map[ItemKind]int{"log": 3}
+	sawyer.RestockPolicy = nil
+	sawyer.Goods = GoodsOf(map[ItemKind]int{"log": 3})
 	kept := &VillageObject{ID: "k", AssetID: "log", CurrentState: "none", OwnerActorID: "jotham"}
 	orphan := &VillageObject{ID: "o", AssetID: "log", CurrentState: "default"}
 	refreshObjectStockState(w, kept)
@@ -94,7 +95,7 @@ func TestTheSweepShowsTheHeap(t *testing.T) {
 	orphan := &VillageObject{ID: "o", AssetID: "heap", CurrentState: "full"}
 	plain := &VillageObject{ID: "p", AssetID: "none", CurrentState: "default"}
 	w.VillageObjects = map[VillageObjectID]*VillageObject{"h": heap, "o": orphan, "p": plain}
-	w.Actors = map[ActorID]*Actor{"reuben": {ID: "reuben", Inventory: map[ItemKind]int{"apples": 16}}}
+	w.Actors = map[ActorID]*Actor{"reuben": {ID: "reuben", Goods: GoodsOf(map[ItemKind]int{"apples": 16})}}
 	for _, obj := range w.VillageObjects {
 		refreshObjectStockState(w, obj)
 	}
@@ -105,7 +106,7 @@ func TestTheSweepShowsTheHeap(t *testing.T) {
 
 func TestKegsKeptCountsThoseWhoWorkThere(t *testing.T) {
 	keg := func(kind ActorKind, work StructureID, n int) *ActorSnapshot {
-		return &ActorSnapshot{Kind: kind, WorkStructureID: work, Inventory: map[ItemKind]int{CiderKeg: n}}
+		return &ActorSnapshot{Kind: kind, WorkStructureID: work, Goods: GoodsOf(map[ItemKind]int{CiderKeg: n})}
 	}
 	snap := &Snapshot{Actors: map[ActorID]*ActorSnapshot{
 		"reuben": keg(KindNPCStateful, "mill", 7), "helper": keg(KindNPCShared, "mill", 2),

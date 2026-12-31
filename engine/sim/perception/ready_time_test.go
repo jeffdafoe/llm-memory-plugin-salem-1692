@@ -40,8 +40,8 @@ func init() {
 				"the offer comes after both, with the iron spent by then, so it gives the time with bar iron too.",
 			build: func() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
 				snap, smith := readySmith()
-				smith.Inventory["iron"] = 2
-				smith.Inventory["water"] = 6
+				smith.Goods.Set("iron", 2)
+				smith.Goods.Set("water", 6)
 				readyOrder(snap, 11, "shovel", 1)
 				readyOrder(snap, 12, "shovel", 2)
 				snap.PayLedger = map[sim.LedgerID]*sim.PayLedgerEntry{
@@ -80,13 +80,13 @@ func readySmith() (*sim.Snapshot, *sim.ActorSnapshot) {
 	snap.PublishedAt = time.Date(2026, 12, 15, 14, 35, 0, 0, time.UTC)
 	snap.LocalDateUTC = time.Date(2026, 12, 15, 0, 0, 0, 0, time.UTC)
 	smith.ScheduleStartMin, smith.ScheduleEndMin = &start, &end
-	smith.Inventory["water"] = 4
+	smith.Goods.Set("water", 4)
 	smith.RestockPolicy = &sim.RestockPolicy{Restock: []sim.RestockEntry{
 		{Item: "shovel", Source: sim.RestockSourceProduce, Max: 3},
 		{Item: "nail", Source: sim.RestockSourceProduce, Max: 20},
 		{Item: "iron", Source: sim.RestockSourceBuy, Max: 6},
 	}}
-	smith.Inventory["nail"] = 16
+	smith.Goods.Set("nail", 16)
 	snap.ItemKinds["nail"] = &sim.ItemKindDef{Name: "nail", DisplayLabel: "Nail", DisplayLabelSingular: "nail", DisplayLabelPlural: "nails", Category: sim.ItemCategory("tool")}
 	snap.Recipes["nail"] = &sim.ItemRecipe{
 		OutputItem: "nail", OutputQty: 1, RateQty: 4, RatePerHours: 1,
@@ -145,15 +145,15 @@ func TestReadyTime_WhatTheSumCounts(t *testing.T) {
 		{"open orders come first: 3 + 1 shovels", 1, func(s *sim.Snapshot, a *sim.ActorSnapshot) { readyOrder(s, 1, "shovel", 3) },
 			ReadyTime{When: "by about 8 in the morning" + afterTomorrow, SpeedWhen: "by about 3 in the afternoon" + tomorrow}},
 		{"an order for another good comes first too: 13:50", 1, func(s *sim.Snapshot, a *sim.ActorSnapshot) {
-			delete(a.Inventory, "nail")
+			a.Goods.Set("nail", 0)
 			readyOrder(s, 1, "nail", 1)
 		}, ReadyTime{When: "by about 2 in the afternoon today", SpeedWhen: "by about noon today"}},
 		{"an order his shelf covers takes the stock, not the time", 1, func(s *sim.Snapshot, a *sim.ActorSnapshot) {
-			a.Inventory["shovel"] = 1
+			a.Goods.Set("shovel", 1)
 			readyOrder(s, 1, "shovel", 1)
 		}, ReadyTime{When: "by about 1:45 in the afternoon today", SpeedWhen: "by about 11:45 in the morning today"}},
 		{"a finished order keeps its goods, though it was taken later", 1, func(s *sim.Snapshot, a *sim.ActorSnapshot) {
-			a.Inventory["shovel"] = 1
+			a.Goods.Set("shovel", 1)
 			readyOrder(s, 1, "shovel", 1)
 			at := s.PublishedAt
 			readyOrder(s, 2, "shovel", 1).GoodsReadyAt = &at
@@ -162,15 +162,15 @@ func TestReadyTime_WhatTheSumCounts(t *testing.T) {
 			readyOrder(s, 1, "shovel", 3).State = sim.OrderStateDelivered
 			readyOrder(s, 2, "shovel", 3).SellerID = "elizabeth"
 		}, ReadyTime{When: "by about 1:45 in the afternoon today", SpeedWhen: "by about 11:45 in the morning today"}},
-		{"some on the shelf: one of two", 2, func(_ *sim.Snapshot, a *sim.ActorSnapshot) { a.Inventory["shovel"] = 1 },
+		{"some on the shelf: one of two", 2, func(_ *sim.Snapshot, a *sim.ActorSnapshot) { a.Goods.Set("shovel", 1) },
 			ReadyTime{When: "by about 1:45 in the afternoon today", SpeedWhen: "by about 11:45 in the morning today"}},
-		{"iron for all: one time", 1, func(_ *sim.Snapshot, a *sim.ActorSnapshot) { a.Inventory["iron"] = 1 },
+		{"iron for all: one time", 1, func(_ *sim.Snapshot, a *sim.ActorSnapshot) { a.Goods.Set("iron", 1) },
 			ReadyTime{When: "by about 11:45 in the morning today"}},
-		{"iron for one of two: 2 h + 4 h", 2, func(_ *sim.Snapshot, a *sim.ActorSnapshot) { a.Inventory["iron"] = 1 },
+		{"iron for one of two: 2 h + 4 h", 2, func(_ *sim.Snapshot, a *sim.ActorSnapshot) { a.Goods.Set("iron", 1) },
 			ReadyTime{When: "by about 3:45 in the afternoon today", SpeedWhen: "by about 1:45 in the afternoon today"}},
-		{"water for one of two", 2, func(_ *sim.Snapshot, a *sim.ActorSnapshot) { a.Inventory["water"] = 1 },
+		{"water for one of two", 2, func(_ *sim.Snapshot, a *sim.ActorSnapshot) { a.Goods.Set("water", 1) },
 			ReadyTime{When: "by about 9 in the morning" + tomorrow, SpeedWhen: "by about 1:45 in the afternoon today", Short: []string{"water"}}},
-		{"water for none: no time", 2, func(_ *sim.Snapshot, a *sim.ActorSnapshot) { a.Inventory["water"] = 0 },
+		{"water for none: no time", 2, func(_ *sim.Snapshot, a *sim.ActorSnapshot) { a.Goods.Set("water", 0) },
 			ReadyTime{Lacks: []string{"water"}}},
 		{"a hand at work until noon: 2 h 25 at one and a half, then 22.5 min", 1, func(s *sim.Snapshot, _ *sim.ActorSnapshot) {
 			s.LaborProduceBoostPct = 50
@@ -257,7 +257,7 @@ func TestReadyTime_Hours(t *testing.T) {
 // TestReadyTime_NoTime: the states in which there is nothing to say.
 func TestReadyTime_NoTime(t *testing.T) {
 	cases := map[string]func(*sim.Snapshot, *sim.ActorSnapshot){
-		"his free stock covers it":  func(_ *sim.Snapshot, a *sim.ActorSnapshot) { a.Inventory["shovel"] = 2 },
+		"his free stock covers it":  func(_ *sim.Snapshot, a *sim.ActorSnapshot) { a.Goods.Set("shovel", 2) },
 		"he makes nothing":          func(_ *sim.Snapshot, a *sim.ActorSnapshot) { a.RestockPolicy = nil },
 		"he does not make this":     func(_ *sim.Snapshot, a *sim.ActorSnapshot) { a.RestockPolicy.Restock = a.RestockPolicy.Restock[1:] },
 		"no recipe":                 func(s *sim.Snapshot, _ *sim.ActorSnapshot) { delete(s.Recipes, "shovel") },
@@ -306,7 +306,7 @@ func TestReadyTime_OrdersInTurn(t *testing.T) {
 	// A good he lacks the makings of waits, and the shovel does not wait with it.
 	smith.ProductionItem = ""
 	snap.Recipes["nail"].Inputs = []sim.RecipeInput{{Item: "iron", Qty: 1}}
-	delete(smith.Inventory, "nail")
+	smith.Goods.Set("nail", 0)
 	first.Item = "nail"
 	if got := r.forOrder(second).When; got != "by about 1:45 in the afternoon today" {
 		t.Errorf("second, first stalled: %q", got)
@@ -324,43 +324,43 @@ func TestReadyTime_InputsAlongTheWay(t *testing.T) {
 		want  ReadyTime
 	}{
 		{"an earlier order takes the last water: the lot's time hangs on more", func(s *sim.Snapshot, a *sim.ActorSnapshot) {
-			a.Inventory["water"] = 1
+			a.Goods.Set("water", 1)
 			readyOrder(s, 1, "shovel", 1)
 		}, []lotGood{{"shovel", 1}}, ReadyTime{When: "by about 9 in the morning tomorrow", Short: []string{"water"}}},
 		{"water for one of an earlier two: with more water, both come first", func(s *sim.Snapshot, a *sim.ActorSnapshot) {
-			a.Inventory["water"] = 1
+			a.Goods.Set("water", 1)
 			readyOrder(s, 1, "shovel", 2)
 		}, []lotGood{{"shovel", 1}}, ReadyTime{When: "by about 1 in the afternoon tomorrow", Short: []string{"water"}}},
 		{"iron for one of an earlier three: the other two hold up no shovel", func(s *sim.Snapshot, a *sim.ActorSnapshot) {
-			a.Inventory["iron"] = 1
+			a.Goods.Set("iron", 1)
 			readyOrder(s, 1, "whetstone", 3)
 		}, []lotGood{{"shovel", 1}}, ReadyTime{When: "by about 2:45 in the afternoon today"}},
 		{"an earlier order takes another's iron: the second does not count", func(s *sim.Snapshot, a *sim.ActorSnapshot) {
-			a.Inventory["iron"] = 1
+			a.Goods.Set("iron", 1)
 			readyOrder(s, 1, "whetstone", 1)
 			readyOrder(s, 2, "whetstone", 1)
 		}, []lotGood{{"shovel", 1}}, ReadyTime{When: "by about 2:45 in the afternoon today"}},
 		{"nor do the goods it has not made: the lot is not covered by them", func(s *sim.Snapshot, a *sim.ActorSnapshot) {
 			s.Recipes["whetstone"].OutputQty = 2 // 2 hours for 2
-			a.Inventory["iron"] = 1
+			a.Goods.Set("iron", 1)
 			readyOrder(s, 1, "whetstone", 2)
 			readyOrder(s, 2, "whetstone", 1)
 		}, []lotGood{{"whetstone", 1}}, ReadyTime{When: "by about 3:45 in the afternoon today", Short: []string{"bar iron"}}},
 		{"an earlier order blocked on iron too: more water does not bring it in front", func(s *sim.Snapshot, a *sim.ActorSnapshot) {
 			s.Recipes["whetstone"].Inputs = []sim.RecipeInput{{Item: "iron", Qty: 1}, {Item: "water", Qty: 2}}
-			a.Inventory["water"] = 1
+			a.Goods.Set("water", 1)
 			readyOrder(s, 1, "whetstone", 3)
 		}, []lotGood{{"shovel", 2}}, ReadyTime{When: "by about 9 in the morning tomorrow", Short: []string{"water"}}},
 		{"an earlier order's spare nail is the lot's makings", func(s *sim.Snapshot, a *sim.ActorSnapshot) {
 			s.Recipes["nail"].OutputQty = 2 // half an hour for 2
 			s.Recipes["shovel"].Inputs = []sim.RecipeInput{{Item: "nail", Qty: 1}}
-			delete(a.Inventory, "nail")
+			a.Goods.Set("nail", 0)
 			readyOrder(s, 1, "nail", 1)
 		}, []lotGood{{"shovel", 1}}, ReadyTime{When: "by about 2:15 in the afternoon today"}},
 		{"the spare nail makes one of two: he can begin", func(s *sim.Snapshot, a *sim.ActorSnapshot) {
 			s.Recipes["nail"].OutputQty = 2
 			s.Recipes["shovel"].Inputs = []sim.RecipeInput{{Item: "nail", Qty: 1}}
-			delete(a.Inventory, "nail")
+			a.Goods.Set("nail", 0)
 			readyOrder(s, 1, "nail", 1)
 		}, []lotGood{{"shovel", 2}}, ReadyTime{When: "by about 9:30 in the morning tomorrow", Short: []string{"Nail"}}},
 		{"a new tool brings its uses to the worn one", func(s *sim.Snapshot, a *sim.ActorSnapshot) {
@@ -368,12 +368,13 @@ func TestReadyTime_InputsAlongTheWay(t *testing.T) {
 			s.Recipes["hammer"] = &sim.ItemRecipe{OutputItem: "hammer", OutputQty: 2, RateQty: 2, RatePerHours: 1}
 			s.Recipes["shovel"].Inputs = []sim.RecipeInput{{Item: "hammer", Qty: 1}}
 			a.RestockPolicy.Restock = append(a.RestockPolicy.Restock, sim.RestockEntry{Item: "hammer", Source: sim.RestockSourceProduce, Max: 3})
-			a.Inventory["hammer"], a.ToolWear = 1, map[sim.ItemKind]int{"hammer": 1}
+			a.Goods.Set("hammer", 1)
+			a.Goods = a.Goods.WithToolWear(map[sim.ItemKind]int{"hammer": 1})
 			readyOrder(s, 1, "shovel", 1)
 			readyOrder(s, 2, "hammer", 1)
 		}, []lotGood{{"shovel", 2}}, ReadyTime{When: "by about 2 in the afternoon tomorrow"}},
 		{"the shelf's part of the lot is set aside: the shovel does not eat the iron bar", func(s *sim.Snapshot, a *sim.ActorSnapshot) {
-			a.Inventory["iron"] = 1
+			a.Goods.Set("iron", 1)
 			s.Recipes["shovel"].SpeedInputs = []sim.SpeedInput{{Item: "iron", Qty: 1, RatePct: 200}}
 		}, []lotGood{{"shovel", 1}, {"iron", 1}},
 			ReadyTime{When: "by about 1:45 in the afternoon today", SpeedWhen: "by about 11:45 in the morning today"}},
@@ -383,15 +384,17 @@ func TestReadyTime_InputsAlongTheWay(t *testing.T) {
 		{"a tool with one use left makes one of two", func(s *sim.Snapshot, a *sim.ActorSnapshot) {
 			s.ItemKinds["hammer"] = &sim.ItemKindDef{Name: "hammer", DisplayLabel: "hammer", DurabilityUses: 10}
 			s.Recipes["shovel"].Inputs = []sim.RecipeInput{{Item: "hammer", Qty: 1}}
-			a.Inventory["hammer"], a.ToolWear = 1, map[sim.ItemKind]int{"hammer": 1}
+			a.Goods.Set("hammer", 1)
+			a.Goods = a.Goods.WithToolWear(map[sim.ItemKind]int{"hammer": 1})
 		}, []lotGood{{"shovel", 2}}, ReadyTime{When: "by about 9 in the morning tomorrow", Short: []string{"hammer"}}},
 		{"a tool with two uses left makes both", func(s *sim.Snapshot, a *sim.ActorSnapshot) {
 			s.ItemKinds["hammer"] = &sim.ItemKindDef{Name: "hammer", DisplayLabel: "hammer", DurabilityUses: 10}
 			s.Recipes["shovel"].Inputs = []sim.RecipeInput{{Item: "hammer", Qty: 1}}
-			a.Inventory["hammer"], a.ToolWear = 1, map[sim.ItemKind]int{"hammer": 2}
+			a.Goods.Set("hammer", 1)
+			a.Goods = a.Goods.WithToolWear(map[sim.ItemKind]int{"hammer": 2})
 		}, []lotGood{{"shovel", 2}}, ReadyTime{When: "by about 9 in the morning tomorrow"}},
 		{"one good's speed input is the next one's makings: the faster time takes none of it", func(s *sim.Snapshot, a *sim.ActorSnapshot) {
-			a.Inventory["iron"] = 1
+			a.Goods.Set("iron", 1)
 			s.Recipes["shovel"].SpeedInputs = []sim.SpeedInput{{Item: "iron", Qty: 2, RatePct: 200}}
 		}, []lotGood{{"shovel", 1}, {"whetstone", 1}},
 			ReadyTime{When: "by about 2:45 in the afternoon today", SpeedWhen: "by about 12:45 in the afternoon today"}},
@@ -443,7 +446,7 @@ func TestOrderLine_InputInTheWorks(t *testing.T) {
 // earlier order's shovel, and he buys his iron, so there is no telling when he has another.
 func TestReadyTime_StockUsedUpByAnEarlierOrder(t *testing.T) {
 	snap, smith := readySmith()
-	smith.Inventory["iron"] = 1
+	smith.Goods.Set("iron", 1)
 	readyOrder(snap, 1, "shovel", 1)
 	if got := newReckoner(snap, "ezekiel").forOffer([]lotGood{{"shovel", 1}, {"iron", 1}}); got != nil {
 		t.Errorf("got %+v, want none", *got)
@@ -516,7 +519,7 @@ func TestMakingPhrase(t *testing.T) {
 	}
 	check("shovel", "about 4 hours of work each, or about 2 hours with bar iron")
 	check("nail", "about 15 minutes of work each")
-	smith.Inventory["iron"] = 1
+	smith.Goods.Set("iron", 1)
 	check("shovel", "about 2 hours of work each while your bar iron lasts, about 4 hours without")
 	snap.Recipes["nail"].OutputQty = 8
 	check("nail", "about 2 hours of work for 8")

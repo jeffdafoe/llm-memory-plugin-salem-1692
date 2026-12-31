@@ -52,18 +52,18 @@ func tavernOffersScenario(buyer sim.ActorID, tune func(*sim.ActorSnapshot), offe
 		known := map[string]sim.Acquaintance{"John Ellis": {}, "Lewis Walker": {}, "Master Whitcombe the carter": {}}
 		carter := &sim.ActorSnapshot{
 			Kind: sim.KindNPCShared, DisplayName: "Master Whitcombe the carter", State: sim.StateIdle,
-			Needs: map[sim.NeedKey]int{"hunger": 10, "thirst": 8}, Inventory: map[sim.ItemKind]int{},
+			Needs: map[sim.NeedKey]int{"hunger": 10, "thirst": 8},
 			VisitorState: &sim.VisitorState{
 				Archetype: sim.CarterArchetype, Origin: "Ipswich", Disposition: "wry", Phase: sim.VisitorPhaseLodging,
 			},
 		}
 		lewis := &sim.ActorSnapshot{
 			Kind: sim.KindNPCShared, DisplayName: "Lewis Walker", State: sim.StateIdle, HomeStructureID: "cottage",
-			Needs: map[sim.NeedKey]int{"hunger": 10}, Inventory: map[sim.ItemKind]int{},
+			Needs: map[sim.NeedKey]int{"hunger": 10},
 		}
 		john := &sim.ActorSnapshot{
 			Kind: sim.KindNPCStateful, DisplayName: "John Ellis", Role: "tavernkeeper", State: sim.StateIdle, WorkStructureID: shortTavern,
-			Needs: map[sim.NeedKey]int{}, Inventory: map[sim.ItemKind]int{"stew": 9, "cider": 9, "journeycake": 9, "nail": 30},
+			Needs: map[sim.NeedKey]int{}, Goods: sim.GoodsOf(map[sim.ItemKind]int{"stew": 9, "cider": 9, "journeycake": 9, "nail": 30}),
 			BusinessownerState: &sim.BusinessownerState{Flavor: "tavernkeeper"},
 		}
 		actors := map[sim.ActorID]*sim.ActorSnapshot{shortCarter: carter, shortLewis: lewis, shortJohn: john}
@@ -137,7 +137,7 @@ func init() {
 				"says the same as the standing one, and names the way that is open to him: goods in trade.",
 			build: tavernOffersScenario(shortCarter, func(a *sim.ActorSnapshot) {
 				coinsOf(20, 0, 0)(a)
-				a.Inventory["firewood"] = 2
+				a.Goods.Set("firewood", 2)
 			}, supperNow),
 		},
 		perceptionScenario{
@@ -154,7 +154,7 @@ func init() {
 				"so the line gives him two ways and tells him to choose one.",
 			build: tavernOffersScenario(shortCarter, func(a *sim.ActorSnapshot) {
 				coinsOf(8, 8, 8)(a)
-				a.Inventory["firewood"] = 2
+				a.Goods.Set("firewood", 2)
 			}, supper),
 		},
 		perceptionScenario{
@@ -169,7 +169,7 @@ func init() {
 				"later, so the line names the deposit that he can pay. It speaks of no goods: an order is for coin alone.",
 			build: tavernOffersScenario(shortLewis, func(a *sim.ActorSnapshot) {
 				a.Coins = 8
-				a.Inventory["firewood"] = 2
+				a.Goods.Set("firewood", 2)
 			}, shortOffer{lines: []sim.QuoteLine{{ItemKind: "nail", Qty: 40}}, amount: 12, makeToOrder: true}),
 		},
 	)
@@ -282,7 +282,8 @@ func TestCounterBeyondThePurse(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			snap, buyer, _ := tavernOffersScenario(shortLewis, func(a *sim.ActorSnapshot) {
-				a.Coins, a.Inventory["firewood"] = tc.coins, tc.wood
+				a.Coins = tc.coins
+				a.Goods.Set("firewood", tc.wood)
 			})()
 			snap.PayLedger = map[sim.LedgerID]*sim.PayLedgerEntry{7: {
 				ID: 7, BuyerID: buyer, SellerID: shortJohn, ItemKind: "nail", Qty: 3, Amount: 6, Deposit: tc.deposit, CounterAmount: tc.price,
@@ -387,11 +388,11 @@ func TestDepositInTheOfferLineIsHonored(t *testing.T) {
 		}
 		return ""
 	}
-	set(func(world *sim.World) { world.Actors[shortJohn].Inventory = map[sim.ItemKind]int{"nail": 2} })
+	set(func(world *sim.World) { world.Actors[shortJohn].Goods = sim.GoodsOf(map[sim.ItemKind]int{"nail": 2}) })
 	if got := line(); got == "" || strings.Contains(got, "deposit") {
 		t.Errorf("he holds both nails, so they are handed over at once: %q", got)
 	}
-	set(func(world *sim.World) { delete(world.Actors[shortJohn].Inventory, "nail") })
+	set(func(world *sim.World) { world.Actors[shortJohn].Goods.Set("nail", 0) })
 	got := line()
 	m := depositPattern.FindStringSubmatch(got)
 	if m == nil {

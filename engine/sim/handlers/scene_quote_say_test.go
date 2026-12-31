@@ -30,7 +30,7 @@ import (
 func stockSeller(t *testing.T, w *sim.World, kind sim.ItemKind, qty int) {
 	t.Helper()
 	if _, err := w.Send(sim.Command{Fn: func(world *sim.World) (any, error) {
-		world.Actors["seller"].Inventory[kind] = qty
+		world.Actors["seller"].Goods.Set(kind, qty)
 		return nil, nil
 	}}); err != nil {
 		t.Fatalf("stocking seller with %s: %v", kind, err)

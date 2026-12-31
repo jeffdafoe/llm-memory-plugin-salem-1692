@@ -40,7 +40,7 @@ func sweepLaborOffer(t *testing.T, w *sim.World, employerCoins int, adjust func(
 		worker.LaboringUntil = &until
 		employer := world.Actors["bob"]
 		employer.Coins = employerCoins
-		employer.Inventory = map[sim.ItemKind]int{"porridge": 2}
+		employer.Goods = sim.GoodsOf(map[sim.ItemKind]int{"porridge": 2})
 		if adjust != nil {
 			adjust(worker, employer)
 		}
@@ -191,7 +191,7 @@ func TestLaborUnpaidFinish_GoodsShortfallWritesBothRows(t *testing.T) {
 	invokeOnWorld(t, w, func(world *sim.World) { world.SetActionLogSink(rec) })
 
 	sweepLaborOffer(t, w, 10, func(_, employer *sim.Actor) {
-		employer.Inventory = map[sim.ItemKind]int{}
+		employer.Goods = sim.Goods{}
 	})
 
 	invokeOnWorld(t, w, func(world *sim.World) {
@@ -214,7 +214,7 @@ func TestLaborUnpaidFinish_GoodsShortfallWritesBothRows(t *testing.T) {
 func TestLaborUnpaidFinish_ReceiveOverflowWritesNoRows(t *testing.T) {
 	cases := map[string]func(worker, employer *sim.Actor){
 		"coin purse": func(worker, _ *sim.Actor) { worker.Coins = math.MaxInt },
-		"pack":       func(worker, _ *sim.Actor) { worker.Inventory = map[sim.ItemKind]int{"porridge": math.MaxInt} },
+		"pack":       func(worker, _ *sim.Actor) { worker.Goods = sim.GoodsOf(map[sim.ItemKind]int{"porridge": math.MaxInt}) },
 	}
 	for name, adjust := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -228,7 +228,7 @@ func TestLaborUnpaidFinish_ReceiveOverflowWritesNoRows(t *testing.T) {
 			sweepLaborOffer(t, w, 10, func(worker, employer *sim.Actor) {
 				adjust(worker, employer)
 				workerCoins = worker.Coins
-				workerPorridge = worker.Inventory["porridge"]
+				workerPorridge = worker.Goods.Count("porridge")
 			})
 
 			invokeOnWorld(t, w, func(world *sim.World) {
@@ -236,11 +236,11 @@ func TestLaborUnpaidFinish_ReceiveOverflowWritesNoRows(t *testing.T) {
 					t.Fatalf("offer state = %q, want failed_unavailable", got)
 				}
 				bob, hannah := world.Actors["bob"], world.Actors["hannah"]
-				if bob.Coins != 10 || bob.Inventory["porridge"] != 2 {
-					t.Errorf("employer holdings changed: %d coins, %d porridge", bob.Coins, bob.Inventory["porridge"])
+				if bob.Coins != 10 || bob.Goods.Count("porridge") != 2 {
+					t.Errorf("employer holdings changed: %d coins, %d porridge", bob.Coins, bob.Goods.Count("porridge"))
 				}
-				if hannah.Coins != workerCoins || hannah.Inventory["porridge"] != workerPorridge {
-					t.Errorf("worker holdings changed: %d coins, %d porridge", hannah.Coins, hannah.Inventory["porridge"])
+				if hannah.Coins != workerCoins || hannah.Goods.Count("porridge") != workerPorridge {
+					t.Errorf("worker holdings changed: %d coins, %d porridge", hannah.Coins, hannah.Goods.Count("porridge"))
 				}
 			})
 			if n := len(ringEntriesOfType(readActionLog(t, w), sim.ActionTypeLaborUnpaid)); n != 0 {

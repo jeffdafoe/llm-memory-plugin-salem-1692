@@ -320,7 +320,7 @@ func TestBuild_ProductionWell_DrawerAtCapKeepsTheCue(t *testing.T) {
 		{Item: "water", Source: sim.RestockSourceForage, Max: 20},
 	}})
 	snap.RestockReorderPct = 50
-	snap.Actors["subject"].Inventory = map[sim.ItemKind]int{"water": 20} // full
+	snap.Actors["subject"].Goods = sim.GoodsOf(map[sim.ItemKind]int{"water": 20}) // full
 
 	if got := Build(snap, "subject", nil).Surroundings.GatherableItem; got != "water" {
 		t.Errorf("GatherableItem=%q, want water — a forager at cap is still a forager", got)

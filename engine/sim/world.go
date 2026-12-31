@@ -3365,27 +3365,8 @@ func snapshotActor(a *Actor, atTick uint64, degeneracyEnabled bool) *ActorSnapsh
 		degenStage = DegeneracyNone
 	}
 	var hash uint64
-	var inventoryCopy map[ItemKind]int
-	if len(a.Inventory) > 0 {
-		inventoryCopy = make(map[ItemKind]int, len(a.Inventory))
-	}
-	for k, q := range a.Inventory {
+	for _, q := range a.Inventory {
 		hash += uint64(q)
-		inventoryCopy[k] = q
-	}
-	var toolWearCopy map[ItemKind]int
-	if len(a.ToolWear) > 0 {
-		toolWearCopy = make(map[ItemKind]int, len(a.ToolWear))
-		for k, v := range a.ToolWear {
-			toolWearCopy[k] = v
-		}
-	}
-	var garmentWearCopy map[ItemKind]int
-	if len(a.GarmentWear) > 0 {
-		garmentWearCopy = make(map[ItemKind]int, len(a.GarmentWear))
-		for k, v := range a.GarmentWear {
-			garmentWearCopy[k] = v
-		}
 	}
 	needsCopy := make(map[NeedKey]int, len(a.Needs))
 	for k, v := range a.Needs {
@@ -3489,11 +3470,7 @@ func snapshotActor(a *Actor, atTick uint64, degeneracyEnabled bool) *ActorSnapsh
 		ScheduleEndMin:             copyIntPtr(a.ScheduleEndMin),
 		Needs:                      needsCopy,
 		InventoryHash:              hash,
-		Inventory:                  inventoryCopy,
-		ToolWear:                   toolWearCopy,
-		GarmentWear:                garmentWearCopy,
-		WornSpares:                 cloneWornSpares(a.WornSpares),
-		BoughtFrom:                 maps.Clone(a.BoughtFrom),
+		Goods:                      a.Goods.Clone(),
 		Wearing:                    append([]ItemKind(nil), a.Wearing...),
 		FamiliarOf:                 a.FamiliarOf,
 		LanternLitUntil:            a.LanternLitUntil,

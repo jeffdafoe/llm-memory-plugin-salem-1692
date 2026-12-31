@@ -175,7 +175,7 @@ func UseItem(actorID ActorID, kind ItemKind, action string, now time.Time) Comma
 				return nil, err
 			}
 			def := w.ItemKinds[kind]
-			if a.Inventory[kind] <= 0 || def == nil {
+			if a.Goods.Count(kind) <= 0 || def == nil {
 				return nil, refuseItemAction("You are not carrying that.")
 			}
 			if !slices.Contains(ItemActions(def, a.PackState().WithCamp(w.VillageObjects, a.ID), now), action) {
@@ -212,7 +212,7 @@ func dropUnheldWearing(a *Actor) {
 	if len(a.Wearing) == 0 {
 		return
 	}
-	a.Wearing = slices.DeleteFunc(a.Wearing, func(k ItemKind) bool { return a.Inventory[k] <= 0 })
+	a.Wearing = slices.DeleteFunc(a.Wearing, func(k ItemKind) bool { return a.Goods.Count(k) <= 0 })
 	if len(a.Wearing) == 0 {
 		a.Wearing = nil
 	}

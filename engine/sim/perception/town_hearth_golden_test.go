@@ -18,7 +18,7 @@ func constableByTheTownsFire(pile int, change func(*sim.Snapshot, *sim.ActorSnap
 		Kind: sim.KindNPCStateful, DisplayName: "Constable Gideon Marsh", Role: "constable", State: sim.StateIdle,
 		Pos: sim.WorldPos{X: 560, Y: -1488}.Tile(), InsideStructureID: "meeting_house", WorkStructureID: "meeting_house",
 		ScheduleStartMin: &start, ScheduleEndMin: &end, Coins: 15,
-		Needs: map[sim.NeedKey]int{}, Inventory: map[sim.ItemKind]int{}, AttributeSlugs: []string{sim.AttrConstable},
+		Needs: map[sim.NeedKey]int{}, AttributeSlugs: []string{sim.AttrConstable},
 	}
 	snap := &sim.Snapshot{
 		PublishedAt: hearthClock, LocalDateUTC: hearthClock, LocalMinuteOfDay: &now, NeedThresholds: sim.NeedThresholds{}, Assets: emptyAssetSet,
@@ -72,7 +72,7 @@ func TestTownHearth_WhenItIsSaid(t *testing.T) {
 			s.Environment.Weather = sim.WeatherStorm
 		}, true, true},
 		{"a bare pile", 0, nil, true, false},
-		{"a bare pile, wood of his own", 0, func(_ *sim.Snapshot, a *sim.ActorSnapshot) { a.Inventory["firewood"] = 5 }, true, false},
+		{"a bare pile, wood of his own", 0, func(_ *sim.Snapshot, a *sim.ActorSnapshot) { a.Goods.Set("firewood", 5) }, true, false},
 		{"it burns well", 4, func(s *sim.Snapshot, _ *sim.ActorSnapshot) {
 			s.VillageObjects["meeting_house"].HearthLitUntil = hearthClock.Add(2 * time.Hour)
 		}, false, false},
