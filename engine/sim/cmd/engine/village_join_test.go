@@ -189,7 +189,7 @@ func TestAVillageJoinsByItsAddress(t *testing.T) {
 	if m := state(villagelink.None); m.Unconfirmed != "" {
 		t.Errorf("after it left: %+v", m)
 	}
-	// The engine empties the setting just after the state.
+	// The engine empties the setting just after the state, and that is no change of the link.
 	beverly.until("the empty setting", func(villagelink.Status) bool { return setting() == "" })
 	if why := ask(beverly, func(w *sim.World) (error, error) { return w.JourneyTo(salem.id), nil }); why == nil {
 		t.Error("somebody can go there after that")
@@ -202,19 +202,21 @@ func TestAVillageJoinsByItsAddress(t *testing.T) {
 }
 
 // The setting follows the file (C6), and a village that only has the setting has lost its key
-// (C5, C7: a copy of the database that starts elsewhere).
+// (C5, C7: a copy of the database that starts elsewhere). An engine that dies after the village has
+// left, and before the next save, has the old setting in its database.
 func TestTheSettingFollowsTheFile(t *testing.T) {
 	const here, before = "wss://world.example.com/link", "wss://old.example.com/link"
 	for what, tc := range map[string]struct {
-		file          bool
+		file          villagelink.State // "": there is none
 		setting, want string
 		state         villagelink.State
 	}{
-		"nothing":                     {false, "", "", villagelink.None},
-		"both":                        {true, here, here, villagelink.Joined},
-		"an older database":           {true, before, here, villagelink.Joined},
-		"a database from before that": {true, "", here, villagelink.Joined},
-		"no file":                     {false, here, here, villagelink.Lost},
+		"nothing":                     {"", "", "", villagelink.None},
+		"both":                        {villagelink.Joined, here, here, villagelink.Joined},
+		"an older database":           {villagelink.Joined, before, here, villagelink.Joined},
+		"a database from before that": {villagelink.Joined, "", here, villagelink.Joined},
+		"no file":                     {"", here, here, villagelink.Lost},
+		"left after the last save":    {villagelink.None, here, "", villagelink.None},
 	} {
 		repo, _ := mem.NewRepository()
 		world, err := sim.LoadWorld(t.Context(), repo)
@@ -223,8 +225,13 @@ func TestTheSettingFollowsTheFile(t *testing.T) {
 		}
 		world.Settings.CoordinatorAddress = tc.setting
 		way := villagelink.Config{StateDir: t.TempDir()}
-		if tc.file {
+		switch tc.file {
+		case villagelink.Joined:
 			way = linkTo(t, here, wire.NewKey())
+		case villagelink.None:
+			if err := os.WriteFile(filepath.Join(way.StateDir, "coordinator.json"), []byte(`{"state":"none","since":"2026-12-30T12:00:00Z","answer_read":true}`), 0o600); err != nil {
+				t.Fatal(err)
+			}
 		}
 		link := newVillageLink(world, way)
 		if m := link.Membership(); m.State != tc.state || m.Address != tc.want || world.Settings.CoordinatorAddress != tc.want {
