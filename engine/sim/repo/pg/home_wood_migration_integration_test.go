@@ -23,11 +23,12 @@ func TestHomeWoodMigration_Integration(t *testing.T) {
 			('`+fox+`', 31 * 32 + 16, -20 * 32 + 16, '`+south+`', 'Fox Residence', 0, 2, 7, 'wendy'),
 			('`+ellis+`', -7 * 32 + 16, -67 * 32 + 16, '`+south+`', 'Ellis Residence', 0, 2, 7, 'wendy')`,
 		`INSERT INTO village_object (id, x, y, asset_id, display_name, tags, snapshot_gen, placed_by) VALUES ('`+town+`', 720, -1328, '`+basket+`', '', '{town-wood}', 7, 'home')`)
-	execAll(t, f, up)
-	if n := buryingCount(t, f, `SELECT count(*) FROM village_object WHERE id = '`+town+`' AND display_name = 'Town Woodpile' AND loiter_offset_x = 0 AND loiter_offset_y = 1`); n != 1 {
-		t.Error("the town's pile has no name, or no place to stand")
+	for run := 1; run <= 2; run++ {
+		execAll(t, f, up)
+		if n := buryingCount(t, f, `SELECT count(*) FROM village_object WHERE id = '`+town+`' AND display_name = 'Town Woodpile' AND loiter_offset_x = 0 AND loiter_offset_y = 1`); n != 1 {
+			t.Error("the town's pile has no name, or no place to stand, after run", run)
+		}
 	}
-	execAll(t, f, up) // a rerun
 
 	// The wood of a house and the town's share are saved, and come back.
 	execAll(t, f, `INSERT INTO world_state (id, phase) VALUES (1, 'day') ON CONFLICT DO NOTHING`)
