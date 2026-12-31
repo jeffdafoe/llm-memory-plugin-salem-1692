@@ -25,7 +25,7 @@ const TESTS := [
     "_test_the_time",
     "_test_the_sheet_keeps_its_size",
     "_test_a_long_notice_on_a_low_screen",
-    "_test_a_drag_on_the_words",
+    "_test_a_finger_on_the_words",
 ]
 
 var _failures := 0
@@ -227,6 +227,9 @@ func _test_the_seal() -> void:
     var things: Array = range(3).map(func(i: int) -> int: return board.scrolls[i].get_child(0).get_child_count())
     _check("only under a ruling", things, [3, 2, 1])
     board.free()
+    board = _board("Hear ye: the Magistrate has ruled on the matter concerning Anne Walker.")
+    _check("not where the crier tells of one", board.scrolls[0].get_child(0).get_child_count(), 1)
+    board.free()
     _done()
 
 
@@ -282,13 +285,24 @@ func _test_a_long_notice_on_a_low_screen() -> void:
     board.turn(-1)
     board.turn(1)
     _check("turned to again: from its top", board.scrolls[1].scroll_vertical, 0)
+    board.scrolls[1].scroll_vertical = 30
+    board.update_for_object("board", "\n".join([WELL, COW, LONG.repeat(6)]), null, 2)
+    board.update_for_object("board", "\n".join([WELL, LONG.repeat(6)]), null, 2)
+    await _settle()
+    _check("another notice changed, twice: he stays at his place", [board.at, board.scrolls[1].scroll_vertical], [1, 30])
+    root.size = Vector2i(1280, 430)
+    await _settle()
+    _check("resized: too", [board.at, board.scrolls[1].scroll_vertical], [1, 30])
+    board.update_for_object("board", STEW + "\n" + "Another. ".repeat(60), null)
+    await _settle()
+    _check("his was replaced: from the top", [board.at, board.scrolls[1].scroll_vertical], [1, 0])
     board.free()
     root.size = Vector2i(1280, 720)
     _done()
 
 
 ## The words must leave the touches to their scroll, and the notices that do not show too.
-func _test_a_drag_on_the_words() -> void:
+func _test_a_finger_on_the_words() -> void:
     root.size = Vector2i(1280, 420)
     var board := _board("\n".join([STEW, LONG.repeat(6), COW]))
     board.turn(1)
@@ -302,6 +316,23 @@ func _test_a_drag_on_the_words() -> void:
     root.push_input(wheel)
     await _settle()
     _check("over the words: the one that is read scrolls", [board.scrolls[1].scroll_vertical > 0, board.scrolls[2].scroll_vertical], [true, 0])
+    board.scrolls[1].scroll_vertical = 0
+    # As the touch screen's driver sends it.
+    var touch := InputEventScreenTouch.new()
+    touch.position = at
+    touch.pressed = true
+    root.push_input(touch)
+    for i in 5:
+        var move := InputEventScreenDrag.new()
+        move.relative = Vector2(0, -12)
+        move.position = at + Vector2(0, -12 * (i + 1))
+        root.push_input(move)
+        await process_frame
+    _check("a finger on the words scrolls the one that is read, and no other",
+        [board.scrolls[1].scroll_vertical > 0, board.scrolls[0].scroll_vertical, board.scrolls[2].scroll_vertical], [true, 0, 0])
+    touch = touch.duplicate()
+    touch.pressed = false
+    root.push_input(touch)
     for control in board.scrolls[1].get_child(0).find_children("*", "Control", true, false):
         _check("%s takes no touches" % control, control.mouse_filter, Control.MOUSE_FILTER_IGNORE)
     board.free()

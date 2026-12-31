@@ -4865,9 +4865,8 @@ func spawn_structure_bubble(structure_id: String, text: String) -> void:
 ## Generated content was posted on a placement (ZBBS-112 in v1). Fed by the v2
 ## `noticeboard_content_changed` WS frame (ZBBS-HOME-293) via
 ## apply_object_content_changed. The frame carries `id`, `content_text`, and
-## `content_posted_at` (RFC3339) — all populated: the engine emits only on a
-## successful post (empty-after-trim / stale / not-found emit nothing), so this
-## path has no clear/null case. This signal re-emits those values as
+## `content_posted_at` (RFC3339). A board that was cleared comes with an empty
+## `content_text`. This signal re-emits those values as
 ## (object_id, content_text, content_posted_at, pinned) for the notice panel, which
 ## subscribes to keep an open panel live as the crier rotates the board mid-read.
 ## `content_pinned` is how many leading lines are the town's own notices, two lines each.

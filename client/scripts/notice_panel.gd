@@ -29,6 +29,8 @@ var _found: Array = []
 var _text := ""
 var _pinned := 0
 var _posted_at := ""
+## How far down the notice is to be scrolled once it is laid out; -1 when that is done.
+var _to_scroll := -1
 
 
 func _ready() -> void:
@@ -84,7 +86,6 @@ func show_for_object(object_id: String, display_name: String, content_text, cont
     _found = []
     at = 0
     _set_content(content_text, content_posted_at, pinned)
-    scrolls[at].scroll_vertical = 0
     _come_up()
     _fit()
 
@@ -107,20 +108,45 @@ func _set_content(content_text, content_posted_at, pinned: int) -> void:
     _pinned = pinned
     var read = _found[at] if at < _found.size() else null
     _found = notices_of(_text, _pinned)
-    # The reader stays on the same notice, where it is still up.
+    # The reader stays on the same notice and at the same place in it, where it is still up.
+    var down := _scrolled() if read in _found else 0
     if at >= _found.size() or _found[at] != read:
         at = _found.find(read) if read in _found else clampi(at, 0, maxi(_found.size() - 1, 0))
-    _refill()
+    _fill(down)
 
 
+## The screen was turned or resized.
 func _refill() -> void:
+    _fill(_scrolled())
+
+
+func _scrolled() -> int:
+    if _to_scroll >= 0:
+        return _to_scroll
+    return scrolls[at].scroll_vertical if scrolls.has(at) else 0
+
+
+func _fill(down: int) -> void:
     var when := ago(_posted_at, clock.call(), bias.call()) if not _found.is_empty() else ""
     when_label.text = "Posted " + when if when != "" else ""
     when_label.visible = when != ""
     if _redraw_notices():
         for notice in _found if not _found.is_empty() else [[]]:
             notices.add_child(_scroll(scrolls.size(), _notice(notice)))
+        _to_scroll = down
+        _scroll_down()
     _show_notice()
+
+
+## New words have their height, and can be scrolled, only some frames later.
+func _scroll_down() -> void:
+    var scroll: ScrollContainer = scrolls[at]
+    for i in 3:
+        await get_tree().process_frame
+    # Not when it was drawn again meanwhile, or another one was turned to.
+    if _to_scroll >= 0 and is_instance_valid(scroll) and scrolls.get(at) == scroll:
+        scroll.scroll_vertical = _to_scroll
+        _to_scroll = -1
 
 
 func _redraw_notices() -> bool:
@@ -146,7 +172,8 @@ func _notice(lines: Array) -> VBoxContainer:
     box.add_child(_centred(lines[0], 22))
     if lines.size() > 1:
         box.add_child(_centred(lines[1], 19, COLOR_INK, _italic))
-    if RULING in lines[0]:
+    # Only the town's own are pairs: the crier may tell of a ruling too.
+    if lines.size() > 1 and RULING in lines[0]:
         box.add_child(_sealed_rule())
     return box
 
@@ -156,6 +183,7 @@ func turn(way: int) -> void:
     if at + way < 0 or at + way >= _found.size():
         return
     at += way
+    _to_scroll = -1
     scrolls[at].scroll_vertical = 0
     _show_notice()
 
