@@ -212,6 +212,7 @@ func RegisterSummonSubscriber(w *World) {
 	}
 	w.Subscribe(SubscriberFunc(handleSummonArrival))
 	w.Subscribe(SubscriberFunc(handleSummonResponseFade))
+	w.Subscribe(SubscriberFunc(handleOrderMessengerStopped))
 	w.suppressArrivalWarrant = func(a *Actor) bool {
 		return actorInActiveSummonErrand(w, a)
 	}

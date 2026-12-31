@@ -92,7 +92,7 @@ func buildSetBy(snap *sim.Snapshot, sellerID sim.ActorID, seller *sim.ActorSnaps
 	if seller == nil || o.GoodsReadyAt == nil || v.AwaitingMake || len(v.AbsentRecipientNames) == 0 {
 		return nil
 	}
-	s := &SetByView{Carried: sim.OrderIsCarried(o), WordGiven: o.WordGivenAt != nil, Until: keptUntilProse(o.ExpiresAt, snap.PublishedAt, snap.VillageLocation)}
+	s := &SetByView{Carried: sim.OrderIsCarried(snap.ItemKinds, o), WordGiven: o.WordGivenAt != nil, Until: keptUntilProse(o.ExpiresAt, snap.PublishedAt, snap.VillageLocation)}
 	shop, buyer := seller.WorkStructureID, snap.Actors[o.BuyerID]
 	if shop != "" && seller.InsideStructureID == shop && buyer != nil && buyer.InsideStructureID == shop {
 		s.BuyerIn = true
@@ -286,7 +286,7 @@ func renderSendMessenger(b *strings.Builder, orders []OrderView) {
 	does := "takes the goods to the buyer and hands them over"
 	switch {
 	case carried && word:
-		does += " if the order is paid for and for the buyer alone, and otherwise only brings word that it is ready"
+		does += " if the order is paid for, for the buyer alone and no more than he can carry, and otherwise only brings word that it is ready"
 	case word:
 		does = "brings the buyer word that it is ready, and they come for it"
 	}

@@ -4,7 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
-	"slices"
+	"math"
 	"strings"
 	"time"
 )
@@ -25,9 +25,11 @@ import (
 // An armful is ItemKindDef.CarryMax (LLM-1658), and every good can have one: the most of it
 // that a person carries. It counts what is in his pack already, while he is away from his
 // own shop. There nothing is limited: his goods are on the shelf (store.go). So a trip ends
-// when he is back at his own place. It holds for goods that somebody pays with too: then the
-// one who is paid carries them off. It does not hold for what is had on the spot, for a gift,
-// or for a traveler with a cart.
+// when he is back at his own place. But goods that the seller does not have with him, on his
+// own shelf or still to be made, have to be brought from his shop, so an armful is the most of
+// those wherever the buyer stands (LLM-1686). The limit holds for goods that somebody pays with
+// too: then the one who is paid carries them off. It does not hold for what is had on the spot,
+// for a gift, or for a traveler with a cart.
 //
 // The fee is part of what the buyer offers: nobody is charged more than they said. It
 // is left out wherever the engine learns what the goods themselves cost
@@ -69,12 +71,19 @@ type Loads struct {
 	// business that is his.
 	carries func(ActorID) Goods
 	atHome  func(ActorID) bool
+	// spare is how many units of a good a seller has with him to sell: what isCommissionOrder
+	// counts.
+	spare func(ActorID, ItemKind) int
 }
 
 func loadsOfWorld(w *World) Loads {
 	return Loads{
 		carts: w.Environment.Carts, kinds: w.ItemKinds, orders: w.Orders, recipes: w.Recipes,
 		atHome: func(id ActorID) bool { return atOwnShop(w, w.Actors[id]) },
+		spare: func(id ActorID, kind ItemKind) int {
+			units, _ := sellerSpareStock(w, w.Actors[id], kind)
+			return units
+		},
 		carries: func(id ActorID) Goods {
 			if a := w.Actors[id]; a != nil && (ownShop(w, a) == nil || storeOf(w, a) != nil) {
 				return a.Goods
@@ -101,6 +110,13 @@ func LoadsOfSnapshot(snap *Snapshot) Loads {
 	return Loads{
 		carts: snap.Environment.Carts, kinds: snap.ItemKinds, orders: snap.Orders, recipes: snap.Recipes,
 		atHome: func(id ActorID) bool { a := snap.Actors[id]; return a != nil && a.AtOwnShop },
+		spare: func(id ActorID, kind ItemKind) int {
+			a := snap.Actors[id]
+			if a == nil {
+				return 0
+			}
+			return SpareQty(a.Goods, SpokenFor(snap.ItemKinds, snap.Recipes, SnapshotBarterHolder(snap, id, a)), kind)
+		},
 		carries: func(id ActorID) Goods {
 			a := snap.Actors[id]
 			if a == nil {
@@ -173,6 +189,32 @@ func (l Loads) ArmsLeft(id ActorID, kind ItemKind) (units int, ok bool) {
 	return max(units-l.carries(id).Count(kind), 0), true
 }
 
+// toCome reports whether a purchase of units would be an order (isCommissionOrder): the seller
+// does not have them with him, so they come to the buyer from his shop, off the shelf or made
+// there first. Not between two who work at the same place: there they are where they are made.
+func (l Loads) toCome(buyer, seller ActorID, kind ItemKind, units int) bool {
+	if at := l.worksAt(seller); at != "" && at == l.worksAt(buyer) {
+		return false
+	}
+	return CommissionableKind(l.recipes, l.kinds, l.policy(seller), kind) && l.spare(seller, kind) < units
+}
+
+// armsFor is ArmsLeft for a purchase. A buyer in his own shop has a whole armful for goods that
+// are still to come: what is in his pack or on his shelf there is not in the way of them.
+func (l Loads) armsFor(buyer ActorID, kind ItemKind, toCome bool) (units int, ok bool) {
+	if units, ok = l.ArmsLeft(buyer, kind); ok || !toCome || !l.atHome(buyer) {
+		return units, ok
+	}
+	return l.Armful(kind)
+}
+
+// ArmsLeftFor is how many units of kind this buyer can have from this seller without the ox
+// cart, when they ask for more than an armful; ok is false when nothing limits it.
+func (l Loads) ArmsLeftFor(buyer, seller ActorID, kind ItemKind) (units int, ok bool) {
+	armful, _ := l.Armful(kind)
+	return l.armsFor(buyer, kind, l.toCome(buyer, seller, kind, armful+1))
+}
+
 // GatherLoad is how much more of what a store gives somebody can carry off: MaxGatherPerTrip
 // when nothing else limits him.
 func (l Loads) GatherLoad(id ActorID, row *ObjectRefresh) int {
@@ -200,9 +242,10 @@ func (l Loads) OnOrder(buyer ActorID, kind ItemKind) int {
 	return units
 }
 
-// Judge says how units of kind would get from the seller to the buyer.
-func (l Loads) Judge(buyer, seller ActorID, kind ItemKind, units int) LoadVerdict {
-	left, limited := l.ArmsLeft(buyer, kind)
+// Judge says how units of kind would get from the seller to the buyer. toCome: he does
+// not have them with him (Loads.toCome).
+func (l Loads) Judge(buyer, seller ActorID, kind ItemKind, units int, toCome bool) LoadVerdict {
+	left, limited := l.armsFor(buyer, kind, toCome)
 	if !limited {
 		return LoadCarried
 	}
@@ -228,8 +271,13 @@ func (l Loads) JudgeParty(buyer, seller ActorID, kind ItemKind, each int, consum
 	if len(consumers) == 0 {
 		consumers = []ActorID{buyer}
 	}
+	total := math.MaxInt
+	if each <= math.MaxInt/len(consumers) {
+		total = each * len(consumers)
+	}
+	toCome := l.toCome(buyer, seller, kind, total)
 	for _, id := range consumers {
-		verdict := l.Judge(id, seller, kind, each)
+		verdict := l.Judge(id, seller, kind, each, toCome)
 		if id != buyer && (verdict == LoadByCart || verdict == LoadOnOrder) {
 			verdict = LoadTooMuch
 		}
@@ -241,10 +289,11 @@ func (l Loads) JudgeParty(buyer, seller ActorID, kind ItemKind, each int, consum
 }
 
 // tenderFits reports whether the one who is paid can carry off the goods that the buyer
-// pays with. No cart brings those. short is the first good that is too much.
+// pays with. No cart brings those, and none of them is still to come: they are handed over at
+// the deal. short is the first good that is too much.
 func (l Loads) tenderFits(buyer, seller ActorID, payItems []ItemKindQty) (short ItemKind, ok bool) {
 	for _, paid := range payItems {
-		if l.Judge(seller, buyer, paid.Kind, paid.Qty) != LoadCarried {
+		if l.Judge(seller, buyer, paid.Kind, paid.Qty, false) != LoadCarried {
 			return paid.Kind, false
 		}
 	}
@@ -361,8 +410,12 @@ func acceptLoadRefusal(w *World, entry *PayLedgerEntry) error {
 			}
 			continue
 		}
-		if verdict, _ := loads.JudgeParty(entry.BuyerID, entry.SellerID, good.ItemKind, good.Qty, entry.ConsumerIDs); verdict != LoadCarried {
+		switch verdict, _ := loads.JudgeParty(entry.BuyerID, entry.SellerID, good.ItemKind, good.Qty, entry.ConsumerIDs); verdict {
+		case LoadCarried:
+		case LoadArmsFull:
 			return errors.New("with what they carry already, that is more than they can take — decline_pay it.")
+		default:
+			return errors.New("that is more than anybody can carry to them at once — decline_pay it.")
 		}
 	}
 	return nil
@@ -396,7 +449,7 @@ func quoteLoadRefusal(w *World, sellerID, target ActorID, lines []QuoteLine, con
 	loads := loadsOfWorld(w)
 	for _, line := range lines {
 		armful, limited := loads.Armful(line.ItemKind)
-		if !limited || line.Qty <= armful || loads.somebodyTakes(w, sellerID, target, consumerIDs, line.ItemKind) {
+		if !limited || line.Qty <= armful || loads.somebodyTakes(w, sellerID, target, consumerIDs, line.ItemKind, line.Qty) {
 			continue
 		}
 		most := countGood(w.ItemKinds, line.ItemKind, armful)
@@ -417,23 +470,20 @@ func quoteLoadRefusal(w *World, sellerID, target ActorID, lines []QuoteLine, con
 	return nil
 }
 
-// somebodyTakes reports whether nothing limits how much of kind the one a lot is for can take:
-// everybody named to get some, else the target, else anybody that the seller is talking with.
-// A keeper in his own shop buys all that a trader has.
-func (l Loads) somebodyTakes(w *World, sellerID, target ActorID, consumers []ActorID, kind ItemKind) bool {
-	if len(consumers) > 0 {
-		return !slices.ContainsFunc(consumers, func(id ActorID) bool { _, limited := l.ArmsLeft(id, kind); return limited })
-	}
-	if target != "" {
-		_, limited := l.ArmsLeft(target, kind)
-		return !limited
+// somebodyTakes reports whether the one a lot of more than an armful is for can take it without
+// the ox cart: everybody named to get some, else the target, else anybody that the seller is
+// talking with. A keeper in his own shop buys all that a trader has with him.
+func (l Loads) somebodyTakes(w *World, sellerID, target ActorID, consumers []ActorID, kind ItemKind, qty int) bool {
+	if len(consumers) > 0 || target != "" {
+		verdict, _ := l.JudgeParty(target, sellerID, kind, qty, consumers)
+		return verdict == LoadCarried
 	}
 	seller := w.Actors[sellerID]
 	if seller == nil || w.Huddles[seller.CurrentHuddleID] == nil {
 		return false
 	}
 	for id := range w.Huddles[seller.CurrentHuddleID].Members {
-		if _, limited := l.ArmsLeft(id, kind); id != sellerID && !limited {
+		if verdict, _ := l.JudgeParty(id, sellerID, kind, qty, nil); id != sellerID && verdict == LoadCarried {
 			return true
 		}
 	}

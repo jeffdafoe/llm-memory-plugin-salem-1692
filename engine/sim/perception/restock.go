@@ -1688,6 +1688,8 @@ func renderRestocking(b *strings.Builder, v *RestockingView) {
 			}
 			most := it.Load.most(wanted)
 			switch {
+			case v.Pay == PayAvailable && it.Block == copresentBuyToOrder && it.Load.byCart(wanted):
+				renderCoPresentLoadToOrder(b, it.CoPresentSeller, it.ItemLabel, it.kind, it.Load, wanted)
 			case v.Pay == PayAvailable && !it.Block.holdsOff() && it.Load.byCart(wanted):
 				renderCoPresentBuyLoad(b, it.CoPresentSeller, it.ItemLabel, it.kind, it.Load, wanted)
 			case most == 0 && wanted > 0 && !it.Block.holdsOff():
@@ -1698,6 +1700,9 @@ func renderRestocking(b *strings.Builder, v *RestockingView) {
 				// pressing the seller into another no (the live 11-round sage standoff).
 				renderCoPresentBuySoften(b, it.CoPresentSeller, it.ItemLabel, it.Block)
 			case it.Block == copresentBuyToOrder:
+				if v.Pay == PayAvailable && most < wanted {
+					fmt.Fprintf(b, "Order no more than %d at a time, for more cannot be carried. ", most)
+				}
 				renderCoPresentBuyToOrder(b, it.CoPresentSeller, it.ItemLabel, it.kind, v.Pay)
 			case it.SellerStock > 0 && it.SellerStock < headroom && it.SellerStock == most:
 				// He can't cover the whole headroom — cap the ask at what he holds so "qty up to
