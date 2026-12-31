@@ -206,9 +206,12 @@ type MadeField struct {
 // have.
 func loosePlants(w *World, id VillageObjectID) ([]*VillageObject, error) {
 	first := w.VillageObjects[id]
+	if first == nil {
+		return nil, ErrNoLoosePlant
+	}
 	loose := map[VillageObjectID]*VillageObject{}
 	for _, obj := range w.VillageObjects {
-		if first == nil || obj == nil || obj.OwnerActorID != first.OwnerActorID || obj.AttachedTo != "" || slices.ContainsFunc(obj.Tags, func(t string) bool { return strings.HasPrefix(t, FieldTagPrefix) }) {
+		if obj == nil || obj.OwnerActorID != first.OwnerActorID || obj.AttachedTo != "" || slices.ContainsFunc(obj.Tags, func(t string) bool { return strings.HasPrefix(t, FieldTagPrefix) }) {
 			continue
 		}
 		if _, ok := cropOfPlant(obj.AssetID); ok {
@@ -220,8 +223,11 @@ func loosePlants(w *World, id VillageObjectID) ([]*VillageObject, error) {
 	}
 	delete(loose, id)
 	found := []*VillageObject{first}
-	for i := 0; i < len(found) && len(found) <= MaxFieldPlants; i++ { // found grows meanwhile
+	for i := 0; i < len(found); i++ { // found grows meanwhile
 		for other, obj := range loose {
+			if len(found) > MaxFieldPlants {
+				return found, nil // too many, whatever else there is
+			}
 			if math.Abs(obj.Pos.X-found[i].Pos.X) <= plantReach && math.Abs(obj.Pos.Y-found[i].Pos.Y) <= plantReach {
 				found = append(found, obj)
 				delete(loose, other)

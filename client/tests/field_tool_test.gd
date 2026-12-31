@@ -364,6 +364,9 @@ func _test_a_part_with_another_crop() -> void:
     _check("nobody for all three", _tool._farmer_note.text, "Nobody in the village harvests wheat, carrots and corn.")
     _tool._crop_row.get_child(1).pressed.emit()
     _check("carrots are no part of carrots", _tool._beds.map(func(one): return one["crop"]), ["corn"])
+    _tool._beds = [{"crop": "corn", "rect": Rect2i(3, 4, 6, 6)}, {"crop": "wheat", "rect": Rect2i(5, 5, 6, 2)}, {"crop": "wheat", "rect": Rect2i(10, 9, 2, 2)}]
+    _tool._crop_row.get_child(0).pressed.emit()
+    _check("wheat over the corn stays wheat", _tool._beds.map(func(one): return [one["crop"], one["rect"].position.x]), [["corn", 3], ["wheat", 5]])
     _tool._timer.stop()
     _tool.close()
     _answers = [_options()]

@@ -287,8 +287,7 @@ func _show_choices() -> void:
         var crop := str(one["crop"])
         var button := _button(_crop_row, str(one["name"]), func() -> void:
             _crop = crop
-            # A part with the crop of all the field is none any more.
-            _beds = _beds.filter(func(bed): return bed["crop"] != crop)
+            _drop_beds_of(crop)
             _bed_crop = ""
             _show_beds()
             _show_choices()
@@ -333,6 +332,15 @@ func _crop_name(crop: String) -> String:
         if str(one["crop"]) == crop:
             return str(one["name"])
     return crop
+
+## A part with the crop of all the field is none any more. One that lies over an earlier part
+## stays, or that one would come out from under it.
+func _drop_beds_of(crop: String) -> void:
+    var kept: Array = []
+    for bed in _beds:
+        if bed["crop"] != crop or kept.any(func(one): return one["rect"].intersects(bed["rect"])):
+            kept.append(bed)
+    _beds = kept
 
 ## The next press on the ground begins a part with this crop. "" is none after all.
 func _begin_bed(crop: String) -> void:
