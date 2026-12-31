@@ -3,11 +3,16 @@ package sim
 import "math"
 
 // recordVisitorProvenance keeps VisitorState.ReceivedFrom (LLM-875) for one
-// goods move of qty units of kind from `from` to `to`. Every place goods change
-// hands between two actors calls it after the move has committed (both
-// inventories already updated): transferItem and the pay_items leg of
-// commitPayTransfer. The consume-now settlements, which split one departure
-// between an eater and the buyer's pack, use recordConsumeNowProvenance.
+// goods move of qty units of kind from `from` to `to`. Call it when the goods have
+// moved, out of the one pack and into the other: transferUnits does. Where the two
+// halves of a move are apart, each half is recorded at its own time, with
+// recordVisitorGave and recordVisitorGot: the pay_items leg of commitPayTransfer.
+// The consume-now settlements, which split one departure between an eater and the
+// buyer's pack, use recordConsumeNowProvenance.
+//
+// A wage in goods is not recorded. A worker is never a traveler, so a wage adds nothing
+// to a trader's pack. What a trader pays out as a wage lowers his rows only when the
+// next goods of the kind arrive, by the clamp below.
 //
 // A resident→visitor move credits the visitor's row for that resident; a
 // visitor→resident move debits the same row (floor 0, delete-on-zero), so a
@@ -23,20 +28,33 @@ import "math"
 // the pack from anyone would read back to Josiah as "the same five he had off
 // you" (code_review).
 func recordVisitorProvenance(from, to *Actor, kind ItemKind, qty int) {
-	if from == nil || to == nil || qty <= 0 || from.ID == to.ID {
+	recordVisitorGave(from, to, kind, qty)
+	recordVisitorGot(from, to, kind, qty)
+}
+
+// recordVisitorGave is the half of recordVisitorProvenance for a visitor who gives.
+// Call it when the units have left his pack, and before anything else of the kind
+// comes in: the clamp reads what he has left.
+func recordVisitorGave(from, to *Actor, kind ItemKind, qty int) {
+	if from == nil || to == nil || qty <= 0 || from.ID == to.ID || from.VisitorState == nil {
 		return
 	}
-	if from.VisitorState != nil {
-		if to.VisitorState == nil {
-			debitVisitorProvenance(from.VisitorState, to.ID, kind, qty)
-		}
-		clampVisitorProvenance(from.VisitorState, kind, from.Goods.Count(kind))
+	if to.VisitorState == nil {
+		debitVisitorProvenance(from.VisitorState, to.ID, kind, qty)
 	}
-	if to.VisitorState != nil {
-		clampVisitorProvenance(to.VisitorState, kind, to.Goods.Count(kind)-qty)
-		if from.VisitorState == nil {
-			creditVisitorProvenance(to.VisitorState, from.ID, kind, qty)
-		}
+	clampVisitorProvenance(from.VisitorState, kind, from.Goods.Count(kind))
+}
+
+// recordVisitorGot is the half for a visitor who receives. Call it when the units are
+// in his pack: what he held before is the count now less qty, so a call before that
+// cuts what he had off others (LLM-1687).
+func recordVisitorGot(from, to *Actor, kind ItemKind, qty int) {
+	if from == nil || to == nil || qty <= 0 || from.ID == to.ID || to.VisitorState == nil {
+		return
+	}
+	clampVisitorProvenance(to.VisitorState, kind, to.Goods.Count(kind)-qty)
+	if from.VisitorState == nil {
+		creditVisitorProvenance(to.VisitorState, from.ID, kind, qty)
 	}
 }
 
