@@ -344,7 +344,7 @@ func (v *fakeVillage) getsRefusal(id, reason string) {
 func TestWhoGetsNoConnection(t *testing.T) {
 	t.Parallel()
 	s := startService(t, nil)
-	s.connect("Salem")
+	salem := s.connect("Salem")
 	s.change(func() (string, error) { return s.store.Revoke(t.Context(), "Lynn") })
 	with := func(name, id, header, value string) http.Header {
 		h := s.header(name, id)
@@ -366,13 +366,15 @@ func TestWhoGetsNoConnection(t *testing.T) {
 		"no report":              {with("Beverly", beverlyID, wire.HeaderReport, ""), wire.BadRequest},
 		"the id of a neighbor":   {s.header("Beverly", salemID), wire.AnotherID},
 		"another id than before": {s.header("Salem", lynnID), wire.AnotherID},
+		"Salem without its key":  {with("Salem", salemID, "Authorization", "Bearer "+wire.NewKey()), wire.WrongKey},
 	} {
 		if _, got := s.dial(tc.header); got != tc.want {
 			t.Errorf("%s: %q, want %q", what, got, tc.want)
 		}
 	}
-	// Nothing of this kept Beverly out.
+	// Nothing of this kept Beverly out, and nobody has pushed Salem out.
 	s.connect("Beverly")
+	salem.untilOpen("Beverly")
 }
 
 func TestAMessageArrives(t *testing.T) {
@@ -669,6 +671,74 @@ func TestADeadConnectionGivesWay(t *testing.T) {
 	salem := s.connect("Salem")
 	salem.untilOpen("Beverly")
 	beverly.until("a new session", func() bool { r := beverly.roads["Salem"]; return r.Open && r.Session != first.Session })
+}
+
+// The same village comes twice at the same moment, and then again before anything else has
+// happened with its new connection. The service is held at each of these places.
+func TestALoginKeepsOthersOutOnlyUntilItIsConnected(t *testing.T) {
+	t.Parallel()
+	s := startService(t, func(l *limits) { l.probe, l.ping = 100*time.Millisecond, time.Hour })
+	if _, refused := s.dial(s.header("Salem", salemID)); refused != "" { // dead: nobody reads it
+		t.Fatal(refused)
+	}
+	s.eventually("the first login is over", func() bool {
+		s.hub.mu.Lock()
+		defer s.hub.mu.Unlock()
+		for _, v := range s.hub.villages {
+			if v.Name == "Salem" {
+				return v.link != nil && !v.deciding
+			}
+		}
+		return false
+	})
+	done := make(chan struct{})
+	held := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		defer close(done)
+		in, refusal := s.check(r)
+		if refusal != nil {
+			t.Errorf("%+v", refusal)
+			return
+		}
+		if _, got := s.dial(s.header("Salem", salemID)); got != wire.InUse {
+			t.Errorf("a second one while the first is looked at: %q", got)
+		}
+		l, refusal := s.Server.connect(w, r, in)
+		if l == nil {
+			t.Errorf("the dead connection did not give way: %+v", refusal)
+			return
+		}
+		// Nobody reads this connection either, so it is as dead as the one before.
+		if _, got := s.dial(s.header("Salem", salemID)); got != "" {
+			t.Errorf("it is connected, and the next one is refused: %q", got)
+		}
+	}))
+	defer held.Close()
+	conn, _, err := websocket.Dial(t.Context(), "ws"+strings.TrimPrefix(held.URL, "http"), &websocket.DialOptions{HTTPHeader: s.header("Salem", salemID)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.CloseNow()
+	<-done
+}
+
+// A good login that is no WebSocket gets no connection, and does not keep the village out.
+func TestALoginWithoutAWebSocket(t *testing.T) {
+	t.Parallel()
+	s := startService(t, nil)
+	r, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "http"+strings.TrimPrefix(s.url, "ws"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.Header = s.header("Salem", salemID)
+	resp, err := http.DefaultClient.Do(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusUpgradeRequired {
+		t.Errorf("status %d", resp.StatusCode)
+	}
+	s.connect("Salem")
 }
 
 // Row D8: the line is cut, and nobody comes again.

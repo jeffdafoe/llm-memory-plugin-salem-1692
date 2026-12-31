@@ -288,6 +288,10 @@ func (s *Server) handleLink(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	l, refusal := s.connect(w, r, in)
+	if l != nil {
+		s.run(l)
+		return
+	}
 	s.hub.mu.Lock()
 	in.village.deciding = false
 	if refusal != nil {
@@ -297,13 +301,11 @@ func (s *Server) handleLink(w http.ResponseWriter, r *http.Request) {
 	if refusal != nil {
 		refuse(w, *refusal)
 	}
-	if l != nil {
-		s.run(l)
-	}
 }
 
 // check does the checks that need only memory. If all is well it marks the village as
-// deciding, and nobody else can log in as this village until the caller takes that back.
+// deciding, and nobody else can log in as this village until connect has made the connection,
+// or until the caller takes that back.
 func (s *Server) check(r *http.Request) (login, *wire.Refusal) {
 	key := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
 	in := login{}
@@ -381,7 +383,8 @@ func (h *hub) refused(v *village, r *wire.Refusal) {
 }
 
 // connect does the checks that take time, and then makes and registers the connection. It
-// returns neither a link nor a refusal when the request has had its answer already.
+// returns neither a link nor a refusal when the request has had its answer already. Without a
+// link the village is still marked as deciding.
 func (s *Server) connect(w http.ResponseWriter, r *http.Request, in login) (*link, *wire.Refusal) {
 	h := s.hub
 	if in.row.VillageID == "" {
@@ -429,6 +432,10 @@ func (s *Server) connect(w http.ResponseWriter, r *http.Request, in login) (*lin
 	}
 	h.pass()
 	v.link = l
+	// In the same step as the link. The neighbors hear of the link now, so a village that has
+	// lost it already and comes again must find a link to ask, and not a login under way. Nobody
+	// may do it later: by then the mark can be that of the next login.
+	v.deciding = false
 	h.diary.happened(eventConnected, v.Name, "", "", "")
 	h.diary.count(v, numConnections, 1)
 	v.VillageID = in.id // an older refresh may have taken it away again
