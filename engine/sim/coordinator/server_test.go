@@ -721,6 +721,26 @@ func TestALoginKeepsOthersOutOnlyUntilItIsConnected(t *testing.T) {
 	<-done
 }
 
+// A good login that is no WebSocket gets no connection, and does not keep the village out.
+func TestALoginWithoutAWebSocket(t *testing.T) {
+	t.Parallel()
+	s := startService(t, nil)
+	r, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "http"+strings.TrimPrefix(s.url, "ws"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.Header = s.header("Salem", salemID)
+	resp, err := http.DefaultClient.Do(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusUpgradeRequired {
+		t.Errorf("status %d", resp.StatusCode)
+	}
+	s.connect("Salem")
+}
+
 // Row D8: the line is cut, and nobody comes again.
 func TestADeadConnectionIsFoundByItsPing(t *testing.T) {
 	t.Parallel()
