@@ -802,6 +802,9 @@ func _select_object(node: Node2D) -> void:
     _add_door_marker(node)
     _add_stand_marker(node)
     _add_loiter_marker(node)
+    _tell_selected(node)
+
+func _tell_selected(node: Node2D) -> void:
     object_selected.emit({
         "asset_id": node.get_meta("asset_id", ""),
         "object_id": node.get_meta("object_id", ""),
@@ -812,6 +815,12 @@ func _select_object(node: Node2D) -> void:
         "entry_policy": node.get_meta("entry_policy", "none"),
         "refreshes": node.get_meta("refreshes", []),
     })
+
+## An object that was placed is selected at once, and the engine gives it its id a moment
+## later. The panel needs the id for all that it changes.
+func on_object_saved(node: Node2D) -> void:
+    if node == selected_object:
+        _tell_selected(node)
 
 func _deselect() -> void:
     if selected_object != null:
@@ -1733,6 +1742,8 @@ func _delete_selected() -> void:
 
 func _delete_words(node: Node2D, nameless: String) -> String:
     var label := str(node.get_meta("display_name", ""))
+    if LookSpots.is_sign(node):
+        return "Delete the sign of the %s? Its connection ends, for the other village too." % (label if label != "" else "road")
     if label == "":
         return "Delete %s? This cannot be undone." % nameless
     return "Delete \"%s\"? This cannot be undone." % label

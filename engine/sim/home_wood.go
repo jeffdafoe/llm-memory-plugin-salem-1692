@@ -312,34 +312,3 @@ func tellHomeFire(w *World, home *VillageObject, rules HomeWoodRules, now time.T
 	home.HomeFireOut = out
 	w.emit(&HomeFireChanged{ObjectID: home.ID, Out: out, At: now})
 }
-
-// TagHomeWood marks a woodpile that shows the wood of the house where its owner lives. It is
-// not attached to the house, because what is attached to a building stands in nobody's way.
-// The minute sweep of regenObjectRefresh draws it, as every pile (yard_stock.go).
-const TagHomeWood = "home-wood"
-
-// homeOfOwner is the house where a woodpile's owner lives, nil without one.
-func homeOfOwner(w *World, owner *Actor) *VillageObject {
-	if owner == nil {
-		return nil
-	}
-	return w.VillageObjects[VillageObjectID(owner.HomeStructureID)]
-}
-
-// homePileShows is what a home's pile is drawn as, in the numbers that the woodpiles' looks
-// go by (3 full, 1 nearly empty, 0 bare, yard_stock.go): full with a quarter of a
-// winter's wood or more, bare with none. A house without wood of its own yet, or with the rule off, is full.
-func homePileShows(w *World, home *VillageObject) int {
-	if home == nil || home.HomeWood == nil || !w.Settings.HomeWoodEnabled {
-		return 3
-	}
-	h := HouseOf(w.VillageObjects, StructureID(home.ID), w.household())
-	winter := winterDays * homeFireDay(homeFireHours(&w.Settings, h), max(w.Settings.HomeFireWinterPercent, 0))
-	switch {
-	case *home.HomeWood <= 0:
-		return 0
-	case *home.HomeWood*4 < winter:
-		return 1
-	}
-	return 3
-}

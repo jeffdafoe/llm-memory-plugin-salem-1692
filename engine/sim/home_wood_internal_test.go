@@ -413,18 +413,3 @@ func TestCloneVillageObject_HasItsOwnWood(t *testing.T) {
 		t.Errorf("the clone's wood went to %d with the world's", *clone.HomeWood)
 	}
 }
-
-func TestHomePileLook(t *testing.T) {
-	w := woodVillage(t)
-	w.VillageObjects["hers"] = &VillageObject{ID: "hers", AssetID: "pile", CurrentState: "empty", OwnerActorID: "elizabeth", Tags: []string{TagHomeWood}}
-	for _, tc := range []struct {
-		wood int
-		want string
-	}{{121 * aDay, "default"}, {121 * aDay / 4, "default"}, {121*aDay/4 - 1, "low"}, {1, "low"}, {0, "empty"}} {
-		putWood(w, "ellis", tc.wood)
-		refreshObjectStockState(w, w.VillageObjects["hers"])
-		if got := w.VillageObjects["hers"].CurrentState; got != tc.want {
-			t.Errorf("with %d the pile looks %q, want %q", tc.wood, got, tc.want)
-		}
-	}
-}

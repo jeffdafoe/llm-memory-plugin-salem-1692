@@ -490,6 +490,7 @@ func _on_authenticated() -> void:
     # re-pull the saved terrain — covers the case where the boot-time
     # _load_terrain ran before the user authenticated.
     _flush_unsaved_terrain_or_reload()
+    world.load_seen_ground()
     # Same for the world read: the boot-time one got a 401 before a fresh
     # login, leaving the season (summer ground), the date refresh and the
     # role's zoom floor unset.
@@ -534,6 +535,7 @@ func _on_ws_reconnected() -> void:
     _camera_to_pc = true
     world.reset_world_state()
     _flush_unsaved_terrain_or_reload()
+    world.load_seen_ground()
     world._load_world_phase()
     if Catalog.loaded:
         world.load_objects()
@@ -1065,9 +1067,17 @@ func _build_ui() -> void:
     editor_panel.delete_fence_run_requested.connect(func(): editor.delete_selected_fence_run())
     editor.field_tool = editor_panel.field_tool
     editor_panel.field_tool.opened.connect(_on_field_tool_opened)
-    for asks in [editor, editor_panel, editor_panel.field_tool]:
+    for asks in [editor, editor_panel, editor_panel.field_tool, editor_panel.connection_tool]:
         asks.asking.connect(_on_editor_asking.bind(asks))
     editor_panel.field_tool.deselect_wanted.connect(func(): editor._deselect())
+    # Add village connection (LLM-1626)
+    var connects: Control = editor_panel.connection_tool
+    connects.place_wanted.connect(func(yes: bool): editor.select_asset_for_placement(connects.ROAD_SIGN if yes else ""))
+    connects.coordinator_wanted.connect(func():
+        if not _another_window_than("coordinator"):
+            coordinator_panel_layer.open())
+    world.object_saved.connect(editor.on_object_saved)
+    world.object_sign_changed.connect(editor_panel.on_sign_changed)
     editor_panel.terrain_mode_toggled.connect(_on_terrain_mode_toggled)
     editor_panel.terrain_type_selected.connect(_on_terrain_type_selected)
     editor_panel.owner_changed.connect(_on_owner_changed)
@@ -1207,6 +1217,7 @@ func _on_edit_toggled(active: bool) -> void:
     # A school's home shows only in the editor (LLM-1269).
     world.roaming_fish.editing = active
     world.village_edge.set_editing(active)
+    world.seen_ground.set_editing(active)
     if top_bar != null:
         top_bar.set_cursor_tile_visible(active)
     if active:
@@ -1283,10 +1294,13 @@ func _show_login_screen(message: String) -> void:
         top_bar.visible = false
     if editor_panel != null:
         editor_panel.visible = false
+        editor_panel.connection_tool.forget()
     editor.active = false
     camera.editor_active = false
     world.roaming_fish.editing = false
     world.village_edge.set_editing(false)
+    world.seen_ground.set_editing(false)
+    world.forget_seen_ground()
     _put_out_loading_lamp()
     if login_screen != null:
         login_screen.modulate = Color(1, 1, 1, 1)
@@ -1801,7 +1815,7 @@ func _spend_cached_item(item_kind: String) -> void:
 ##   - Click landed on open ground → send {target_x, target_y}. Walk to
 ##     the tile, no inside flip. Same as before structure routing.
 ##
-## World coordinates come from world.get_global_mouse_position so camera
+## World coordinates come from the canvas transform so camera
 ## pan / zoom are baked in. Lazy-create the HTTPRequest so we don't
 ## allocate one until the player actually clicks.
 func _post_pc_move_to_screen(screen_pos: Vector2, repair_probed: bool = false) -> void:
@@ -1908,8 +1922,10 @@ func _post_pc_move_to_screen(screen_pos: Vector2, repair_probed: bool = false) -
             })
     else:
         # Empty-ground click → walk to that tile.
-        var world_pos: Vector2 = world.get_global_mouse_position()
+        var world_pos: Vector2 = world.get_viewport().get_canvas_transform().affine_inverse() * screen_pos
         var tile: Vector2i = VillageApi.world_to_tile(world_pos)
+        if world.is_dark(world_pos):
+            _pc_move_purpose = "dark"
         payload = JSON.stringify({
             "destination": {"kind": "position", "position": {"x": tile.x, "y": tile.y}},
         })
@@ -1946,7 +1962,11 @@ func _ensure_pc_http_move() -> void:
             # A walk-out that waited for this answer goes next (LLM-787).
             call_deferred("_send_queued_leave")
             if c < 200 or c >= 300:
-                _tell_refused_walk(b)
+                # Of a place in the dark nobody hears what stands there (LLM-1693).
+                if _pc_move_purpose == "dark" and c == 422:
+                    Toast.notice("You cannot see a way there.")
+                else:
+                    _tell_refused_walk(b)
                 # Server rejected the move. Roll back any side-effects
                 # the in-flight click set up — today the only one is the
                 # ZBBS-112 pending-notice flag. Without this, a 4xx/5xx
@@ -2846,6 +2866,7 @@ func _on_editor_mode_changed(mode) -> void:
         return
     if mode != editor.Mode.FIELD:
         editor_panel.field_tool.close()
+    editor_panel.connection_tool.set_placing(mode == editor.Mode.PLACE and editor.selected_asset_id == editor_panel.connection_tool.ROAD_SIGN)
     # When editor exits place mode (escape, right-click), clear catalog selection
     if mode == editor.Mode.SELECT:
         editor_panel.clear_catalog_selection()

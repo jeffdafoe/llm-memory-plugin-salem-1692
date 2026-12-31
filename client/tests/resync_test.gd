@@ -175,12 +175,16 @@ class QuietWorld extends Node2D:
     var placed_npcs := {}
     var terrain_saver := QuietSaver.new()
     var rebuilds := 0
+    var seen_asked := 0
 
     func reset_world_state() -> void:
         rebuilds += 1
 
     func reload_terrain() -> void:
         pass
+
+    func load_seen_ground() -> void:
+        seen_asked += 1
 
     func load_objects() -> void:
         pass
@@ -237,6 +241,7 @@ func _test_view_goes_to_the_player_after_a_rebuild() -> void:
 
     main._on_ws_reconnected()
     _check("the village is rebuilt and the player asked for", [world.rebuilds, main.refetches], [1, 1])
+    _check("and what ground he has seen", world.seen_asked, 1)
     main._on_pc_me_completed(HTTPRequest.RESULT_SUCCESS, 502, PackedStringArray(), PackedByteArray())
     _check("the view waits for a good answer", camera.went_to, [first] as Array[Vector2])
     answer.call()

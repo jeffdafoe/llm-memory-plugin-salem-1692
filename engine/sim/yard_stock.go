@@ -118,9 +118,6 @@ func refreshObjectStockState(w *World, obj *VillageObject) {
 		}
 		held = GoodsOf(map[ItemKind]int{FirewoodItemKind: n})
 	}
-	if obj.HasTag(TagHomeWood) {
-		held = GoodsOf(map[ItemKind]int{FirewoodItemKind: homePileShows(w, homeOfOwner(w, owner))}) // a house's (LLM-1581)
-	}
 	if state := stockState(asset, held, func(item ItemKind, n int) StockTier { return ownStockTier(w, owner, item, n) }); state != "" && state != obj.CurrentState {
 		setVillageObjectStateInline(w, obj, state)
 	}
