@@ -27,7 +27,7 @@ DECLARE
 BEGIN
     INSERT INTO llm1581_pile VALUES
         ('15810000-0000-4000-8000-000000000001', 'e0fcdc80-4595-5f05-928a-eb6235c4f662', 'c56d393e-2702-5b6f-8a8e-dad039277714', -5, -2),   -- Winslade Residence, Woodpile (Saw)
-        ('15810000-0000-4000-8000-000000000002', '2315e78e-45f6-5156-a9fc-b5bf0891e015', '2ff1789a-056e-59d0-ae42-dbb05de88544', -4, 0),   -- Garrick Residence, Woodpile (Axe)
+        ('15810000-0000-4000-8000-000000000002', '2315e78e-45f6-5156-a9fc-b5bf0891e015', '2ff1789a-056e-59d0-ae42-dbb05de88544', 5, -2),   -- Garrick Residence, Woodpile (Axe); west of the house it would shut the ox cart's way north
         ('15810000-0000-4000-8000-000000000003', 'f408836e-a2e2-4f7f-8528-ec40be681a17', 'c56d393e-2702-5b6f-8a8e-dad039277714', -6, 0),   -- Cole Residence, Woodpile (Saw)
         ('15810000-0000-4000-8000-000000000004', '019d9dd2-846d-7648-90ed-0744921c130f', 'c56d393e-2702-5b6f-8a8e-dad039277714', 4, 0),   -- Colby Residence, Woodpile (Saw)
         ('15810000-0000-4000-8000-000000000005', '019d9dd2-cb59-7887-ac76-1f24b3f24baa', '428e05f7-6b48-5930-907c-16a688a4b55c', 6, -2),   -- Walker Residence, Woodpile (Basket)
