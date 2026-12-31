@@ -1,8 +1,8 @@
 package sim
 
 import (
+	"cmp"
 	"iter"
-	"maps"
 	"math"
 	"slices"
 	"time"
@@ -11,7 +11,8 @@ import (
 // goods.go — LLM-1681. What somebody has with him, and the only functions that read or
 // change it. The same type is a pack and the shelf of a shop.
 //
-// Units of one kind are counted and not told apart, but for this:
+// It is a list of things. A thing is some units of one kind that nobody can tell apart: 60 nails
+// are one thing, and a worn axe is one. Units of a kind differ in this:
 //
 //	in use   at most one tool or garment of a kind, with the wear that is left on it
 //	spares   worn ones that are not in use, each with its own wear
@@ -30,21 +31,34 @@ import (
 // The full table, with what each place in the engine does, is in the codebase note
 // shared/notes/codebase/salem-engine-v2/goods.
 
-// Goods is a count for each kind, with what differs between units beside it. The zero value
-// is an empty pack. No other file may name its fields (TestGoods_OneDoor): LLM-1682 puts
-// something else here. Reading takes a copy of the struct, which is five map headers.
+// Goods is what a pack or a shelf holds. The zero value is empty. No other file may name its
+// field (TestGoods_OneDoor).
+//
+// The list is never changed in place: each function that changes a pack gives it a new list. So
+// a copy of the struct is a copy of the pack, and a snapshot costs nothing.
 type Goods struct {
-	// packCount is how many of each kind. A kind with none has no entry.
-	packCount map[ItemKind]int
-	// packTool is the uses left on the tool in use (LLM-330), packGarment the worked minutes
-	// left on the garment in use (LLM-422). A kind is one or the other, never both. No entry
-	// means that none is taken up, or that it is like new.
-	packTool    map[ItemKind]int
-	packGarment map[ItemKind]int
-	// packSpares is the wear left on each worn unit that is not in use (LLM-1192).
-	packSpares map[ItemKind][]int
-	// packBought is who all units of a kind were bought of (LLM-1462).
-	packBought map[ItemKind]Purchase
+	// packThings is ordered by kind, and within a kind by arrival: the oldest first.
+	packThings []thing
+}
+
+// thing is some units of one kind that nobody can tell apart.
+type thing struct {
+	kind ItemKind
+	qty  int
+	// left is the wear left on it, 0 when it is like new. A thing with wear is one unit.
+	left  int
+	inUse bool
+	// garment says that left is worked minutes and not uses of a tool: they have a column each.
+	garment bool
+	bought  Purchase
+}
+
+func (t thing) fresh() bool { return !t.inUse && t.left == 0 }
+func (t thing) spare() bool { return !t.inUse && t.left != 0 }
+
+// alike reports whether nothing tells the units of t and o apart, so that they are one thing.
+func (t thing) alike(o thing) bool {
+	return t.fresh() && o.fresh() && t.kind == o.kind && t.bought.Seller == o.bought.Seller && t.bought.At.Equal(o.bought.At)
 }
 
 // Lot is some units of one kind on their way: out of one pack and not yet in another, or with
@@ -66,36 +80,137 @@ type StoredGood struct {
 	Bought      Purchase `json:"bought,omitzero"`
 }
 
+// --- The list ---
+
+// run is the things of kind, to be read only.
+func (g Goods) run(kind ItemKind) []thing {
+	from, _ := slices.BinarySearchFunc(g.packThings, kind, func(t thing, kind ItemKind) int { return cmp.Compare(t.kind, kind) })
+	to := from
+	for to < len(g.packThings) && g.packThings[to].kind == kind {
+		to++
+	}
+	return g.packThings[from:to]
+}
+
+// setRun makes a new list in which run stands for the things of kind. Things without a unit are
+// left out, and things that are alike become one.
+func (g *Goods) setRun(kind ItemKind, run []thing) {
+	from, _ := slices.BinarySearchFunc(g.packThings, kind, func(t thing, kind ItemKind) int { return cmp.Compare(t.kind, kind) })
+	to := from + len(g.run(kind))
+	list := make([]thing, 0, len(g.packThings)-(to-from)+len(run))
+	list = append(list, g.packThings[:from]...)
+	for _, t := range run {
+		if t.qty == 0 {
+			continue
+		}
+		if i := slices.IndexFunc(list[from:], t.alike); i >= 0 {
+			list[from+i].qty += t.qty
+		} else {
+			list = append(list, t)
+		}
+	}
+	g.packThings = append(list, g.packThings[to:]...)
+}
+
+// arrive puts things of one kind behind those that are there. The seller is known for all units
+// of a kind together, or not at all (bought_from.go).
+func (g *Goods) arrive(kind ItemKind, things []thing) {
+	run := slices.Concat(g.run(kind), things)
+	seller, at := run[0].bought.Seller, run[0].bought.At
+	for _, t := range run {
+		if t.bought.Seller != seller {
+			seller = ""
+		}
+		if !t.bought.At.Equal(at) {
+			at = time.Time{}
+		}
+	}
+	if seller == "" {
+		at = time.Time{}
+	}
+	for i := range run {
+		run[i].bought = Purchase{Seller: seller, At: at}
+	}
+	g.setRun(kind, run)
+}
+
+// remove takes n units of kind off the list and returns them: the worn spares first or the fresh
+// ones first, and the one in use last. Of the spares the last one goes first, and of the fresh
+// ones the oldest. There must be n units.
+func (g *Goods) remove(kind ItemKind, n int, sparesFirst bool) []thing {
+	stay := slices.Clone(g.run(kind))
+	var fresh, spares, inUse []thing
+	part := func(i int) thing {
+		t := stay[i]
+		t.qty = min(t.qty, n)
+		stay[i].qty -= t.qty
+		n -= t.qty
+		return t
+	}
+	takeSpares := func() {
+		for i := len(stay) - 1; i >= 0 && n > 0; i-- {
+			if stay[i].spare() {
+				spares = append(spares, part(i))
+			}
+		}
+		slices.Reverse(spares) // in the order in which they came
+	}
+	if sparesFirst {
+		takeSpares()
+	}
+	for i := 0; i < len(stay) && n > 0; i++ {
+		if stay[i].fresh() {
+			fresh = append(fresh, part(i))
+		}
+	}
+	if !sparesFirst {
+		takeSpares()
+	}
+	for i := 0; i < len(stay) && n > 0; i++ {
+		if stay[i].inUse {
+			inUse = append(inUse, part(i))
+		}
+	}
+	g.setRun(kind, stay)
+	return slices.Concat(fresh, spares, inUse)
+}
+
 // --- Reading ---
 
 // Count is how many of kind there are.
-func (g Goods) Count(kind ItemKind) int { return g.packCount[kind] }
+func (g Goods) Count(kind ItemKind) int { return units(g.run(kind)) }
 
-// Len is how many kinds there are.
-func (g Goods) Len() int { return len(g.packCount) }
-
-// Total is how many units there are of all kinds together.
-func (g Goods) Total() int {
+func units(things []thing) int {
 	n := 0
-	for _, qty := range g.packCount {
-		n += qty
+	for i := range things {
+		n += things[i].qty
 	}
 	return n
 }
 
+// Len is how many kinds there are.
+func (g Goods) Len() int {
+	n := 0
+	for range g.Kinds() {
+		n++
+	}
+	return n
+}
+
+// Total is how many units there are of all kinds together.
+func (g Goods) Total() int { return units(g.packThings) }
+
 // Kinds goes through the kinds with their counts, ordered by name. It is an iterator: write
-// `for kind, qty := range g.Kinds()`. The pack may be changed on the way, but the counts are
-// read as the loop comes to them, and a kind that is gone by then is left out.
+// `for kind, qty := range g.Kinds()`. The loop sees the pack as it is when the loop begins, also
+// when the pack is changed on the way.
 func (g Goods) Kinds() iter.Seq2[ItemKind, int] {
 	return func(yield func(ItemKind, int) bool) {
-		var room [32]ItemKind // more than most people carry, so that no loop needs memory for it
-		kinds := room[:0]
-		for kind := range g.packCount {
-			kinds = append(kinds, kind)
-		}
-		slices.Sort(kinds)
-		for _, kind := range kinds {
-			if qty, held := g.packCount[kind]; held && !yield(kind, qty) {
+		for i := 0; i < len(g.packThings); {
+			kind, qty := g.packThings[i].kind, 0
+			for ; i < len(g.packThings) && g.packThings[i].kind == kind; i++ {
+				qty += g.packThings[i].qty
+			}
+			if !yield(kind, qty) {
 				return
 			}
 		}
@@ -105,8 +220,10 @@ func (g Goods) Kinds() iter.Seq2[ItemKind, int] {
 // Counts is a copy of the counts, never nil: for what goes over the wire, and for whoever
 // reckons on with them.
 func (g Goods) Counts() Counts {
-	out := make(Counts, len(g.packCount))
-	maps.Copy(out, g.packCount)
+	out := make(Counts, len(g.packThings))
+	for i := range g.packThings {
+		out[g.packThings[i].kind] += g.packThings[i].qty
+	}
 	return out
 }
 
@@ -123,52 +240,63 @@ type Stock interface{ Count(kind ItemKind) int }
 // Worn is the wear left on the unit of kind in use, 0 when there is none or it is like new,
 // and on each worn spare.
 func (g Goods) Worn(kind ItemKind) (inUse int, spares []int) {
-	return g.inUse(kind), slices.Clone(g.packSpares[kind])
+	for _, t := range g.run(kind) {
+		switch {
+		case t.inUse:
+			inUse = t.left
+		case t.spare():
+			spares = append(spares, t.left)
+		}
+	}
+	return inUse, spares
 }
-
-func (g Goods) inUse(kind ItemKind) int { return g.packTool[kind] + g.packGarment[kind] }
 
 // BoughtOf is who the units of kind were bought of, when that is known of all of them.
 func (g Goods) BoughtOf(kind ItemKind) (Purchase, bool) {
-	p, known := g.packBought[kind]
-	return p, known
+	run := g.run(kind)
+	if len(run) == 0 || run[0].bought.Seller == "" {
+		return Purchase{}, false
+	}
+	return run[0].bought, true
 }
 
 // Row is all that is known of kind.
 func (g Goods) Row(kind ItemKind) StoredGood {
-	return StoredGood{Qty: g.packCount[kind], ToolLeft: g.packTool[kind], GarmentLeft: g.packGarment[kind],
-		Spares: slices.Clone(g.packSpares[kind]), Bought: g.packBought[kind]}
+	row := StoredGood{Qty: g.Count(kind)}
+	row.Bought, _ = g.BoughtOf(kind)
+	_, row.Spares = g.Worn(kind)
+	for _, t := range g.run(kind) {
+		if t.inUse && t.garment {
+			row.GarmentLeft = t.left
+		} else if t.inUse {
+			row.ToolLeft = t.left
+		}
+	}
+	return row
 }
 
 // Rows is all of it by kind, to be written as JSON or compared. It is never nil.
 func (g Goods) Rows() map[ItemKind]StoredGood {
-	rows := make(map[ItemKind]StoredGood, len(g.packCount))
-	for kind := range g.packCount {
+	rows := make(map[ItemKind]StoredGood, len(g.packThings))
+	for kind := range g.Kinds() {
 		rows[kind] = g.Row(kind)
 	}
 	return rows
 }
 
-// Clone is a copy that shares nothing with g.
-func (g Goods) Clone() Goods {
-	return Goods{packCount: maps.Clone(g.packCount), packTool: maps.Clone(g.packTool), packGarment: maps.Clone(g.packGarment),
-		packSpares: cloneWornSpares(g.packSpares), packBought: maps.Clone(g.packBought)}
-}
+// Clone is a copy that no change of g reaches, and it costs nothing: see Goods.
+func (g Goods) Clone() Goods { return g }
 
 // With is g with the counts of more on top, for a question about all that somebody owns. The
-// wear and the sellers are those of g. The caller only reads it: with nothing in more it is g.
+// wear and the sellers are those of g. The caller only reads it.
 func (g Goods) With(more Goods) Goods {
-	if more.Len() == 0 {
-		return g
+	for kind, n := range more.Kinds() {
+		run := g.run(kind)
+		extra := thing{kind: kind, qty: n}
+		extra.bought, _ = g.BoughtOf(kind)
+		g.setRun(kind, append(slices.Clone(run), extra)) // g is a copy: his pack stays as it is
 	}
-	all := g.Clone()
-	if all.packCount == nil {
-		all.packCount = make(map[ItemKind]int, len(more.packCount))
-	}
-	for kind, n := range more.packCount {
-		all.packCount[kind] += n
-	}
-	return all
+	return g
 }
 
 // --- Coming in ---
@@ -179,23 +307,10 @@ func (g *Goods) Add(kind ItemKind, n int) { g.Put(Lot{Kind: kind, Qty: n}) }
 // Put puts in goods that came from somebody else and that he did not buy himself: a gift, a
 // wage, a payment. A worn one arrives as a spare, and the one in use stays in use.
 //
-// Every arrival goes through here, and it forgets who the good was bought of, because units
-// are not told apart. PutBought and PutBack set that again.
+// It forgets who the good was bought of.
 func (g *Goods) Put(lot Lot) {
-	if lot.Qty <= 0 {
-		return
-	}
-	if g.packCount == nil {
-		g.packCount = make(map[ItemKind]int)
-	}
-	g.packCount[lot.Kind] += lot.Qty
-	delete(g.packBought, lot.Kind)
-	if worn := lot.Worn[:min(len(lot.Worn), lot.Qty)]; len(worn) > 0 {
-		if g.packSpares == nil {
-			g.packSpares = make(map[ItemKind][]int)
-		}
-		g.packSpares[lot.Kind] = append(g.packSpares[lot.Kind], worn...)
-	}
+	lot.Bought = Purchase{}
+	g.PutBack(lot)
 }
 
 // PutBought is Put for goods that he bought himself of seller at the time at. With no seller
@@ -210,26 +325,18 @@ func (g *Goods) PutBought(lot Lot, seller string, at time.Time) {
 
 // PutBack is Put for goods that come with a record of who they were bought of: a purchase, or
 // his own goods that come back to him from a journey or the shelf. The record holds only if it
-// is true of every unit he then has.
+// is true of every unit he then has. Every arrival goes through here.
 func (g *Goods) PutBack(lot Lot) {
-	// Read before Put, which forgets the entry.
-	before, known := g.packBought[lot.Kind]
-	hadNone := g.packCount[lot.Kind] <= 0
-	g.Put(lot)
-	bought := lot.Bought
-	if lot.Qty <= 0 || bought.Seller == "" {
+	if lot.Qty <= 0 {
 		return
 	}
-	if !hadNone && (!known || before.Seller != bought.Seller) {
-		return // some of what he holds came from elsewhere
+	worn := lot.Worn[:min(len(lot.Worn), lot.Qty)]
+	things := make([]thing, 0, len(worn)+1)
+	things = append(things, thing{kind: lot.Kind, qty: lot.Qty - len(worn), bought: lot.Bought})
+	for _, left := range worn {
+		things = append(things, thing{kind: lot.Kind, qty: 1, left: left, bought: lot.Bought})
 	}
-	if !hadNone && !before.At.Equal(bought.At) {
-		bought.At = time.Time{}
-	}
-	if g.packBought == nil {
-		g.packBought = make(map[ItemKind]Purchase)
-	}
-	g.packBought[lot.Kind] = bought
+	g.arrive(lot.Kind, things)
 }
 
 // --- Going out ---
@@ -238,7 +345,7 @@ func (g *Goods) PutBack(lot Lot) {
 // not above 0, it changes nothing and says false.
 
 // has reports whether n units of kind can go.
-func (g Goods) has(kind ItemKind, n int) bool { return n > 0 && g.packCount[kind] >= n }
+func (g Goods) has(kind ItemKind, n int) bool { return n > 0 && g.Count(kind) >= n }
 
 // Take takes out n units, for somebody else or for a journey. Worn spares go first and the one
 // in use last.
@@ -246,18 +353,13 @@ func (g *Goods) Take(kind ItemKind, n int) (Lot, bool) {
 	if !g.has(kind, n) {
 		return Lot{}, false
 	}
-	lot := Lot{Kind: kind, Qty: n, Bought: g.packBought[kind]}
-	if spares := g.packSpares[kind]; len(spares) > 0 {
-		stay := max(len(spares)-n, 0)
-		lot.Worn = slices.Clone(spares[stay:])
-		g.keepSpares(kind, stay)
-	}
-	if n == g.packCount[kind] {
-		if left := g.inUse(kind); left > 0 {
-			lot.Worn = append(lot.Worn, left)
+	lot := Lot{Kind: kind, Qty: n}
+	lot.Bought, _ = g.BoughtOf(kind)
+	for _, t := range g.remove(kind, n, true) {
+		if !t.fresh() {
+			lot.Worn = append(lot.Worn, t.left)
 		}
 	}
-	g.lower(kind, n)
 	return lot, true
 }
 
@@ -268,13 +370,9 @@ func (g *Goods) TakeNew(kind ItemKind, n int) (Lot, bool) {
 	if !g.has(kind, n) {
 		return Lot{}, false
 	}
-	lot := Lot{Kind: kind, Qty: n, Bought: g.packBought[kind]}
-	if fresh := min(g.fresh(kind), n); fresh < n {
-		g.lower(kind, fresh)
-		g.Take(kind, n-fresh)
-	} else {
-		g.lower(kind, n)
-	}
+	lot := Lot{Kind: kind, Qty: n}
+	lot.Bought, _ = g.BoughtOf(kind)
+	g.remove(kind, n, false)
 	return lot, true
 }
 
@@ -284,8 +382,7 @@ func (g *Goods) Spend(kind ItemKind, n int) bool {
 	if !g.has(kind, n) {
 		return false
 	}
-	g.cutSpares(kind, n)
-	g.lower(kind, n)
+	g.remove(kind, n, false)
 	return true
 }
 
@@ -299,87 +396,28 @@ func (g *Goods) MoveTo(to *Goods, kind ItemKind, n int) bool {
 	if g == to {
 		return true
 	}
-	tool, garment := g.packTool[kind], g.packGarment[kind]
-	lot := Lot{Kind: kind, Qty: n, Bought: g.packBought[kind], Worn: g.cutSpares(kind, n)}
-	inUseGoes := n == g.packCount[kind] && tool+garment > 0
-	free := to.inUse(kind) == 0
-	if inUseGoes && !free {
-		lot.Worn = append(lot.Worn, tool+garment)
+	inUse, _ := to.Worn(kind)
+	things := g.remove(kind, n, false)
+	for i := range things {
+		if inUse != 0 {
+			things[i].inUse = false
+		}
 	}
-	g.lower(kind, n)
-	to.PutBack(lot)
-	if inUseGoes && free {
-		to.packTool = setWear(to.packTool, kind, tool)
-		to.packGarment = setWear(to.packGarment, kind, garment)
-	}
+	to.arrive(kind, things)
 	return true
 }
 
 // Set makes it n units: more are fresh and nobody's sale, fewer go as Take takes them. For an
 // operator's hand, and for tests.
 func (g *Goods) Set(kind ItemKind, n int) {
-	switch more := n - g.packCount[kind]; {
+	switch more := n - g.Count(kind); {
 	case n <= 0:
-		g.forget(kind)
+		g.setRun(kind, nil)
 	case more > 0:
 		g.Add(kind, more)
 	case more < 0:
 		g.Take(kind, -more)
 	}
-}
-
-// fresh is how many units are neither in use with wear on them nor worn spares.
-func (g Goods) fresh(kind ItemKind) int {
-	n := g.packCount[kind] - len(g.packSpares[kind])
-	if g.inUse(kind) > 0 {
-		n--
-	}
-	return max(n, 0)
-}
-
-// cutSpares takes out as many worn spares as have to go when n units go and the fresh ones go
-// first, and returns their wear. The count is not changed yet.
-func (g *Goods) cutSpares(kind ItemKind, n int) []int {
-	spares := g.packSpares[kind]
-	stay := g.packCount[kind] - n
-	if g.inUse(kind) > 0 {
-		stay--
-	}
-	if stay = max(stay, 0); len(spares) <= stay {
-		return nil
-	}
-	worn := slices.Clone(spares[stay:])
-	g.keepSpares(kind, stay)
-	return worn
-}
-
-// keepSpares leaves the first n worn spares. The list is cut in place, so a later arrival
-// writes over what is behind it: whoever keeps that part has a copy.
-func (g *Goods) keepSpares(kind ItemKind, n int) {
-	if n == 0 {
-		delete(g.packSpares, kind)
-		return
-	}
-	g.packSpares[kind] = g.packSpares[kind][:n]
-}
-
-// lower takes n off the count, and with the last unit all that was known of the kind, so that
-// the next one starts fresh (LLM-1190).
-func (g *Goods) lower(kind ItemKind, n int) {
-	if n == 0 {
-		return
-	}
-	if g.packCount[kind] -= n; g.packCount[kind] <= 0 {
-		g.forget(kind)
-	}
-}
-
-func (g *Goods) forget(kind ItemKind) {
-	delete(g.packCount, kind)
-	delete(g.packTool, kind)
-	delete(g.packGarment, kind)
-	delete(g.packSpares, kind)
-	delete(g.packBought, kind)
 }
 
 // --- Wear ---
@@ -390,20 +428,26 @@ func (g *Goods) forget(kind ItemKind) {
 // caller has checked that there are at least uses units. It returns the uses left on the tool in
 // use, 0 when none is, and how many were used up.
 func (g *Goods) UseTool(kind ItemKind, durability, uses int) (left, spent int) {
-	left = g.packTool[kind]
-	if left < 0 || left > durability {
-		left = durability
+	run := slices.Clone(g.run(kind))
+	i := slices.IndexFunc(run, func(t thing) bool { return t.inUse })
+	if i >= 0 && (run[i].left < 0 || run[i].left > durability) {
+		run[i].left = durability
 	}
 	for range uses {
-		if left <= 0 {
-			left = g.takeUp(kind, g.packCount[kind]-spent, durability)
+		if i < 0 {
+			if run, i = takeUp(run, durability, false); i < 0 {
+				break // the caller let him use more than he has
+			}
 		}
-		if left--; left == 0 {
+		if run[i].left--; run[i].left == 0 {
+			run[i].qty, i = 0, -1
 			spent++
 		}
 	}
-	g.lower(kind, spent)
-	g.packTool = setWear(g.packTool, kind, left)
+	if i >= 0 {
+		left = run[i].left
+	}
+	g.setRun(kind, run)
 	return left, spent
 }
 
@@ -413,80 +457,63 @@ func (g *Goods) UseTool(kind ItemKind, durability, uses int) (left, spent int) {
 // what a new one has. It returns the minutes left on the one in use, 0 when it is like new or
 // there is none, and how many were worn through.
 func (g *Goods) WearGarment(kind ItemKind, budget, minutes int) (left, spent int) {
-	held := g.packCount[kind]
-	if held <= 0 || budget <= 0 || minutes <= 0 {
-		return g.packGarment[kind], 0
+	run := slices.Clone(g.run(kind))
+	if units(run) <= 0 || budget <= 0 || minutes <= 0 {
+		left, _ = g.Worn(kind)
+		return left, 0
 	}
-	left = g.packGarment[kind]
-	if left <= 0 {
-		left = g.takeUp(kind, held, budget)
+	i := slices.IndexFunc(run, func(t thing) bool { return t.inUse })
+	if i < 0 {
+		run, i = takeUp(run, budget, true)
 	}
-	left = min(left, budget) // a live retune down
-	for minutes > 0 {
-		if minutes < left {
-			left -= minutes
+	run[i].left = min(run[i].left, budget) // a live retune down
+	for minutes > 0 && i >= 0 {
+		if minutes < run[i].left {
+			run[i].left -= minutes
 			break
 		}
-		minutes -= left
+		minutes -= run[i].left
+		run[i].qty = 0
 		spent++
-		if spent >= held {
-			left = 0
-			break
+		run, i = takeUp(run, budget, true)
+	}
+	if i >= 0 {
+		if left = run[i].left; left == budget {
+			run[i].left, run[i].inUse, run[i].garment, left = 0, false, false, 0 // like new
 		}
-		left = g.takeUp(kind, held-spent, budget)
 	}
-	g.lower(kind, spent)
-	if left == budget {
-		left = 0 // like new: no entry
-	}
-	g.packGarment = setWear(g.packGarment, kind, left)
+	g.setRun(kind, run)
 	return left, spent
 }
 
-// takeUp puts the next unit of a tool or garment in use and returns the wear left on it. held
-// is how many units there are and full the wear of a new one. A worn spare is taken up only
-// when no fresh unit is left.
-func (g *Goods) takeUp(kind ItemKind, held, full int) int {
-	spares := g.packSpares[kind]
-	if len(spares) == 0 || len(spares) < held {
-		return full
+// takeUp puts the next unit of a tool or garment in use, and returns the things and the place of
+// that one among them, -1 when there is none. full is the wear of a new one. A worn spare is
+// taken up only when no fresh unit is left.
+func takeUp(run []thing, full int, garment bool) ([]thing, int) {
+	for i := range run {
+		if run[i].fresh() && run[i].qty > 0 {
+			one := run[i]
+			one.qty, one.left, one.inUse, one.garment = 1, full, true, garment
+			run[i].qty--
+			return append(run, one), len(run)
+		}
 	}
-	last := len(spares) - 1
-	left := min(spares[last], full)
-	g.keepSpares(kind, last)
-	return left
+	for i := len(run) - 1; i >= 0; i-- {
+		if run[i].spare() && run[i].qty > 0 {
+			run[i].left, run[i].inUse, run[i].garment = min(run[i].left, full), true, garment
+			return run, i
+		}
+	}
+	return run, -1
 }
 
 // Mend makes every garment of kind like new, the one in use and the spares.
 func (g *Goods) Mend(kind ItemKind) {
-	delete(g.packGarment, kind)
-	delete(g.packSpares, kind)
-}
-
-// setWear writes the wear left on the unit in use, and makes the map when it is needed. 0 takes
-// the entry out.
-func setWear(wear map[ItemKind]int, kind ItemKind, left int) map[ItemKind]int {
-	if left <= 0 {
-		delete(wear, kind)
-		return wear
+	run := slices.Clone(g.run(kind))
+	for i := range run {
+		run[i].left, run[i].inUse, run[i].garment = 0, false, false
 	}
-	if wear == nil {
-		wear = make(map[ItemKind]int)
-	}
-	wear[kind] = left
-	return wear
-}
-
-// cloneWornSpares copies the lists too: Take and Put write into them.
-func cloneWornSpares(src map[ItemKind][]int) map[ItemKind][]int {
-	if src == nil {
-		return nil
-	}
-	cp := make(map[ItemKind][]int, len(src))
-	for kind, spares := range src {
-		cp[kind] = slices.Clone(spares)
-	}
-	return cp
+	g.setRun(kind, run)
 }
 
 // --- Loading, saving, and packs made by hand ---
@@ -524,7 +551,6 @@ func (g Goods) WithBought(from map[ItemKind]Purchase) Goods {
 }
 
 func withRows[V any](g Goods, values map[ItemKind]V, set func(*StoredGood, V)) Goods {
-	g = g.Clone()
 	for kind, v := range values {
 		row := g.Row(kind)
 		set(&row, v)
@@ -533,41 +559,27 @@ func withRows[V any](g Goods, values map[ItemKind]V, set func(*StoredGood, V)) G
 	return g
 }
 
-// Restore puts a kind in as it was saved, in place of what is there. It checks nothing, so that
-// a wrong row is seen by the check before the next save and not hidden here.
+// Restore puts a kind in as it was saved, in place of what is there. The count says how many
+// there are: wear for more units than that is left out. A count below 0 and wear below 0 stay,
+// so that the check before the next save sees them.
 func (g *Goods) Restore(kind ItemKind, row StoredGood) {
-	g.forget(kind)
-	if row.Qty == 0 && row.ToolLeft == 0 && row.GarmentLeft == 0 && len(row.Spares) == 0 && row.Bought == (Purchase{}) {
-		return
-	}
-	if g.packCount == nil {
-		g.packCount = make(map[ItemKind]int)
-	}
-	g.packCount[kind] = row.Qty
-	if row.ToolLeft != 0 {
-		if g.packTool == nil {
-			g.packTool = make(map[ItemKind]int)
+	var worn []thing
+	one := thing{kind: kind, qty: 1, bought: row.Bought}
+	if row.ToolLeft != 0 || row.GarmentLeft != 0 {
+		it := one
+		it.inUse, it.garment, it.left = true, row.GarmentLeft != 0, row.ToolLeft
+		if it.garment {
+			it.left = row.GarmentLeft
 		}
-		g.packTool[kind] = row.ToolLeft
+		worn = append(worn, it)
 	}
-	if row.GarmentLeft != 0 {
-		if g.packGarment == nil {
-			g.packGarment = make(map[ItemKind]int)
-		}
-		g.packGarment[kind] = row.GarmentLeft
+	for _, left := range row.Spares {
+		it := one
+		it.left = left
+		worn = append(worn, it)
 	}
-	if len(row.Spares) > 0 {
-		if g.packSpares == nil {
-			g.packSpares = make(map[ItemKind][]int)
-		}
-		g.packSpares[kind] = slices.Clone(row.Spares)
-	}
-	if row.Bought != (Purchase{}) {
-		if g.packBought == nil {
-			g.packBought = make(map[ItemKind]Purchase)
-		}
-		g.packBought[kind] = row.Bought
-	}
+	worn = worn[:min(len(worn), max(row.Qty, 0))]
+	g.setRun(kind, append(worn, thing{kind: kind, qty: row.Qty - len(worn), bought: row.Bought}))
 }
 
 // clampForSave cuts what the columns cannot hold, in the copy that a checkpoint saves, and
@@ -576,16 +588,25 @@ func (g *Goods) Restore(kind ItemKind, row StoredGood) {
 // value, and no entry would make the tool new.
 func (g *Goods) clampForSave(record func(column string, kind ItemKind, was, is int)) {
 	for kind, qty := range g.Kinds() {
-		if c := clampInt(qty, 0, math.MaxInt16); c != qty {
-			record("quantity", kind, qty, c)
-			g.packCount[kind] = c
+		if qty < 0 {
+			record("quantity", kind, qty, 0)
+			g.setRun(kind, nil)
+		} else if qty > math.MaxInt16 {
+			record("quantity", kind, qty, math.MaxInt16)
+			g.remove(kind, qty-math.MaxInt16, false)
 		}
 	}
-	for _, kind := range slices.Sorted(maps.Keys(g.packTool)) {
-		if left := g.packTool[kind]; left < 1 || left > math.MaxInt32 {
-			c := clampInt(left, 1, math.MaxInt32)
-			record("uses_left", kind, left, c)
-			g.packTool[kind] = c
+	for kind := range g.Kinds() {
+		run := slices.Clone(g.run(kind))
+		for i := range run {
+			if !run[i].inUse || run[i].garment {
+				continue
+			}
+			if left := clampInt(run[i].left, 1, math.MaxInt32); left != run[i].left {
+				record("uses_left", kind, run[i].left, left)
+				run[i].left = left
+			}
 		}
+		g.setRun(kind, run)
 	}
 }
