@@ -104,6 +104,7 @@ func quietForCourt(p *Payload) {
 	p.Forage = nil
 	p.WorkClothes = nil
 	p.WardWant = nil
+	p.HomeWood = nil
 	// A wage is paid after the court: it may be the matter itself (LLM-1536).
 	for i := range p.WageDebts {
 		p.WageDebts[i].AtCourt = true
