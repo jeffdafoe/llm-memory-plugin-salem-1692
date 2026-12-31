@@ -39,6 +39,8 @@ go test ./...
 
 `go test -short ./...` leaves out the tests that start PostgreSQL.
 
+On Windows, the tests that start PostgreSQL are slow. `tools/go-test-wsl.sh` runs them in WSL, about twice as fast. Call it from Git Bash with the arguments of `go test`, for example `tools/go-test-wsl.sh ./sim/repo/pg -run Crash`. WSL needs no Go for it.
+
 GitHub runs the same checks on each pull request, and `go tool govulncheck ./...`, which looks for known vulnerabilities (`.github/workflows/go-tests.yml`). Each night it runs the tests once more with `go test -race`.
 
 ## Client

@@ -34,7 +34,6 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"runtime"
 	"sort"
 	"strconv"
 	"strings"
@@ -383,14 +382,15 @@ func stripPsqlMetaCommands(s string) string {
 }
 
 // findMigrationsDir locates the repo's migrations/ directory by walking up
-// from this source file (runtime.Caller) until a sibling "migrations" dir
-// is found. Avoids brittle ../../../../ relative paths.
+// from the package's folder, where go test runs a test, until a sibling
+// "migrations" dir is found. Not from runtime.Caller: that is the path where
+// the test was built, and tools/go-test-wsl.sh builds on Windows and runs in WSL.
 func findMigrationsDir() (string, error) {
-	_, thisFile, _, ok := runtime.Caller(0)
-	if !ok {
-		return "", fmt.Errorf("runtime.Caller failed")
+	start, err := os.Getwd()
+	if err != nil {
+		return "", err
 	}
-	dir := filepath.Dir(thisFile)
+	dir := start
 	for {
 		candidate := filepath.Join(dir, "migrations")
 		if info, err := os.Stat(candidate); err == nil && info.IsDir() {
@@ -398,7 +398,7 @@ func findMigrationsDir() (string, error) {
 		}
 		parent := filepath.Dir(dir)
 		if parent == dir {
-			return "", fmt.Errorf("migrations dir not found walking up from %s", filepath.Dir(thisFile))
+			return "", fmt.Errorf("migrations dir not found walking up from %s", start)
 		}
 		dir = parent
 	}
