@@ -23,7 +23,6 @@ const TESTS := [
     "_test_no_server_and_then_one",
     "_test_under_another_window",
 ]
-const PORT := 18674
 const FOLDER := "res://no-such-folder-%d"
 
 var _checks := 0
@@ -31,6 +30,8 @@ var _failures := 0
 var _completed := {}
 var _current := ""
 var _server := TCPServer.new()
+## Any free port the first time, then the same one: a fixed number fails when another run has it.
+var _port := 0
 var _callers: Array[StreamPeerTCP] = []
 ## What the server answers: the status, what it says it sends, and what it sends.
 var _status := 200
@@ -106,7 +107,8 @@ func _start() -> void:
     _fresh.clear()
     _callers.clear()
     if not _server.is_listening():
-        _check("the test's server listens", _server.listen(PORT, "127.0.0.1"), OK)
+        _check("the test's server listens", _server.listen(_port, "127.0.0.1"), OK)
+        _port = _server.get_local_port()
     var folder := FOLDER % _games
     var path := OS.get_temp_dir().path_join("subgame-window-test-%d.pck" % OS.get_process_id())
     var packer := PCKPacker.new()
@@ -117,7 +119,7 @@ func _start() -> void:
     DirAccess.remove_absolute(path)
     _window = load("res://scripts/subgame_window.gd").new()
     root.add_child(_window)
-    _window.from = "http://127.0.0.1:%d" % PORT
+    _window.from = "http://127.0.0.1:%d" % _port
     _window.folders = {"test": folder}
     _window.made = {"test": {"file": "test-%d.%d.pck" % [_games, OS.get_process_id()], "size": float(_body.size())}}
 
@@ -252,7 +254,7 @@ func _test_no_server_and_then_one() -> void:
     _bring()
     await _wait(func() -> bool: return not _window.bar.visible)
     _check("no line", _says(), [_window.FAILED, false, true])
-    _check("the server is back", _server.listen(PORT, "127.0.0.1"), OK)
+    _check("the server is back", _server.listen(_port, "127.0.0.1"), OK)
     _window.again.pressed.emit()
     _check("trying again", [_window.bar.visible, _window.again.visible], [true, false])
     await _wait(func() -> bool: return _opened > 0)

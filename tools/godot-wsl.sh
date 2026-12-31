@@ -14,11 +14,21 @@
 #
 # import  writes the .godot import cache and new .import sidecars.
 # lint    parses every script in project context (autoloads resolve).
-# tests   every client/tests/*_test.gd, or the ones named. It imports first
-#         when the cache is stale (a fresh checkout, a new class_name, or a
-#         changed non-script file since the last import); the suites load
-#         fonts and sounds and need the class list.
+# tests   every client/tests/*_test.gd, or the ones named, several at a time.
+#         It imports first when the cache is stale (a fresh checkout, a new
+#         class_name, or a changed or deleted file since the last import); the
+#         suites load fonts and sounds and need the class list.
+#         For a checkout under /mnt/<drive> it works in a copy on the WSL
+#         disk, because reading the client through /mnt/c is many times
+#         slower. The copy has an import cache of its own: this mode leaves
+#         the checkout's client/.godot alone, and writes only new .import and
+#         .uid sidecars back to the checkout.
 # --      raw Godot arguments, run from the checkout root.
+#
+# Settings for tests: wsl env NAME=value bash /mnt/c/<checkout>/tools/...
+#   GODOT_WSL_JOBS   suites at a time (default: half the processors, 8 at most)
+#   GODOT_WSL_COPIES where the copies live (default: ~/.cache/godot-wsl). A copy
+#                    whose checkout is gone is deleted by the next tests run.
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -115,8 +125,11 @@ cache_stale_reason() {
             return 0
         fi
     done <<<"$classes"
+    # -cnewer, not -newer: a file in the copy keeps the checkout's modification
+    # time, which can be older than the stamp. Its change time is when it
+    # arrived.
     local newer
-    if ! newer="$(find client -path client/.godot -prune -o -type f ! -name '*.gd' -newer "$STAMP" -print -quit)"; then
+    if ! newer="$(find client -path client/.godot -prune -o -type f ! -name '*.gd' -cnewer "$STAMP" -print -quit)"; then
         echo "could not check client/ for changed files"
         return 0
     fi
@@ -125,6 +138,149 @@ cache_stale_reason() {
         return 0
     fi
     return 1
+}
+
+# What the suites read. One that opens a file elsewhere in the repository needs
+# its folder added here, or it fails in the copy.
+COPY_FOLDERS=(client infrastructure migrations)
+
+# The copy's own folder: lock, checkout (the path it was made from) and tree/.
+# Empty when the suites run in the checkout itself.
+COPY=""
+
+# One "path<TAB>size<TAB>modification time" line for each file of a tree.
+list_files() {
+    (
+        cd "$1" || exit 1
+        find "${COPY_FOLDERS[@]}" \( -path client/.godot -o -path client/dist \) -prune \
+            -o -type f -printf '%p\t%s\t%T@\n' | LC_ALL=C sort
+    )
+}
+
+# Brings the copy up to date: deletes what the checkout no longer has, then
+# copies the files that are new or differ in size or time.
+update_copy() {
+    local tree="${COPY:?}/tree" folder
+    for folder in "${COPY_FOLDERS[@]}"; do
+        mkdir -p "$tree/$folder" || return
+    done
+    # Each step is checked: suites run on half a copy could pass for the wrong
+    # reason.
+    list_files "$ROOT" >"$run/checkout.list" || return
+    list_files "$tree" >"$run/copy.list" || return
+    cut -f1 "$run/checkout.list" | LC_ALL=C sort >"$run/checkout.paths" || return
+    cut -f1 "$run/copy.list" | LC_ALL=C sort >"$run/copy.paths" || return
+    LC_ALL=C comm -13 "$run/checkout.paths" "$run/copy.paths" >"$run/gone" || return
+    LC_ALL=C comm -23 "$run/checkout.list" "$run/copy.list" | cut -f1 >"$run/changed" || return
+    if [ -s "$run/gone" ]; then
+        # The import cache still lists a deleted file, so import again.
+        rm -f -- "${tree:?}/${STAMP:?}" || return
+        (cd "${tree:?}" && xargs -d '\n' rm -f -- <"$run/gone") || return
+    fi
+    if [ -s "$run/changed" ]; then
+        # posix format: the default one cuts modification times to whole
+        # seconds, and every file would differ again next time.
+        tar -C "$ROOT" --format=posix --verbatim-files-from -T "$run/changed" -cf - |
+            tar -C "$tree" -xf - || return
+    fi
+    echo "godot-wsl: copy on the WSL disk: $(wc -l <"$run/changed") files updated, $(wc -l <"$run/gone") deleted"
+}
+
+# After an import in the copy: a sidecar that Godot made for a new file goes to
+# the checkout, where it has to be committed. One that Godot rewrote goes back
+# to what the checkout has, or it would differ, and import again, every time.
+settle_sidecars() {
+    local tree="${COPY:?}/tree" path
+    list_files "$ROOT" >"$run/checkout.list" || return
+    list_files "$tree" >"$run/copy.list" || return
+    LC_ALL=C comm -13 "$run/checkout.list" "$run/copy.list" | cut -f1 |
+        { grep -E '\.(import|uid)$' || [ $? -eq 1 ]; } >"$run/sidecars" || return
+    while IFS= read -r path; do
+        if [ -e "$ROOT/$path" ]; then
+            cp -p "$ROOT/$path" "$tree/$path" || return
+        elif [ -e "$ROOT/${path%.*}" ]; then
+            { cp "$tree/$path" "$ROOT/$path" && touch -r "$ROOT/$path" "$tree/$path"; } || return
+            echo "godot-wsl: new sidecar ${path}"
+        fi
+    done <"$run/sidecars"
+    touch "$STAMP"
+}
+
+# Deletes the copies of checkouts that no longer exist (a removed worktree).
+# Only what this script made: tree/ and the two files beside it.
+delete_old_copies() {
+    local copies="$1" folder
+    for folder in "$copies"/*/; do
+        [ -f "${folder}checkout" ] && [ -f "${folder}lock" ] || continue
+        [ -e "$(cat "${folder}checkout")" ] && continue
+        # -n: a copy that is in use stays.
+        flock -n "${folder}lock" rm -rf -- "${folder:?}tree" || continue
+        rm -f -- "${folder:?}checkout" "${folder:?}lock"
+        rmdir "$folder"
+    done
+}
+
+# Moves a tests run of a checkout on a Windows drive to its copy.
+enter_copy() {
+    [[ "$ROOT" == /mnt/[a-z]/* ]] || return 0
+    local copies="${GODOT_WSL_COPIES:-$HOME/.cache/godot-wsl}" id
+    id="$(basename "$ROOT")-$(printf '%s' "$ROOT" | sha256sum | cut -c1-12)" || return
+    COPY="$copies/$id"
+    mkdir -p "$COPY" || return
+    # One run at a time in a copy: a second one would change the files under
+    # the first one's suites. Descriptor 9 holds the lock until the script ends.
+    exec 9>"$COPY/lock" || return
+    if ! flock -n 9; then
+        echo "godot-wsl: another tests run of this checkout is going, waiting for it"
+        flock 9 || return
+    fi
+    printf '%s' "$ROOT" >"$COPY/checkout" || return
+    delete_old_copies "$copies"
+    update_copy || return
+    cd "$COPY/tree"
+}
+
+# Suites that are running: process id -> name and log.
+declare -A suite_name=() suite_log=()
+run=""
+
+cleanup() {
+    # timeout passes the signal on to its Godot.
+    [ "${#suite_name[@]}" -eq 0 ] || kill "${!suite_name[@]}" 2>/dev/null
+    [ -z "$run" ] || rm -rf -- "${run:?}"
+}
+
+# Each suite has a user:// folder of its own, so that suites side by side
+# cannot read each other's files. 9>&- keeps the copy's lock out of Godot.
+start_suite() {
+    local name="$1" number="$2"
+    mkdir "$run/$number" || exit 2
+    (
+        export XDG_DATA_HOME="$run/$number"
+        exec timeout --kill-after=10s 300 "$GODOT" --headless --path client --script "res://tests/${name}"
+    ) >"$run/$number.log" 2>&1 9>&- &
+    suite_name[$!]="$name"
+    suite_log[$!]="$run/$number.log"
+}
+
+# Waits for the next suite to end and reports it.
+finish_suite() {
+    local pid="" status=0 name
+    wait -n -p pid "${!suite_name[@]}" || status=$?
+    if [ -z "$pid" ]; then
+        echo "godot-wsl: lost track of the running suites" >&2
+        exit 2
+    fi
+    name="${suite_name[$pid]}"
+    log="${suite_log[$pid]}"
+    unset "suite_name[$pid]" "suite_log[$pid]"
+    if scan_log "SCRIPT ERROR" || [ "$status" -ne 0 ]; then
+        echo "FAIL ${name} (exit ${status})"
+        cat "$log"
+        failed=$((failed + 1))
+    else
+        echo "ok   ${name}"
+    fi
 }
 
 mode="${1:-}"
@@ -153,6 +309,25 @@ case "$mode" in
         # Same pass rule as client-tests.yml: a GDScript runtime error aborts
         # only the function it happens in and the run can still exit 0, so a
         # SCRIPT ERROR line fails the suite too.
+        jobs="${GODOT_WSL_JOBS:-}"
+        if [ -z "$jobs" ]; then
+            jobs=$(($(nproc) / 2))
+            [ "$jobs" -ge 1 ] || jobs=1
+            [ "$jobs" -le 8 ] || jobs=8
+        elif ! [[ "$jobs" =~ ^[1-9][0-9]*$ ]]; then
+            echo "godot-wsl: GODOT_WSL_JOBS must be a whole number above 0, not '${jobs}'" >&2
+            exit 2
+        fi
+        trap cleanup EXIT
+        trap 'exit 130' INT TERM HUP
+        if ! run="$(mktemp -d)"; then
+            echo "godot-wsl: mktemp failed" >&2
+            exit 2
+        fi
+        if ! enter_copy; then
+            echo "godot-wsl: could not make the copy on the WSL disk" >&2
+            exit 2
+        fi
         if [ $# -eq 0 ]; then
             shopt -s nullglob
             suites=(client/tests/*_test.gd)
@@ -165,28 +340,25 @@ case "$mode" in
         fi
         if reason="$(cache_stale_reason)"; then
             echo "godot-wsl: importing first (${reason})"
-            new_log
-            if ! run_import >"$log" 2>&1; then
-                cat "$log"
-                rm -f "$log"
+            if ! run_import >"$run/import.log" 2>&1; then
+                cat "$run/import.log"
                 echo "godot-wsl: import failed" >&2
                 exit 2
             fi
-            rm -f "$log"
+            if [ -n "$COPY" ] && ! settle_sidecars; then
+                echo "godot-wsl: could not compare the sidecars with the checkout" >&2
+                exit 2
+            fi
         fi
         failed=0
+        number=0
         for name in "$@"; do
-            new_log
-            status=0
-            run_godot 300 --headless --path client --script "res://tests/${name}" >"$log" 2>&1 || status=$?
-            if scan_log "SCRIPT ERROR" || [ "$status" -ne 0 ]; then
-                echo "FAIL ${name} (exit ${status})"
-                cat "$log"
-                failed=$((failed + 1))
-            else
-                echo "ok   ${name}"
-            fi
-            rm -f "$log"
+            [ "${#suite_name[@]}" -lt "$jobs" ] || finish_suite
+            number=$((number + 1))
+            start_suite "$name" "$number"
+        done
+        while [ "${#suite_name[@]}" -gt 0 ]; do
+            finish_suite
         done
         echo "tests: $# suites, ${failed} failed"
         [ "$failed" -eq 0 ]
