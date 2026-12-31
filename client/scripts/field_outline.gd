@@ -103,7 +103,16 @@ func show_plan(parts: Array, earth: Array, bad: Array, scale_of: Callable) -> vo
     queue_redraw()
 
 
+## The plan goes along with the outline while the field is moved, until the engine has a new one.
+func slide(by: Vector2i) -> void:
+    _parts.position = Vector2(by * TILE)
+    _earth = []
+    _bad = []
+    queue_redraw()
+
+
 func clear_plan() -> void:
+    _parts.position = Vector2.ZERO
     _earth = []
     _bad = []
     for child in _parts.get_children():

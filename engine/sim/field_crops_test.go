@@ -282,7 +282,7 @@ func TestMakeFieldOfWhatStands(t *testing.T) {
 		for _, e := range f.events {
 			if e, ok := e.(*sim.VillageObjectsChanged); ok {
 				for _, o := range e.Objects {
-					if o.LoiterOffsetY == nil || *o.LoiterOffsetY != 1 || len(o.Tags) != 1 {
+					if o.Place == nil || o.Place.LoiterOffsetY == nil || o.Place.EffectiveY != 1 || len(o.Tags) != 1 {
 						t.Errorf("the pages hear %+v", o)
 					}
 				}

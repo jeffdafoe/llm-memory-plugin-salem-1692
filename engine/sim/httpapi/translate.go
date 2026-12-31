@@ -267,8 +267,8 @@ func TranslateEvent(evt sim.Event) (WireFrame, bool) {
 		dto := objectsChangedWireDTO{Objects: make([]changedObjectWireDTO, len(e.Objects))}
 		for i, o := range e.Objects {
 			dto.Objects[i] = changedObjectWireDTO{ID: string(o.ID), State: o.State, Tags: append([]string{}, o.Tags...)}
-			if o.LoiterOffsetX != nil && o.LoiterOffsetY != nil { // then it is also the effective one
-				dto.Objects[i].changedLoiterWireDTO = &changedLoiterWireDTO{*o.LoiterOffsetX, *o.LoiterOffsetY, *o.LoiterOffsetX, *o.LoiterOffsetY}
+			if at := o.Place; at != nil {
+				dto.Objects[i].changedPlaceWireDTO = &changedPlaceWireDTO{at.Pos.X, at.Pos.Y, at.LoiterOffsetX, at.LoiterOffsetY, at.EffectiveX, at.EffectiveY}
 			}
 		}
 		return WireFrame{Type: "objects_changed", Data: dto}, true
@@ -1246,16 +1246,18 @@ type changedObjectWireDTO struct {
 	ID    string   `json:"id"`
 	State string   `json:"state"`
 	Tags  []string `json:"tags"`
-	*changedLoiterWireDTO
+	*changedPlaceWireDTO
 }
 
-// changedLoiterWireDTO has the fields of object_loiter_offset_changed. An object of which that
-// has not changed comes without them (a nil embedded pointer is left out).
-type changedLoiterWireDTO struct {
-	LoiterOffsetX          int `json:"loiter_offset_x"`
-	LoiterOffsetY          int `json:"loiter_offset_y"`
-	EffectiveLoiterOffsetX int `json:"effective_loiter_offset_x"`
-	EffectiveLoiterOffsetY int `json:"effective_loiter_offset_y"`
+// changedPlaceWireDTO has the fields of object_moved and of object_loiter_offset_changed. An
+// object that has only a new state or tags comes without them (a nil embedded pointer is left out).
+type changedPlaceWireDTO struct {
+	X                      float64 `json:"x"`
+	Y                      float64 `json:"y"`
+	LoiterOffsetX          *int    `json:"loiter_offset_x"`
+	LoiterOffsetY          *int    `json:"loiter_offset_y"`
+	EffectiveLoiterOffsetX int     `json:"effective_loiter_offset_x"`
+	EffectiveLoiterOffsetY int     `json:"effective_loiter_offset_y"`
 }
 
 // objectsDeletedWireDTO is the objects_deleted payload.

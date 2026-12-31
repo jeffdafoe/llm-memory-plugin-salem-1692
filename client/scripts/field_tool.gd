@@ -11,7 +11,8 @@ extends VBoxContainer
 ## bed, LLM-1668) is a smaller rectangle: press "+ Carrots" and draw it inside.
 ##
 ## Every part of a field has the tag field:<id>. With one of them selected the panel shows
-## parts_box: remove the field, put a fence around it, or remove only the fence. With a plant
+## parts_box: change its size or move it (LLM-1668), remove it, put a fence around it, or remove
+## only the fence. The newest of all these changes can be undone, also a removal. With a plant
 ## that is in no field it offers to make one of it and of those that stand with it.
 
 ## A form is open, or closed again. The editor is in its FIELD mode meanwhile.
@@ -32,12 +33,13 @@ const COLOR_WARN := Color(0.92, 0.78, 0.42)
 const COLOR_BAD := Color(0.95, 0.55, 0.42)
 const NO_FENCE := ""
 const MOST_PROBLEMS := 5
+const CHANGED := "Somebody has changed this field a moment ago. This is how it stands now:"
 
 ## editor_panel.gd, for the look of a button.
 var panel: Control = null
 var world: Node = null
 
-var _form := ""             # "", "lay" or "fence"
+var _form := ""             # "", "lay", "fence" or "change"
 var _busy := false          # the engine is changing something
 var _asked := 0             # counts the looks; the answer to an older one is no longer wanted
 var _options := {}          # the engine's, from the last time the form was opened
@@ -47,8 +49,16 @@ var _bed_crop := ""         # of the part that is drawn next, "" for none
 var _farmer := ""
 var _fence := NO_FENCE
 var _fence_chosen := false  # until then the engine's first fence is taken
-var _field_id := ""         # of the field that gets a fence
-var _laid_id := ""          # of the field that was laid last, to take it back
+var _field_id := ""         # of the field that gets a fence or is changed
+var _undo_told := 0         # counts what the engine has said of that
+var _undo_step := {}        # what the engine would undo next: "id" and "what", {} for nothing
+var _was := Rect2i()        # the outline of the field that is changed, as it stands
+var _key := ""              # the engine's word for how it stands, "" while it is asked
+var _shift := Vector2i.ZERO # how far that field is moved
+var _shift_before := Vector2i.ZERO
+var _shift_shown := Vector2i.ZERO # in the plan that is on the ground
+var _size_shown := Vector2i.ZERO
+var _dimmed := {}           # the things of the field that the plan shows elsewhere, and how clear they were
 var _selected_id := ""      # of the field that the selected thing belongs to
 var _selected_plant := ""   # the selected thing, when it is a plant in no field
 var _remove_fence_only := false
@@ -69,6 +79,7 @@ var _bed_row: HBoxContainer = null   # a button for each other crop
 var _bed_list: VBoxContainer = null  # and one for each part that is drawn, to take it out
 var _farmer_box: OptionButton = null
 var _farmer_note: Label = null
+var _fence_box: VBoxContainer = null
 var _fence_row: VBoxContainer = null
 var _said: Label = null
 var _warned: Label = null
@@ -82,6 +93,7 @@ var _confirm: ConfirmBox = null
 var parts_box: VBoxContainer = null
 var _parts_title: Label = null
 var _make: Button = null
+var _alter: Button = null
 var _add_fence: Button = null
 var _drop_fence: Button = null
 var _drop_field: Button = null
@@ -122,8 +134,9 @@ func _ready() -> void:
         _look_soon())
     _choices.add_child(_farmer_box)
     _farmer_note = _text(_choices, COLOR_WARN)
-    _header(self, "FENCE")
-    _fence_row = _box(self)
+    _fence_box = _box(self)
+    _header(_fence_box, "FENCE")
+    _fence_row = _box(_fence_box)
     _fence_row.add_theme_constant_override("separation", 4)
     _said = _text(self, panel.COLOR_TEXT)
     _warned = _text(self, COLOR_WARN)
@@ -133,12 +146,14 @@ func _ready() -> void:
         style.bg_color = Color(0.42, 0.35, 0.12) if state == "normal" else Color(0.50, 0.42, 0.15)
         style.border_color = Color(0.79, 0.66, 0.29)
         _go.add_theme_stylebox_override(state, style)
-    _undo = _button(self, "Take the new field back…", func() -> void: ask_to_remove(_laid_id, false))
+    _undo = _button(self, "", ask_to_undo)
+    _undo.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
     _close = _button(self, "Close", close)
 
     parts_box = _box(null)
     _parts_title = _header(parts_box, "")
     _make = _button(parts_box, "Make a field of these plants…", ask_to_make)
+    _alter = _button(parts_box, "Change its size or move it…", func() -> void: open_change(_selected_id))
     _add_fence = _button(parts_box, "Put a fence around it…", func() -> void: open_fence(_selected_id))
     _drop_fence = _button(parts_box, "Remove only its fence…", func() -> void: ask_to_remove(_selected_id, true))
     _drop_field = _button(parts_box, "Remove the whole field…", func() -> void: ask_to_remove(_selected_id, false))
@@ -209,14 +224,21 @@ func open_fence(field_id: String) -> void:
     if field_id != "":
         _open("fence", field_id)
 
+## And one to pull its outline larger or smaller, or to move it.
+func open_change(field_id: String) -> void:
+    if field_id != "":
+        _open("change", field_id)
+
 func _open(form: String, field_id: String) -> void:
     if _busy:
         return
     var was := _form
     _form = form
     _field_id = field_id
-    _laid_id = ""
     _drag = ""
+    _undim()
+    _was = Rect2i()
+    _shift = Vector2i.ZERO
     _beds = []
     _bed_crop = ""
     if ground == null:
@@ -225,10 +247,11 @@ func _open(form: String, field_id: String) -> void:
     ground.visible = true
     ground.outline = Rect2i()
     _show_beds()
-    ground.handles = form == "lay"
+    ground.handles = form != "fence"
     ground.clear_plan()
-    _title.text = "LAY A FIELD" if form == "lay" else "A FENCE AROUND THE FIELD"
+    _title.text = {"lay": "LAY A FIELD", "fence": "A FENCE AROUND THE FIELD", "change": "CHANGE THE FIELD"}[form]
     _choices.visible = form == "lay"
+    _fence_box.visible = form != "change"
     if was == "":
         opened.emit(true)
     _options = {} # nothing can be chosen or drawn before the engine's are here
@@ -243,11 +266,53 @@ func _open(form: String, field_id: String) -> void:
         _say("", _refusal(answer), true)
         return
     _options = answer["body"]
+    _note_undo(_options)
     _show_choices()
-    if form == "lay":
-        _invite()
-    else:
-        _look_soon(0.01)
+    match form:
+        "lay":
+            _invite()
+        "fence":
+            _look_soon(0.01)
+        "change":
+            _look_at_field()
+
+## How the field stands that is to be changed. said and warning come before it.
+func _look_at_field(said := "", warning := "") -> void:
+    _drag = ""
+    _key = "" # nobody draws before the answer is here
+    var mine := _new_question()
+    _show_buttons()
+    var answer := await _send(HTTPClient.METHOD_POST, "look", {"field_id": _field_id})
+    if mine != _asked:
+        return
+    _undim()
+    ground.clear_plan()
+    if not answer["ok"]:
+        ground.outline = Rect2i()
+        _say(said, _refusal(answer), true)
+        return
+    var body: Dictionary = answer["body"]
+    _was = _rect(body["outline"])
+    _key = str(body.get("key", ""))
+    _shift = Vector2i.ZERO
+    _size_shown = Vector2i.ZERO
+    ground.outline = _was
+    var stands := "%s, %d x %d tiles. Pull its outline at a handle, or drag the field by its middle." % [_crops_in_words(body.get("crops", [])), _was.size.x, _was.size.y]
+    _say(stands if said == "" else said + "\n" + stands, warning)
+    _show_buttons()
+
+## Somebody has changed the field meanwhile, or it is gone.
+func _is_another(answer: Dictionary) -> bool:
+    return answer["body"].get("code", "") == "changed" or int(answer["status"]) == 404
+
+func _rect(o: Dictionary) -> Rect2i:
+    return Rect2i(int(o["x"]), int(o["y"]), int(o["w"]), int(o["h"]))
+
+## The engine says with each change what it would undo next.
+func _note_undo(body: Dictionary) -> void:
+    _undo_told += 1
+    var step = body.get("undo", null)
+    _undo_step = step if step is Dictionary else {}
 
 func close() -> void:
     if _form == "":
@@ -258,6 +323,7 @@ func close() -> void:
     _timer.stop()
     _drag = ""
     _bed_crop = ""
+    _undim()
     if ground != null:
         ground.visible = false
         ground.clear_plan()
@@ -413,10 +479,11 @@ func _show_farmers(crops: Array) -> void:
     _farmer_note.text = "Nobody in the village harvests %s." % _and(names)
 
 func _show_buttons(ready := false) -> void:
-    _go.text = "Lay the field" if _form == "lay" else "Put up the fence"
+    _go.text = {"fence": "Put up the fence", "change": "Change the field"}.get(_form, "Lay the field")
     _go.disabled = _busy or not ready
     _close.disabled = _busy
-    _undo.visible = _laid_id != ""
+    _undo.visible = not _undo_step.is_empty()
+    _undo.text = "Undo: %s…" % str(_undo_step.get("what", ""))
     _undo.disabled = _busy
     _farmer_box.disabled = _busy
     for button in _bed_row.get_children():
@@ -430,10 +497,15 @@ func _show_buttons(ready := false) -> void:
 
 ## The left button goes down on the ground. False leaves the press to the camera.
 func press(at: Vector2) -> bool:
-    if _form != "lay" or _busy or _options.is_empty():
+    if _form not in ["lay", "change"] or _busy or _options.is_empty():
         return false
     var tile := VillageApi.world_to_tile(at)
+    if _form == "change" and _key == "":
+        return false
+    if _form == "change" and ground.handle_at(at) == Vector2i.ZERO and not (ground.has_outline() and ground.outline.has_point(tile)):
+        return false # there is one outline, and no other is drawn
     _before = ground.outline
+    _shift_before = _shift
     _beds_before = _beds.duplicate()
     _from = tile
     if _bed_crop != "" and ground.has_outline():
@@ -461,6 +533,7 @@ func drag_to(at: Vector2) -> void:
             _set_outline(_between(_from, tile))
         "move":
             _beds = _beds_before.map(func(bed): return {"crop": bed["crop"], "rect": Rect2i(bed["rect"].position + tile - _from, bed["rect"].size)})
+            _shift = _shift_before + tile - _from
             _set_outline(Rect2i(_before.position + tile - _from, _before.size))
         "bed":
             _draw_bed(tile)
@@ -501,6 +574,8 @@ func cancel_drag() -> void:
         _bed_crop = ""
     _drag = ""
     _beds = _beds_before
+    if _form == "change":
+        _shift = _shift_before
     _set_outline(_before)
     _beds_changed()
 
@@ -513,7 +588,6 @@ func _set_outline(outline: Rect2i) -> void:
         return
     ground.outline = outline
     _show_beds()
-    _laid_id = ""
     if outline.size.x <= 0:
         _new_question()
         _timer.stop()
@@ -530,10 +604,21 @@ func _look_soon(delay := LOOK_DELAY) -> void:
     if _form == "" or _busy:
         return
     _new_question()
-    ground.clear_plan()
+    if _form == "change" and ground.outline.size == _size_shown:
+        ground.slide(_shift - _shift_shown) # the plan goes along until there is a new one
+    else:
+        ground.clear_plan()
     _show_buttons()
-    if _form == "lay" and not ground.has_outline():
+    if _form != "fence" and not ground.has_outline():
         return
+    if _form == "change":
+        if ground.outline == _was and _shift == Vector2i.ZERO:
+            _timer.stop()
+            ground.clear_plan()
+            _undim()
+            _say("%d x %d tiles, as it stands." % [_was.size.x, _was.size.y])
+            return
+        _say(_drawn())
     if _form == "lay":
         _say(_drawn())
     _timer.start(delay)
@@ -551,6 +636,9 @@ func _look() -> void:
     var answer := await _send(HTTPClient.METHOD_POST, question[0], question[1])
     if mine != _asked:
         return
+    if _form == "change" and _is_another(answer):
+        _look_at_field(CHANGED)
+        return
     if not answer["ok"]:
         _say(_said.text, _refusal(answer), true)
         return
@@ -562,6 +650,8 @@ func _question(dry: bool) -> Array:
         return ["fence", {"field_id": _field_id, "fence": _fence, "dry_run": dry}]
     var a := ground.outline.position
     var b := ground.outline.end - Vector2i.ONE
+    if _form == "change":
+        return ["change", {"field_id": _field_id, "key": _key, "dx": _shift.x, "dy": _shift.y, "x1": a.x, "y1": a.y, "x2": b.x, "y2": b.y, "dry_run": dry}]
     var question := {"crop": _crop, "farmer": _farmer, "fence": _fence,
         "x1": a.x, "y1": a.y, "x2": b.x, "y2": b.y, "dry_run": dry}
     if not _beds.is_empty():
@@ -573,9 +663,12 @@ func _question(dry: bool) -> Array:
 func _show_plan(plan: Dictionary) -> void:
     var problems: Array = plan.get("problems", [])
     ground.show_plan(plan.get("parts", []), _tiles(plan.get("earth", [])), _bad_tiles(problems), world._asset_render_scale)
+    _shift_shown = _shift
+    _size_shown = ground.outline.size
     if _form == "fence":
-        var o: Dictionary = plan["outline"]
-        ground.outline = Rect2i(int(o["x"]), int(o["y"]), int(o["w"]), int(o["h"]))
+        ground.outline = _rect(plan["outline"])
+    elif _form == "change":
+        _dim(plan.get("parts", []))
     var said := _in_words(plan)
     if problems.is_empty():
         _say(said, "\n".join(PackedStringArray(plan.get("warnings", []))))
@@ -596,17 +689,22 @@ func _bad_tiles(problems: Array) -> Array:
 func _in_words(plan: Dictionary) -> String:
     var o: Dictionary = plan["outline"]
     var words := "%d x %d tiles" % [int(o["w"]), int(o["h"])]
-    if _form == "lay":
+    if _form != "fence":
         words += ", %d plants" % int(plan.get("plants", 0))
         if plan.get("crops", []).size() > 1:
             words += ": " + _crops_in_words(plan["crops"])
     words += "."
+    if _form == "change":
+        if int(plan.get("new", 0)) > 0:
+            words += " New: %d." % int(plan["new"])
+        if int(plan.get("gone", 0)) > 0:
+            words += " Taken away: %d." % int(plan["gone"])
     for part in plan.get("parts", []):
         if part["kind"] == "gate":
             var middle: float = (float(o["y"]) + float(o["h"]) / 2.0) * FieldOutline.TILE
             words += " The gate is at the %s." % ("top" if float(part["y"]) < middle else "bottom")
         elif part["kind"] == "crib":
-            words += " A crib comes with it."
+            words += " A crib comes with it." if _form == "lay" else " The crib stands beside it."
     if _bed_crop != "":
         words += " Now draw the part for %s inside of it." % _crop_name(_bed_crop).to_lower()
     return words
@@ -656,9 +754,12 @@ func _change() -> void:
     _set_busy(false)
     if _form == "": # to take a field back now, one of its plants is selected
         if answer["ok"]:
-            Toast.notice("The fence stands." if question[0] == "fence" else "The field is laid.")
+            Toast.notice({"fence": "The fence stands.", "change": "The field is changed."}.get(question[0], "The field is laid."))
         else:
             Toast.warning(_refusal(answer))
+        return
+    if _form == "change" and _is_another(answer):
+        _look_at_field(CHANGED)
         return
     if not answer["ok"]:
         _show_buttons()
@@ -668,6 +769,13 @@ func _change() -> void:
         _say(_said.text, _problem_words(problems) if not problems.is_empty() else _refusal(answer), true)
         return
     var plan: Dictionary = answer["body"]
+    _note_undo(plan)
+    var warnings := PackedStringArray(plan.get("warnings", []))
+    if str(plan.get("ground", "")) != "":
+        warnings.append("The ground under it is as it was (%s). Paint it with the Dirt brush." % plan["ground"])
+    if _form == "change":
+        _look_at_field("The field is changed.", "\n".join(warnings))
+        return
     ground.clear_plan()
     ground.outline = Rect2i()
     _beds = []
@@ -677,10 +785,6 @@ func _change() -> void:
         _say("The fence stands.")
         _show_buttons()
         return
-    _laid_id = str(plan["field_id"])
-    var warnings := PackedStringArray(plan.get("warnings", []))
-    if str(plan.get("ground", "")) != "":
-        warnings.append("The ground under it is as it was (%s). Paint it with the Dirt brush." % plan["ground"])
     _say("The field is laid, with %d plants. Draw the next one, or close." % int(plan["plants"]), "\n".join(warnings))
     _show_choices()
 
@@ -698,7 +802,92 @@ func _set_busy(busy: bool) -> void:
     _show_buttons()
 
 
+# --- Undo ---
+
+## Say what would come back and what would go, and ask.
+func ask_to_undo() -> void:
+    if _busy or _undo_step.is_empty():
+        return
+    _forget_removal()
+    var mine := _questions
+    var id := str(_undo_step["id"])
+    var answer := await _send(HTTPClient.METHOD_POST, "undo", {"id": id, "dry_run": true})
+    if mine != _questions:
+        return
+    if not answer["ok"]:
+        _refuse_undo(answer)
+        return
+    _confirm.ask(undo_words(answer["body"]), "Undo it", _undo_now.bind(id), "Not now")
+
+func undo_words(step: Dictionary) -> String:
+    var words := "Undo this change? %s" % str(step.get("what", ""))
+    if int(step.get("return", 0)) > 0:
+        words += "\n%d plants come back." % int(step["return"])
+    if int(step.get("go", 0)) > 0:
+        words += "\n%d plants go." % int(step["go"])
+    if int(step.get("baskets", 0)) > 0:
+        words += "\nThe crib goes, with %d baskets of corn." % int(step["baskets"])
+    return words + "\nThe earth stays as it is now."
+
+func _undo_now(id: String) -> void:
+    if _busy:
+        return
+    _set_busy(true)
+    var answer := await _send(HTTPClient.METHOD_POST, "undo", {"id": id, "dry_run": false})
+    _set_busy(false)
+    if not answer["ok"]:
+        _refuse_undo(answer)
+        return
+    _note_undo(answer["body"])
+    _show_buttons()
+    match _form:
+        "":
+            Toast.notice("The change is undone.")
+        "change":
+            _look_at_field("The change is undone.")
+        "fence": # there may be a fence again, or no field
+            close()
+            Toast.notice("The change is undone.")
+        _:
+            _say("The change is undone.")
+            if ground.has_outline():
+                _look_soon()
+
+## A step that is lost makes room for the one before it, so the engine is asked for that.
+func _refuse_undo(answer: Dictionary) -> void:
+    var problems: Array = answer["body"].get("problems", [])
+    Toast.warning(_problem_words(problems) if not problems.is_empty() else _refusal(answer))
+    var told := _undo_told
+    var now := await _send(HTTPClient.METHOD_GET, "options", {})
+    if now["ok"] and told == _undo_told: # or a newer change has said it
+        _note_undo(now["body"])
+        if not _busy:
+            _undo.visible = not _undo_step.is_empty()
+            _undo.text = "Undo: %s…" % str(_undo_step.get("what", ""))
+
+
 # --- A field that stands ---
+
+## While a plan shows a field elsewhere or with other plants, what stands of it is faint.
+const FAINT := 0.3
+
+func _dim(parts: Array) -> void:
+    _undim() # the plan before it can have shown more
+    var with_crib := parts.any(func(part): return part["kind"] == "crib")
+    for id in world.placed_objects:
+        var node = world.placed_objects[id]
+        if not is_instance_valid(node) or fields_of(node.get_meta("tags", [])) != [_field_id]:
+            continue # a piece of a neighbor's fence stays, and so stays clear
+        if with_crib or _may_be_in_a_field(str(node.get_meta("asset_id", ""))) or node.get_meta("tags").has(FENCE_TAG + _field_id):
+            _dimmed[id] = node.modulate.a
+            node.modulate.a = FAINT
+
+func _undim() -> void:
+    for id in _dimmed:
+        var node = world.placed_objects.get(id)
+        if is_instance_valid(node):
+            node.modulate.a = _dimmed[id]
+    _dimmed = {}
 
 ## The fields of a thing with these tags. A piece of fence between two fields has both.
 static func fields_of(tags) -> Array:
@@ -723,6 +912,7 @@ func show_selected(tags, object_id := "", asset_id := "") -> void:
     _make.visible = plant != ""
     # Between two fields it is not clear which one is meant.
     var fenced := id != "" and has_fence(id)
+    _alter.visible = id != ""
     _add_fence.visible = id != "" and not fenced
     _drop_fence.visible = fenced
     _drop_field.visible = id != ""
@@ -761,6 +951,8 @@ func _make_field(plant: String, key: String) -> void:
     if not answer["ok"]:
         _refuse_to_make(answer)
         return
+    _note_undo(answer["body"])
+    _show_buttons()
     Toast.notice("It is a field now, with %d plants." % int(answer["body"].get("plants", 0)))
 
 func _refuse_to_make(answer: Dictionary) -> void:
@@ -817,7 +1009,7 @@ func remove_words(gone: Dictionary) -> String:
     words = "Remove the whole field: %s?" % words
     if gone.get("crib_stays", false):
         words += "\nThe crib stays, for the farmer's other corn."
-    return words + "\nThe earth stays bare. This cannot be undone."
+    return words + "\nThe earth stays bare. The rest can be undone: Scenes, Field…"
 
 func _remove() -> void:
     if _busy or _remove_id == "":
@@ -832,10 +1024,8 @@ func _remove() -> void:
     if not answer["ok"]:
         Toast.warning(_refusal(answer))
         return
-    if id == _laid_id:
-        _laid_id = ""
-        _show_buttons()
-        _say("The field is gone. The earth stays bare.")
+    _note_undo(answer["body"])
+    _show_buttons()
 
 
 # --- One request ---

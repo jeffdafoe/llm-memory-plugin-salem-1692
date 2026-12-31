@@ -437,13 +437,20 @@ type VillageObjectsLaid struct {
 
 func (VillageObjectsLaid) isSimEvent() {}
 
-// ChangedObject is the state and all the tags of an object that stands already. The place where
-// people stand at it is nil when it is as it was.
+// ChangedObject is the state and all the tags of an object that stands already. Place is nil when
+// that is as it was.
 type ChangedObject struct {
-	ID                           VillageObjectID
-	State                        string
-	Tags                         []string
-	LoiterOffsetX, LoiterOffsetY *int
+	ID    VillageObjectID
+	State string
+	Tags  []string
+	Place *ChangedPlace
+}
+
+// ChangedPlace is where an object stands, and where people stand at it (EffectiveLoiterOffset).
+type ChangedPlace struct {
+	Pos                          WorldPos
+	LoiterOffsetX, LoiterOffsetY *int // its own, nil for the default
+	EffectiveX, EffectiveY       int
 }
 
 // VillageObjectsChanged tells of new states and tags of many objects at once: the trees when

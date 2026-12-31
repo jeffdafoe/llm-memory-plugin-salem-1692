@@ -16,10 +16,15 @@ import (
 //	GET  .../field/options — the crops, who harvests each, and the fences.
 //	POST .../field/lay     — a new field on a rectangle of tiles, with one crop or several.
 //	POST .../field/make    — one field of plants that stand together and are in none.
+//	POST .../field/look    — how a field stands: its outline, crops and fence.
+//	POST .../field/change  — make it larger or smaller, or move it.
 //	POST .../field/fence   — a fence with a gate around a field that stands.
 //	POST .../field/delete  — remove a field, or only its fence.
+//	POST .../field/undo    — take the newest of these changes back.
 //
-// With dry_run the four change nothing and answer what would happen. The preview in the
+// Each answer to a change, and the options, name the change that undo would take back.
+//
+// With dry_run they change nothing and answer what would happen. The preview in the
 // editor draws that answer, and knows none of the rules itself.
 //
 // THE GROUND COMES SECOND. The earth under the plants is land, and land is stored apart from
@@ -80,10 +85,31 @@ type fieldPlanDTO struct {
 	Warnings []string          `json:"warnings"`
 	// Ground is why the earth under a new field could not be painted, "" when it was.
 	Ground string `json:"ground,omitempty"`
+	// Of a change: how many of the plants are new, and how many went.
+	New  int           `json:"new"`
+	Gone int           `json:"gone"`
+	Undo *fieldStepDTO `json:"undo,omitempty"`
+}
+
+// fieldStepDTO is the change that undo would take back next.
+type fieldStepDTO struct {
+	ID   string `json:"id"`
+	What string `json:"what"` // "Field changed (wheat and carrots)"
+}
+
+// fieldUndo asks for that change, nil when there is none.
+func (s *Server) fieldUndo(r *http.Request) *fieldStepDTO {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), s.terrainSaveTimeout)
+	defer cancel()
+	res, err := s.world.SendContext(ctx, sim.LastFieldStep())
+	if last, _ := res.(sim.FieldStep); err == nil && last.ID != "" {
+		return &fieldStepDTO{ID: last.ID, What: last.What}
+	}
+	return nil
 }
 
 func fieldPlanToWire(p *sim.FieldPlan, dryRun bool) fieldPlanDTO {
-	out := fieldPlanDTO{DryRun: dryRun, FieldID: p.FieldID, Outline: areaToWire(p.Outline), Plants: len(p.Plants), Crops: plantedCropsToWire(p.Crops),
+	out := fieldPlanDTO{DryRun: dryRun, FieldID: p.FieldID, Outline: areaToWire(p.Outline), Plants: len(p.Kept) + len(p.Plants), New: len(p.Plants), Gone: len(p.Gone), Crops: plantedCropsToWire(p.Crops),
 		Parts: []fieldPartDTO{}, Earth: []tileDTO{}, Problems: fieldProblemsToWire(p), Warnings: append([]string{}, p.Warnings...)}
 	add := func(kind string, objects ...*sim.VillageObject) {
 		for _, o := range objects {
@@ -92,6 +118,7 @@ func fieldPlanToWire(p *sim.FieldPlan, dryRun bool) fieldPlanDTO {
 			}
 		}
 	}
+	add("plant", p.Kept...)
 	add("plant", p.Plants...)
 	add("fence", p.Fence...)
 	add("gate", p.Gate)
@@ -128,11 +155,12 @@ type fieldCropDTO struct {
 type fieldOptionsDTO struct {
 	Crops  []fieldCropDTO   `json:"crops"`
 	Fences []fieldChoiceDTO `json:"fences"` // the first is the one to offer first
+	Undo   *fieldStepDTO    `json:"undo,omitempty"`
 }
 
 // handleFieldOptions lists what there is to choose from. Crops without a farmer are in it, so
 // that the editor can say that nobody harvests them.
-func (s *Server) handleFieldOptions(w http.ResponseWriter, _ *http.Request) {
+func (s *Server) handleFieldOptions(w http.ResponseWriter, r *http.Request) {
 	out := fieldOptionsDTO{Crops: []fieldCropDTO{}, Fences: []fieldChoiceDTO{}}
 	snap := s.world.Published()
 	if snap == nil {
@@ -150,6 +178,7 @@ func (s *Server) handleFieldOptions(w http.ResponseWriter, _ *http.Request) {
 	for _, f := range fences {
 		out.Fences = append(out.Fences, fieldChoiceDTO{ID: string(f.ID), Name: f.Name})
 	}
+	out.Undo = s.fieldUndo(r)
 	writeJSON(w, out)
 }
 
@@ -219,7 +248,107 @@ func (s *Server) handleFieldLay(w http.ResponseWriter, r *http.Request) {
 	p := res.(*sim.FieldPlan)
 	out := fieldPlanToWire(p, false)
 	out.Ground = s.paintEarth(r, user, p.Earth)
+	out.Undo = s.fieldUndo(r)
 	writeJSON(w, out)
+}
+
+type fieldLookRequest struct {
+	FieldID string `json:"field_id"`
+}
+
+type fieldLookResponse struct {
+	FieldID string           `json:"field_id"`
+	Outline areaDTO          `json:"outline"`
+	Crops   []plantedCropDTO `json:"crops"`
+	Fence   string           `json:"fence"` // the asset; "" without one
+	Key     string           `json:"key"`   // stands for all that, and goes with a change
+}
+
+func (s *Server) handleFieldLook(w http.ResponseWriter, r *http.Request) {
+	var req fieldLookRequest
+	user, ok := s.adminNPCRequest(w, r, &req)
+	if !ok {
+		return
+	}
+	if res, ok := s.fieldStep(w, r, user, sim.LookAtField(req.FieldID)); ok {
+		f := res.(sim.StandingField)
+		writeJSON(w, fieldLookResponse{FieldID: f.FieldID, Outline: areaToWire(f.Outline), Crops: plantedCropsToWire(f.Crops), Fence: string(f.Fence), Key: f.Key})
+	}
+}
+
+// fieldChangeRequest is another outline for a field that stands. key is the one that the editor
+// got from look; dx and dy say how far the whole field is moved, in tiles.
+type fieldChangeRequest struct {
+	FieldID string `json:"field_id"`
+	Key     string `json:"key"`
+	DX      int    `json:"dx"`
+	DY      int    `json:"dy"`
+	fieldCornersRequest
+	DryRun bool `json:"dry_run"`
+}
+
+func (s *Server) handleFieldChange(w http.ResponseWriter, r *http.Request) {
+	var req fieldChangeRequest
+	user, ok := s.adminNPCRequest(w, r, &req)
+	if !ok {
+		return
+	}
+	from, to, ok := req.tiles()
+	if !ok {
+		writeError(w, http.StatusBadRequest, "x1, y1, x2 and y2 are required, in tiles")
+		return
+	}
+	change := sim.FieldChange{FieldID: req.FieldID, Key: req.Key,
+		Shift: sim.TileOffset{DX: req.DX, DY: req.DY}, From: from, To: to}
+	if req.DryRun {
+		if p, ok := s.fieldStep(w, r, user, sim.PlanFieldChange(change, user)); ok {
+			writeJSON(w, fieldPlanToWire(p.(*sim.FieldPlan), true))
+		}
+		return
+	}
+	log.Printf("admin AUDIT: admin=%q action=\"field.change\" field=%q shift=%v from=%v to=%v", user, req.FieldID, change.Shift, from, to)
+	s.terrainEditMu.Lock() // as in handleFieldLay
+	defer s.terrainEditMu.Unlock()
+	res, ok := s.fieldStep(w, r, user, sim.ChangeField(change, user))
+	if !ok {
+		return
+	}
+	p := res.(*sim.FieldPlan)
+	out := fieldPlanToWire(p, false)
+	out.Ground = s.paintEarth(r, user, p.Earth)
+	out.Undo = s.fieldUndo(r)
+	writeJSON(w, out)
+}
+
+type fieldUndoRequest struct {
+	ID     string `json:"id"` // of the change that the editor was told of
+	DryRun bool   `json:"dry_run"`
+}
+
+type fieldUndoResponse struct {
+	DryRun  bool          `json:"dry_run"`
+	What    string        `json:"what"`
+	Go      int           `json:"go"`      // plants that go
+	Return  int           `json:"return"`  // and that come back
+	Baskets int           `json:"baskets"` // of corn in a crib that goes
+	Undo    *fieldStepDTO `json:"undo,omitempty"`
+}
+
+func (s *Server) handleFieldUndo(w http.ResponseWriter, r *http.Request) {
+	var req fieldUndoRequest
+	user, ok := s.adminNPCRequest(w, r, &req)
+	if !ok {
+		return
+	}
+	step := sim.PlanUndoField(req.ID)
+	if !req.DryRun {
+		log.Printf("admin AUDIT: admin=%q action=\"field.undo\" step=%q", user, req.ID)
+		step = sim.UndoField(req.ID)
+	}
+	if res, ok := s.fieldStep(w, r, user, step); ok {
+		done := res.(sim.UndoneField)
+		writeJSON(w, fieldUndoResponse{DryRun: req.DryRun, What: done.What, Go: done.Go, Return: done.Return, Baskets: done.Baskets, Undo: s.fieldUndo(r)})
+	}
 }
 
 type fieldMakeRequest struct {
@@ -234,6 +363,15 @@ type fieldMakeResponse struct {
 	Plants  int              `json:"plants"`
 	Crops   []plantedCropDTO `json:"crops"`
 	Key     string           `json:"key"` // stands for exactly these plants
+	Undo    *fieldStepDTO    `json:"undo,omitempty"`
+}
+
+// undoAfter is fieldUndo after a change, and nil after a dry run.
+func (s *Server) undoAfter(r *http.Request, dry bool) *fieldStepDTO {
+	if dry {
+		return nil
+	}
+	return s.fieldUndo(r)
 }
 
 func (s *Server) handleFieldMake(w http.ResponseWriter, r *http.Request) {
@@ -249,7 +387,7 @@ func (s *Server) handleFieldMake(w http.ResponseWriter, r *http.Request) {
 	}
 	if res, ok := s.fieldStep(w, r, user, step); ok {
 		made := res.(sim.MadeField)
-		writeJSON(w, fieldMakeResponse{DryRun: req.DryRun, FieldID: made.FieldID, Plants: len(made.Plants), Crops: plantedCropsToWire(made.Crops), Key: made.Key})
+		writeJSON(w, fieldMakeResponse{DryRun: req.DryRun, FieldID: made.FieldID, Plants: len(made.Plants), Crops: plantedCropsToWire(made.Crops), Key: made.Key, Undo: s.undoAfter(r, req.DryRun)})
 	}
 }
 
@@ -271,7 +409,9 @@ func (s *Server) handleFieldFence(w http.ResponseWriter, r *http.Request) {
 		step = sim.FenceField(req.FieldID, sim.AssetID(req.Fence), user)
 	}
 	if p, ok := s.fieldStep(w, r, user, step); ok {
-		writeJSON(w, fieldPlanToWire(p.(*sim.FieldPlan), req.DryRun))
+		out := fieldPlanToWire(p.(*sim.FieldPlan), req.DryRun)
+		out.Undo = s.undoAfter(r, req.DryRun)
+		writeJSON(w, out)
 	}
 }
 
@@ -291,6 +431,8 @@ type fieldDeleteResponse struct {
 	Baskets   int  `json:"baskets"`    // of corn in that crib
 	CribStays bool `json:"crib_stays"` // for another field of the farmer's
 	Kept      int  `json:"kept"`       // pieces that a neighbor's fence uses too
+
+	Undo *fieldStepDTO `json:"undo,omitempty"`
 }
 
 func (s *Server) handleFieldDelete(w http.ResponseWriter, r *http.Request) {
@@ -311,7 +453,7 @@ func (s *Server) handleFieldDelete(w http.ResponseWriter, r *http.Request) {
 	if res, ok := s.fieldStep(w, r, user, step); ok {
 		gone := res.(sim.RemovedField)
 		writeJSON(w, fieldDeleteResponse{DryRun: req.DryRun, Plants: gone.Plants, Fence: gone.Fence, Gate: gone.Gate,
-			Crib: gone.Crib, Baskets: gone.Baskets, CribStays: gone.CribStays, Kept: gone.Kept})
+			Crib: gone.Crib, Baskets: gone.Baskets, CribStays: gone.CribStays, Kept: gone.Kept, Undo: s.undoAfter(r, req.DryRun)})
 	}
 }
 
@@ -336,6 +478,8 @@ func (s *Server) fieldStep(w http.ResponseWriter, r *http.Request, user string, 
 		writeCoded(w, http.StatusConflict, map[string]any{"error": err.Error(), "code": "farmer"})
 	case errors.Is(err, sim.ErrFieldChanged):
 		writeCoded(w, http.StatusConflict, map[string]any{"error": err.Error(), "code": "changed"})
+	case errors.Is(err, sim.ErrFieldStepLost), errors.Is(err, sim.ErrNoFieldStep):
+		writeCoded(w, http.StatusConflict, map[string]any{"error": err.Error(), "code": "undo_lost"})
 	case errors.Is(err, sim.ErrNoLoosePlant):
 		writeError(w, http.StatusConflict, err.Error())
 	case errors.Is(err, sim.ErrFieldNotFound), errors.Is(err, sim.ErrFenceRunNotFound):
