@@ -27,8 +27,9 @@ const MAX_CATCH_UP := 0.25
 const SHEAVES := 20
 ## Not enough for one of everything: the first round is a choice (Jeff, 2026-12-31).
 const START_ACORNS := 30
-## What Moses pays for each wave that is over.
-const WAVE_PAY := 5
+## What Moses pays for each wave that is over. 5 was enough when all came out of one gap in the
+## woods; with three the same maze is worth less, and 8 makes up for it (LLM-1720).
+const WAVE_PAY := 8
 const SELL_SHARE := 0.75
 ## Seconds from the last animal of a wave out of the woods to the next wave.
 const WAVE_GAP := 20.0
@@ -36,6 +37,11 @@ const WAVE_GAP := 20.0
 const EARLY_POINTS := 5
 ## Each wave's animals wish for corn this much more than those of the one before.
 const WISH_GROWTH := 1.12
+## The animals come out of several gaps in the woods (LLM-1720), a wave out of one of them,
+## which the player can see before it comes. So many first waves take the middle one, for a new
+## player to begin with one way, and from wave TWO_GAPS_FROM on they take two at once.
+const MIDDLE_WAVES := 3
+const TWO_GAPS_FROM := 11
 
 ## What a step costs on the maps of ways. The deer's jump over one piece covers two
 ## cells, and is dearer than walking them: it goes round when that is no longer.
@@ -80,7 +86,7 @@ const ROBBED_TIME := 8.0
 const DIG_UNDER := 2
 const DIG_SAVES := 6 * STRAIGHT
 
-const VERSION := 3
+const VERSION := 4
 const MOST := 1e9  # no number of a saved watch is larger; far larger ones do not fit an int
 
 enum Ground { OPEN, WILD, PIECE, DUCK }
@@ -93,19 +99,20 @@ enum Run { REST, OUT, GO_SIT, SIT, BACK }
 enum Trick { NONE, STEAL, PUSH, PROUD, DIG, UNDER, UP }
 
 ## The grounds. "#" is woods, corn or a tree: nobody walks or builds there.
-## "w" is where the animals come out of the woods, "c" where they reach the corn.
+## "w" is where the animals come out of the woods, "c" where they reach the corn. Those "w"
+## that stand one under the other are one gap in the woods.
 const FIELDS := {
     "corn": [
         "######################",
-        "#....................#",
-        "#....................#",
+        "w....................#",
+        "w....................#",
         "#....................#",
         "w....................c",
         "w....................c",
         "w....................c",
         "#....................#",
-        "#....................#",
-        "#....................#",
+        "w....................#",
+        "w....................#",
         "######################",
     ],
 }
@@ -166,6 +173,8 @@ const PIECES := {
 ## the pace that makes a watch hard, more than the acorns at its start (Jeff, 2026-12-31).
 ## They should still come close together at the end, for that is what makes a maze worth
 ## building: a plain row of throwers holds a stream of single animals just as well.
+## Not many waves of deer alone: out of the upper or lower gap they leap along the edge of the
+## field, past most of a maze, and a watch full of them was lost by every plan (LLM-1720).
 const WATCHES := {
     # A player's first one (LLM-1716): each animal once, and over before it gets hard.
     "first": [
@@ -173,7 +182,7 @@ const WATCHES := {
         [["rabbit", 7, 1.2]],
         [["crow", 4, 1.2]],
         [["deer", 2, 1.2]],
-        [["rabbit", 10, 1.1]],
+        [["rabbit", 8, 1.1]],
     ],
     "short": [
         [["rabbit", 5, 1.2]],
@@ -181,16 +190,16 @@ const WATCHES := {
         [["crow", 5, 1.11]],
         [["deer", 3, 1.07]],
         [["rabbit", 14, 1.03]],
-        [["deer", 5, 0.99]],
+        [["deer", 4, 0.99], ["rabbit", 3, 0.99]],
         [["crow", 9, 0.94]],
         [["rabbit", 12, 0.9], ["deer", 3, 0.9]],
-        [["deer", 7, 0.86]],
+        [["deer", 4, 0.86], ["rabbit", 7, 0.86]],
         [["rabbit", 20, 0.81]],
         [["crow", 14, 0.77]],
-        [["deer", 7, 0.73], ["crow", 5, 0.73]],
+        [["deer", 4, 0.73], ["crow", 5, 0.73]],
         [["rabbit", 25, 0.69]],
-        [["deer", 10, 0.64]],
-        [["deer", 6, 0.6], ["rabbit", 15, 0.6], ["crow", 8, 0.6]],
+        [["deer", 6, 0.64], ["rabbit", 8, 0.64]],
+        [["deer", 4, 0.6], ["rabbit", 15, 0.6], ["crow", 8, 0.6]],
     ],
     # The same watch on other days: from the fourth wave on, raccoons or groundhogs or both
     # are there in place of some of the rabbits and deer. Each should be about as hard as the
@@ -332,6 +341,9 @@ var cols := 0
 var rows := 0
 var ground := PackedByteArray()  # a Ground for each cell
 var woods: Array[int] = []  # the cells where animals come out
+var gaps: Array[PackedInt32Array] = []  # the same cells, for each gap in the woods, from the north
+## Which of the gaps the next wave comes out of.
+var coming_from: Array[int] = []
 var corn: Array[int] = []  # the cells where they reach the corn
 
 var state := State.ON
@@ -353,6 +365,8 @@ var _rng := RandomNumberGenerator.new()
 var _waves: Array = []
 var _queue: Array = []  # the rest of this wave: [animal, seconds after the one before]
 var _queue_wait := 0.0
+var _way_out: Array[int] = []  # the cells where this wave comes out
+var _unused: Array[int] = []  # the gaps of this wave out of which nobody has come yet
 var _behind := 0.0  # time handed to update() and not yet played
 var _last_id := 0
 var _owed := 0  # what Moses pays when the field is empty, or the next wave begins
@@ -370,6 +384,8 @@ static func start(field: String, watch: String, rng_seed: int) -> RefCounted:
     var w := new()
     w._lay_out(field, watch)
     w._rng.seed = rng_seed
+    w._choose_gaps()
+    w._way_out = w._cells_of(w.coming_from)
     return w
 
 
@@ -411,6 +427,12 @@ func _lay_out(field: String, watch: String) -> void:
                 ground[c] = Ground.WILD
             elif letter == "w":
                 woods.append(c)
+                if y > 0 and lines[y - 1][x] == "w":
+                    for gap in gaps.size():
+                        if gaps[gap].has(c - cols):
+                            gaps[gap].append(c)
+                else:
+                    gaps.append(PackedInt32Array([c]))
             elif letter == "c":
                 corn.append(c)
     _forget_maps()
@@ -442,6 +464,14 @@ func piece_at(cell: int) -> Piece:
 ## The numbers of a piece at its level.
 func stats(p: Piece) -> Dictionary:
     return PIECES[p.kind][p.level]
+
+
+## The gaps in which the animals of the next wave are waiting already, for the player to see.
+## None while a wave is still coming out, and none after the last one.
+func awaited() -> Array[int]:
+    if state != State.ON or not _queue.is_empty() or wave >= _waves.size():
+        return []
+    return coming_from
 
 
 func waves_total() -> int:
@@ -651,9 +681,48 @@ func _begin_wave() -> void:
         for i in int(group[1]):
             _queue.append([group[0], float(group[2])])
     _queue_wait = 0.0
+    _way_out = _cells_of(coming_from)
+    _unused = coming_from.duplicate()
     wave += 1
+    _choose_gaps()
     to_next = WAVE_GAP
     _tell("wave", Vector2.ZERO, {"wave": wave})
+
+
+## Where the wave after this one comes out. Never twice running out of the same single gap: a
+## maze that is right for one of them is not enough.
+func _choose_gaps() -> void:
+    if _only_the_middle():
+        coming_from = [_middle_gap()]
+        return
+    var from: Array[int] = []
+    for gap in gaps.size():
+        if _gaps_at_once() == 2 or coming_from != [gap]:
+            from.append(gap)
+    while from.size() > _gaps_at_once():
+        from.remove_at(_rng.randi_range(0, from.size() - 1))
+    coming_from = from
+
+
+## These three are about the next wave.
+func _only_the_middle() -> bool:
+    return wave < MIDDLE_WAVES or gaps.size() == 1
+
+
+func _gaps_at_once() -> int:
+    return 2 if wave + 1 >= TWO_GAPS_FROM and gaps.size() > 1 else 1
+
+
+func _middle_gap() -> int:
+    @warning_ignore("integer_division")
+    return gaps.size() / 2
+
+
+func _cells_of(which: Array[int]) -> Array[int]:
+    var out: Array[int] = []
+    for gap in which:
+        out.append_array(gaps[gap])
+    return out
 
 
 func _run_waves() -> void:
@@ -685,7 +754,11 @@ func _come_out(kind: String) -> Animal:
     a.jumps = about["jumps"]
     a.robs = about["robs"]
     a.digs = about["digs"]
-    a.cell = woods[_rng.randi_range(0, woods.size() - 1)]
+    # Somebody comes out of each gap in which eyes were seen, and the rest as chance has it.
+    var out_of: Array[int] = _way_out
+    if not _unused.is_empty():
+        out_of = _cells_of([_unused.pop_at(_rng.randi_range(0, _unused.size() - 1))] as Array[int])
+    a.cell = out_of[_rng.randi_range(0, out_of.size() - 1)]
     a.pos = middle(a.cell)
     a.land = middle(corn[_rng.randi_range(0, corn.size() - 1)])
     animals.append(a)
@@ -1475,6 +1548,7 @@ func save() -> Dictionary:
         # Text: a JSON number cannot hold all 64 bits of it.
         "rng": str(_rng.state),
         "wave": wave,
+        "gaps": coming_from.duplicate(),
         "to_next": to_next,
         "clock": clock,
         "sheaves": sheaves,
@@ -1515,12 +1589,31 @@ static func carry_on(data: Dictionary) -> RefCounted:
     w.points = int(data["points"])
     if w.wave >= w.waves_total() or w.sheaves < 1 or w.sheaves > SHEAVES:
         return null
+    if not w._take_gaps(data.get("gaps")):
+        return null
     for row: Variant in data["pieces"]:
         if not row is Dictionary or not w._put_back(row):
             return null
     w._forget_maps()
     w._rng.state = String(data["rng"]).to_int()
     return w
+
+
+## Where the next wave of a saved watch comes out, from the north. Only what _choose_gaps()
+## could have chosen for that wave.
+func _take_gaps(from: Variant) -> bool:
+    if not from is Array or from.size() != _gaps_at_once():
+        return false
+    coming_from = []
+    for n: Variant in from:
+        var gap := _whole({"gap": n}, "gap")
+        if gap < 0 or gap >= gaps.size() or (not coming_from.is_empty() and gap <= coming_from[-1]):
+            return false
+        coming_from.append(gap)
+    if _only_the_middle():
+        return coming_from == [_middle_gap()]
+    # The wave before this one came out of the middle.
+    return wave != MIDDLE_WAVES or coming_from != [_middle_gap()]
 
 
 func _put_back(row: Dictionary) -> bool:

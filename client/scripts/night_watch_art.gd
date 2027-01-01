@@ -28,6 +28,7 @@ extends RefCounted
 ## these with _shakes (somebody is in it) and _gone. In winter there is one crib for all of
 ## the corn, crib or crib_snow, with fill0 (empty) to fill4, and _shakes: crib_fill() says
 ## which. acorn falls when an animal goes home. stars (two, three) show the level of a piece.
+## eyes look out of the woods where the next wave is waiting.
 ##
 ## All fit the speeds of the rules at 32 px a cell. Whoever is
 ## slower or faster than that must count the seconds as much slower or faster, or the feet

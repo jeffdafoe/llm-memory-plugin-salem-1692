@@ -52,7 +52,7 @@ const WHY := {
     Watch.Why.TAKEN: "Something stands there already.",
     Watch.Why.ACORNS: "Not enough acorns.",
     Watch.Why.ANIMAL: "An animal is in the way.",
-    Watch.Why.CLOSES: "That would close the last way to the corn. Leave one open.",
+    Watch.Why.CLOSES: "That would close somebody's last way to the corn. Leave one open.",
     Watch.Why.BEST: "It cannot get any better.",
     Watch.Why.SHUTS_IN: "That would shut the dog in. Leave it a way out.",
 }
@@ -213,7 +213,7 @@ func open() -> void:
     if not _told:
         _told = true
         page.open({"fence": cards["fence"].get_meta("picture").texture, "apples": cards["apples"].get_meta("picture").texture,
-            "acorn": _acorns.keys()[0].texture, "corn": corn_icon.texture})
+            "acorn": _acorns.keys()[0].texture, "corn": corn_icon.texture, "eyes": _part(Art.look("eyes", "look", "south", 0.0))}, watch().waves_total())
     opened.emit()
 
 
@@ -607,10 +607,10 @@ func _sync_send() -> void:
         send_more.text = "The watch is paused"
     elif w.wave == 0:
         send_label.text = "Start the watch"
-        send_more.text = "Build a little first"
+        send_more.text = "Build first, then hold out for %d waves" % w.waves_total()
     elif w.wave == w.waves_total():
         send_label.text = "The last wave"
-        send_more.text = "No more will come after it"
+        send_more.text = "Get through it, and you have won"
     else:
         send_label.text = "Send the next wave"
         if w.may_send():
@@ -781,12 +781,16 @@ static func _sheet_texture() -> Texture2D:
     return load(Cells.SHEET)
 
 
-static func _show_picture(on: TextureRect, look: Art.Look, most: float, by := 1.0) -> void:
+static func _part(look: Art.Look) -> Texture2D:
     var part := AtlasTexture.new()
     part.atlas = _sheet_texture()
     part.region = look.region
     part.filter_clip = true  # nothing of the picture beside it on the sheet
-    on.texture = part
+    return part
+
+
+static func _show_picture(on: TextureRect, look: Art.Look, most: float, by := 1.0) -> void:
+    on.texture = _part(look)
     on.custom_minimum_size = (look.at.size * minf(by, most / look.at.size.y)).round()
 
 

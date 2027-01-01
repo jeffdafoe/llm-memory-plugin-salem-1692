@@ -321,3 +321,51 @@ def stars(n):
                 if c != ".":
                     f[(left + 8 * i + x, 55 + y)] = {"o": "4a2c08", "h": "ffeaa0", "g": "f2c03c", "d": "c88a1c"}[c]
     return f
+
+
+# One eye, wide open and half shut: r the rim, a amber, l its light, p the pupil.
+EYE = (
+    ("..rrrr..",
+     ".raaaar.",
+     "raalpaar",
+     "raappaar",
+     "raappaar",
+     ".raaaar.",
+     "..rrrr.."),
+    ("........",
+     "........",
+     ".rrrrrr.",
+     "raappaar",
+     ".raaaar.",
+     "..rrrr..",
+     "........"),
+    ("........",
+     "........",
+     "........",
+     "rr....rr",
+     ".rrrrrr.",
+     "........",
+     "........"))
+
+
+def _eyes(shut):
+    """A pair of eyes in the dark of the woods (LLM-1720), with their shine round them. Only
+    the eyes: whoever they belong to is not to be seen yet."""
+    f = {}
+    for left in (MID - 10, MID + 2):
+        for y, row in enumerate(EYE[shut]):
+            for x, c in enumerate(row):
+                if c != ".":
+                    f[(left + x, 50 + y)] = {"r": "8a4a10", "a": "f2b430", "l": "fff2b0", "p": "1a0e06"}[c]
+    if shut < 2:
+        for left in (MID - 10, MID + 2):
+            for r, shine in ((5.2, "50"), (6.6, "2c"), (8.0, "14")):
+                for q in egg(left + 3.5, 53, r, r * 0.9):
+                    f.setdefault(q, "f0a030" + shine)
+    return f
+
+
+def eyes():
+    """They look, blink, look for a shorter while and blink again."""
+    wide, half, shut = _eyes(0), _eyes(1), _eyes(2)
+    return [(wide, 2300), (half, 60), (shut, 110), (half, 60), (wide, 900), (half, 60), (shut, 110), (half, 60)]

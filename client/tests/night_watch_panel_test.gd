@@ -733,6 +733,7 @@ func _test_the_page_at_the_start() -> void:
             await _settle()
             await _settle()
             _check("%s: for the next player" % where, _panel.page.is_open(), true)
+            _check("%s: how it is won" % where, _panel.page.goal_label.text, "Hold out for all 15 waves. If any corn is left then, you have won.")
             _check("%s: over the game" % where, _panel.page.layer > _panel.layer, true)
             var sheet: Rect2 = _panel.page.sheet.get_global_rect()
             _check("%s: all of it is on the screen" % where, root.get_visible_rect().encloses(sheet), true)
@@ -909,6 +910,10 @@ func _test_the_animals_of_the_day() -> void:
     _panel.watch_name = "first"
     _panel.new_watch(1)
     _check("the first watch stays", _panel.watch().watch_name, "first")
+    _panel.reset()
+    _panel.open()
+    _check("its page knows that it is shorter", _panel.page.goal_label.text, PanelScript.PageScript.GOAL % 5)
+    _panel.page.close()
     _done()
 
 
