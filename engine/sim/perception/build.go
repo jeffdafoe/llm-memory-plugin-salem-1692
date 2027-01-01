@@ -464,6 +464,7 @@ func Build(snap *sim.Snapshot, actorID sim.ActorID, warrants []sim.WarrantMeta, 
 	p.CartLoads = buildCartLoads(snap, actorID, actorSnap, len(p.Surroundings.HuddleMembers) > 0)
 	p.QuoteLoads = buildQuoteLoads(snap, actorID, actorSnap)
 	p.LoadsToHouse = buildLoadsToHouse(snap, actorID, p.QuoteLoads)
+	p.QuoteCarriers = buildQuoteCarriers(snap, p.QuoteLoads)
 	p.QuoteShorts = buildQuoteShorts(snap, actorID, actorSnap, warrants)
 	p.ProductionInputs = buildProductionInputs(snap, actorID, actorSnap)
 	p.ForgeChoice = buildForgeChoice(snap, actorID, actorSnap)
@@ -5038,7 +5039,7 @@ func buildPendingOrderViews(snap *sim.Snapshot, subject sim.ActorID) (fromMe, to
 			v.ServiceWork = serviceOrderWork(snap, o)
 			v.ServiceAtWork = wrightAtWork(snap, o)
 			if o.CartFee > 0 {
-				v.ByCart, v.CartTo = true, loadPlaceLabel(snap, o.BuyerID, o.Item)
+				v.ByCart, v.CartTo, v.CartBy = true, loadPlaceLabel(snap, o.BuyerID, o.Item), sim.CarrierOf(o.Item)
 			} else {
 				v.Collect = buildCollect(snap, subject, snap.Actors[subject], o)
 			}
@@ -5441,6 +5442,7 @@ func buildRecentlyResolvedOffersFromMe(snap *sim.Snapshot, subject sim.ActorID, 
 			DeliveryPending: accepted && pendingByLedger[e.ID],
 			ByCart:          e.CartFee > 0,
 			CartTo:          loadPlaceLabel(snap, e.BuyerID, e.ItemKind),
+			CartBy:          sim.CarrierOf(e.ItemKind),
 			BalanceDue:      balanceByLedger[e.ID],
 			Work:            work,
 			Service:         service,

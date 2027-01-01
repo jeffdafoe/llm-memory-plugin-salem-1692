@@ -317,6 +317,9 @@ func carterDemands(w *World) []carterDemand {
 			if e.Item == "" || !KindBarterable(w.ItemKinds[e.Item]) {
 				continue
 			}
+			if AlwaysBrought(e.Item) {
+				continue // a keg comes from the village's own mill (LLM-1713)
+			}
 			held := a.Goods.Count(e.Item)
 			floor := floors[e.Item]
 			if !RestockReorderThresholdMet(held, e.Cap(), w.Settings.RestockReorderPct, floor) {

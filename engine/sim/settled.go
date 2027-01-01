@@ -215,8 +215,8 @@ func CartLoadSettledNarration(w *World, buyerName string, goods []ItemKindQty, l
 	if buyerName == "" {
 		buyerName = "A customer"
 	}
-	return fmt.Sprintf("%s ordered %s from you by the ox cart and paid %s in advance.",
-		buyerName, saleLotPhrase(w, goods), formatPayment(nil, load.Charged, nil))
+	return fmt.Sprintf("%s ordered %s from you by the %s and paid %s in advance.",
+		buyerName, saleLotPhrase(w, goods), CarrierOf(load.Item).Name, formatPayment(nil, load.Charged, nil))
 }
 
 // WorkSettledNarration is the wright's line for an accept that took coin for work he

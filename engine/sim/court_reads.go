@@ -190,8 +190,8 @@ func courtOpenOrderLine(w *World, o *Order, buyer, seller string, loc *time.Loca
 	b.WriteString(". Not yet handed over.")
 	if o.CartFee > 0 {
 		// LLM-1578: the order holds the coins, not the seller.
-		fmt.Fprintf(&b, " The ox cart is to bring it, and %s has the coins only then; if it has not come by %s, all of them go back to %s on their own.",
-			seller, o.ExpiresAt.In(loc).Format("Jan 2, 3:04 PM"), buyer)
+		fmt.Fprintf(&b, " The %s is to bring it, and %s has the coins only then; if it has not come by %s, all of them go back to %s on their own.",
+			CarrierOf(o.Item).Name, seller, o.ExpiresAt.In(loc).Format("Jan 2, 3:04 PM"), buyer)
 	} else if !o.ExpiresAt.IsZero() {
 		at := o.ExpiresAt.In(loc).Format("Jan 2, 3:04 PM")
 		if orderBalanceDue(o) > 0 && !isWrightServiceOrder(w, o) {

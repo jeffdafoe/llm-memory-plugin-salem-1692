@@ -1609,6 +1609,9 @@ func renderInFlightMove(m InFlightMoveView) string {
 		if dest == string(sim.CartKindHorse) {
 			return "on the road, leading your horse with the cart behind it"
 		}
+		if dest == string(sim.CartKindPack) {
+			return "on the road, leading the packhorse"
+		}
 		return "on the road, leading the oxen with the cart behind them"
 	}
 	if dest == "" {
@@ -3857,7 +3860,7 @@ func renderOrdersWaitingOn(b *strings.Builder, orders []OrderView, today, now ti
 		// always shown so the singular reads naturally ("owes you 1 shovel").
 		fmt.Fprintf(b, "- #%d: %s owes you %d %s", uint64(o.ID), seller, o.Qty, o.qtyNoun())
 		if o.ByCart {
-			fmt.Fprintf(b, " — paid for, and the ox cart brings it to %s when it goes out, at 4 in the afternoon; you need not wait for it or fetch it\n", o.CartTo)
+			fmt.Fprintf(b, " — paid for, and the %s brings it to %s when it goes out, %s; you need not wait for it or fetch it\n", o.CartBy.Name, o.CartTo, goesOut(o.CartBy))
 			continue
 		}
 		// A room for a later night: name it, or the guest waits for it tonight. The words
@@ -4289,6 +4292,8 @@ type quoteTakeAbility struct {
 	// loadsToHouse holds those of them that the cart would bring to her house and not to a
 	// business (Payload.LoadsToHouse).
 	loadsToHouse map[sim.QuoteID]bool
+	// carriers is what brings them: the ox cart or the packhorse.
+	carriers map[sim.QuoteID]sim.Carrier
 	// shorts holds the lots whose price she cannot pay (Payload.QuoteShorts).
 	shorts map[sim.QuoteID]QuoteShort
 }
@@ -4302,7 +4307,7 @@ func quoteAbility(p Payload) quoteTakeAbility {
 			peerNames[m.ID] = m.DisplayName
 		}
 	}
-	return quoteTakeAbility{self: p.ActorID, canBarter: CanOfferTrade(p), pay: payAvailabilityOf(p), peers: peers, peerNames: peerNames, loads: p.QuoteLoads, loadsToHouse: p.LoadsToHouse, shorts: p.QuoteShorts}
+	return quoteTakeAbility{self: p.ActorID, canBarter: CanOfferTrade(p), pay: payAvailabilityOf(p), peers: peers, peerNames: peerNames, loads: p.QuoteLoads, loadsToHouse: p.LoadsToHouse, carriers: p.QuoteCarriers, shorts: p.QuoteShorts}
 }
 
 // forSeller narrows the ability to one quote's seller (code_review, LLM-1007): the
@@ -4396,7 +4401,12 @@ func renderPayOffers(b *strings.Builder, offers []sim.PayOfferWarrantReason, nam
 		}
 		// LLM-1578: more than the buyer can carry goes by the seller's ox cart.
 		if o.CartFee > 0 {
-			fmt.Fprintf(b, " — more than they can carry, so your ox cart would bring it to them, and %d of the coins are for the cart", o.CartFee)
+			by := sim.CarrierOf(o.Item)
+			why := "more than they can carry"
+			if by.Kind == sim.CartKindPack {
+				why = "nobody carries a keg there"
+			}
+			fmt.Fprintf(b, " — %s, so your %s would bring it to them, and %d of the coins are for the %s", why, by.Name, o.CartFee, by.Short)
 		}
 		// ZBBS-HOME-459: when the buyer asks for more than the seller actually
 		// holds, surface the gap so they counter or decline against real stock
@@ -5336,8 +5346,8 @@ func renderRecentlyResolvedOffersFromMe(b *strings.Builder, offers []ResolvedOff
 				continue
 			}
 			if o.DeliveryPending && o.ByCart {
-				fmt.Fprintf(b, "%d. %s accepted your offer — you paid %s for %s; the ox cart brings it to %s, so don't wait for it here. You've already ordered it, so don't offer for it again (offer id %d).\n",
-					i+1, seller, payment, goods, o.CartTo, o.LedgerID)
+				fmt.Fprintf(b, "%d. %s accepted your offer — you paid %s for %s; the %s brings it to %s, so don't wait for it here. You've already ordered it, so don't offer for it again (offer id %d).\n",
+					i+1, seller, payment, goods, o.CartBy.Name, o.CartTo, o.LedgerID)
 				continue
 			}
 			if o.DeliveryPending {

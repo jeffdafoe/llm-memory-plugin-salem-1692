@@ -358,7 +358,7 @@ func DeliverOrder(sellerID ActorID, orderID OrderID, at time.Time) Command {
 			// LLM-1578: a load for the ox cart is too big to hand over.
 			if o.CartFee > 0 {
 				return nil, ModelFacingError{Msg: fmt.Sprintf(
-					"order %d goes to them by the ox cart — there is nothing for you to hand over.", orderID)}
+					"order %d goes to them by the %s — there is nothing for you to hand over.", orderID, CarrierOf(o.Item).Name)}
 			}
 
 			// LLM-1092: a wright's service order is not handed over — it is done on

@@ -38,7 +38,7 @@ const CATCH_UP := 110.0
 const AT_HIS_PLACE := 24.0
 
 var world: Node2D = null
-## The engine's name for it, and what draws it: "ox" or "horse".
+## The engine's name for it, and what draws it: "ox", "horse" or "pack".
 var id := ""
 var kind := "ox"
 ## The cart on the map, or null.
@@ -75,7 +75,7 @@ func apply(state) -> void:
     var is_new := cart == null or not is_instance_valid(cart)
     if is_new:
         kind = str(state.get("kind", "ox"))
-        cart = HorseCart.new() if kind == "horse" else OxCart.new()
+        cart = HorseCart.new() if kind == "horse" else PackHorse.new() if kind == "pack" else OxCart.new()
         if cart is HorseCart:
             cart.set_coat_of(id)
         cart.z_index = 10                       # among the villagers and the buildings
@@ -173,7 +173,7 @@ func his_place() -> Vector2:
     return cart.pair_at() + left * BESIDE_HORSE + way * BY_THE_HEAD + LOWER
 
 static func pace_of(its_kind: String) -> float:
-    return VillageApi.walk_speed_px_per_s() * (PACE_HORSE if its_kind == "horse" else PACE_OX)
+    return VillageApi.walk_speed_px_per_s() * (PACE_OX if its_kind == "ox" else PACE_HORSE)
 
 func _process(delta: float) -> void:
     if cart == null or _steps.is_empty():

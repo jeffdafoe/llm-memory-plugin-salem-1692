@@ -1,0 +1,38 @@
+# Your turn
+
+## Since your last turn
+(nothing specific — this is a routine check-in)
+
+
+## You
+Coins in your purse: 208.
+You are carrying: mugs of cider (x4).
+
+How you buy:
+- Goods you hand over in payment come off your own shelf — count them at what they would fetch, not what they cost you.
+
+## Around you
+You are inside the Cider Mill, with Reuben Winslade.
+It is morning in the village.
+It is about 10 in the morning.
+
+You keep your trade at the Tavern (destination: tavern) — you can head back there whenever you wish.
+
+It is your working hours and you are away from your post at the Tavern (you close at 6 in the evening).
+
+## Coin between you and those here, this past week
+- No coin has passed between you and Reuben Winslade.
+
+## What your wares fetch
+What your wares fetch in coin — use it to set a fair price or weigh a trade:
+- Cider: the village price is about 2 coins each; the makings run you nearly 2 coins each.
+
+## Keeping up production
+- You use Keg of cider to make Cider — 0 on hand, enough for about 0 more, and you're running low.
+
+## Restocking
+Your shop stock of these bought-in goods is running low. You choose how much to buy.
+- You have 0 Keg of cider on hand and room for 1 more at the most. The village price is about 40 coins each — pay much above that and you're overpaying.
+  - Reuben Winslade is here with you and sells Keg of cider. Buy it now. To have it brought to your business by the packhorse: call pay_with_item with seller "Reuben Winslade", item "cider_keg", a qty of 1, and coins alone (amount), 2 of them for the packhorse. Nobody carries a keg there, so you need not wait for it. Call it with consume_now false, and your handoff line in say. Do not speak first: speaking ends your turn, and the offer would never be made. They will accept or counter your offer.
+
+Weigh what's in front of you — obligations and pressing needs come before idle matters. Choose one action, then call done() when nothing pressing remains.

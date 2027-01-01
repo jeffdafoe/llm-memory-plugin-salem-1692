@@ -248,7 +248,11 @@ func buildProductionInputs(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *s
 			if current < 0 {
 				current = 0 // a corrupt negative on-hand reads as "out", not a negative runway
 			}
-			if !sim.RestockReorderThresholdMet(current, cap, pct, floors[in.Item]) {
+			coming := 0
+			if sim.AlwaysBrought(in.Item) {
+				coming = sim.LoadsOfSnapshot(snap).OnOrder(actorID, in.Item)
+			}
+			if !sim.RestockDue(actorSnap.RestockPolicy, sim.RestockEntry{Item: in.Item, Max: cap}, actorSnap.Owned().Count, coming, pct, floors[in.Item]) {
 				continue // not low yet — the same batch-floored gate Restocking uses
 			}
 			if !itemHasActionableBuyPath(snap, actorID, actorSnap, in.Item) {

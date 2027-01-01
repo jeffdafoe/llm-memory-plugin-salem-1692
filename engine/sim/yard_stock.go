@@ -141,3 +141,22 @@ func KegsKept(snap *Snapshot, structureID StructureID) int {
 	}
 	return kegs
 }
+
+// TappedKeg is the keg that those who work at the structure draw cider from (LLM-1713): "full"
+// while they have any, "empty" when it has run out, and "" where nobody taps one.
+func TappedKeg(snap *Snapshot, structureID StructureID) string {
+	if snap == nil || structureID == "" {
+		return ""
+	}
+	tapped := ""
+	for _, a := range snap.Actors {
+		if a == nil || a.Kind == KindPC || a.WorkStructureID != structureID || !a.RestockPolicy.Produces(CiderItemKind) {
+			continue
+		}
+		if a.Owned().Count(CiderItemKind) > 0 {
+			return "full"
+		}
+		tapped = "empty"
+	}
+	return tapped
+}

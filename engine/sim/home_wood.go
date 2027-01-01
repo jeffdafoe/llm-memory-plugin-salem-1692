@@ -238,7 +238,7 @@ func tendHomeWood(w *World, elapsedMinutes int, now time.Time) {
 			if h.Occupied && !rules.fireOut(home, h) {
 				*home.HomeWood = max(*home.HomeWood-rules.Percent*max(elapsedMinutes, 0), 0)
 			}
-			if !h.Thinks && len(yardCarts(w)) == 0 {
+			if !h.Thinks && !slices.ContainsFunc(yardCarts(w), func(c *Cart) bool { return c.Kind == CartKindOx }) {
 				// Nobody there can buy or ask, and in a village without a yard's ox cart the
 				// town cannot have it brought either (town_lays_in.go). So their wood is never
 				// less than a house should have.

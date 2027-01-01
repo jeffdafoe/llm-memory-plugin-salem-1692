@@ -1598,8 +1598,8 @@ func acceptSettleLead(cmdResult any) string {
 	// LLM-1578: a cart load is sold, and there is nothing to hand over.
 	if r, isResp := cmdResult.(payResponseResult); isResp && r.CartLoad != nil {
 		l := r.CartLoad
-		return fmt.Sprintf("%s has paid %s for %s. The ox cart brings the load to %s as order #%d, so there is nothing for you to hand over. When it is there, %s of that are yours, and %d are for the cart. ",
-			l.BuyerName, coinCount(l.Charged), l.Goods, theirPlace(l.Place), uint64(l.OrderID), coinCount(l.Charged-l.Fee), l.Fee)
+		return fmt.Sprintf("%s has paid %s for %s. The %s brings the load to %s as order #%d, so there is nothing for you to hand over. When it is there, %s of that are yours, and %d are for the %s. ",
+			l.BuyerName, coinCount(l.Charged), l.Goods, sim.CarrierOf(l.Item).Name, theirPlace(l.Place), uint64(l.OrderID), coinCount(l.Charged-l.Fee), l.Fee, sim.CarrierOf(l.Item).Short)
 	}
 	c, ok := payResponseCommission(cmdResult)
 	if !ok {
@@ -1680,10 +1680,14 @@ func cartLoadNote(r sim.PayWithItemResult, settled bool) string {
 	if r.CartTo != "" {
 		place = sim.WithDefiniteArticle(r.CartTo)
 	}
-	if settled {
-		return fmt.Sprintf(" It is more than you can carry, so the ox cart brings it to %s; do not wait for it. %d of your coins are for the cart.", place, r.CartFee)
+	by, why := sim.CarrierOf(r.ItemKind), "It is more than you can carry"
+	if sim.AlwaysBrought(r.ItemKind) {
+		why = "Nobody carries a keg there"
 	}
-	return fmt.Sprintf(" It is more than you can carry, so if they accept, the ox cart brings it to %s; %d of your coins are for the cart.", place, r.CartFee)
+	if settled {
+		return fmt.Sprintf(" %s, so the %s brings it to %s; do not wait for it. %d of your coins are for the %s.", why, by.Name, place, r.CartFee, by.Short)
+	}
+	return fmt.Sprintf(" %s, so if they accept, the %s brings it to %s; %d of your coins are for the %s.", why, by.Name, place, r.CartFee, by.Short)
 }
 
 // theirPlace is the buyer's business as the seller reads it.

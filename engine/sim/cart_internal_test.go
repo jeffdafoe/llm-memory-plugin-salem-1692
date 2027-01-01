@@ -205,7 +205,7 @@ func TestCartsMatchTheClient(t *testing.T) {
 		v, _ := strconv.ParseFloat(string(m[1]), 64)
 		return v
 	}
-	for kind, of := range map[CartKind][2]string{CartKindOx: {"ox_cart.gd", "PACE_OX"}, CartKindHorse: {"horse_cart.gd", "PACE_HORSE"}} {
+	for kind, of := range map[CartKind][2]string{CartKindOx: {"ox_cart.gd", "PACE_OX"}, CartKindHorse: {"horse_cart.gd", "PACE_HORSE"}, CartKindPack: {"pack_horse.gd", "PACE_HORSE"}} {
 		build := cartBuilds[kind]
 		if got := number("drawn_cart.gd", "ROUNDING"); got != build.rounding {
 			t.Errorf("client ROUNDING %v, engine %v for %s", got, build.rounding, kind)

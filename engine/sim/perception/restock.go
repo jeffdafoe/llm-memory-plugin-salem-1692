@@ -519,7 +519,7 @@ func buildRestocking(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.Act
 		}
 		// What the ox cart is still to bring counts as here (LLM-1578): it is paid for.
 		coming := loads.OnOrder(actorID, e.Item)
-		if !sim.RestockReorderThresholdMet(current+coming, cap, pct, floors[e.Item]) {
+		if !sim.RestockDue(actorSnap.RestockPolicy, e, actorSnap.Owned().Count, coming, pct, floors[e.Item]) {
 			continue
 		}
 		// Coins-bound the buy plan (ZBBS-HOME-459). -1 (no price on record)
@@ -1525,7 +1525,7 @@ func renderRestocking(b *strings.Builder, v *RestockingView) {
 		fmt.Fprintf(b, "- You have %d %s on hand and room for %d more at the most.",
 			it.CurrentQty, sanitizeInline(it.ItemLabel), headroom)
 		if it.ComingQty > 0 {
-			fmt.Fprintf(b, " %d more are paid for and come by the ox cart.", it.ComingQty)
+			fmt.Fprintf(b, " %d more are paid for and come by the %s.", it.ComingQty, sim.CarrierOf(it.kind).Name)
 		}
 		// The week's demand, spoken as a judgment with its evidence (LLM-427): the
 		// tier carries the conclusion, the unit count grounds it. What died here is

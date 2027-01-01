@@ -1,0 +1,35 @@
+# Your turn
+
+## Since your last turn
+(nothing specific — this is a routine check-in)
+
+
+## You
+Coins in your purse: 208.
+You are carrying: mugs of cider (x4).
+
+How you buy:
+- Goods you hand over in payment come off your own shelf — count them at what they would fetch, not what they cost you.
+
+## Around you
+You are inside the Cider Mill, with Reuben Winslade.
+It is morning in the village.
+It is about 10 in the morning.
+
+You keep your trade at the Tavern (destination: tavern) — you can head back there whenever you wish.
+
+It is your working hours, yet you are away from your post — make your way to the Tavern (destination: tavern) now.
+
+## Coin between you and those here, this past week
+- No coin has passed between you and Reuben Winslade.
+
+## What your wares fetch
+What your wares fetch in coin — use it to set a fair price or weigh a trade:
+- Cider: the village price is about 2 coins each; the makings run you nearly 2 coins each.
+
+## Orders you're waiting on
+- #42: Reuben Winslade owes you 1 keg of cider — paid for, and the packhorse brings it to the Tavern when it goes out, by daylight; you need not wait for it or fetch it
+
+## Recently settled offers
+1. Reuben Winslade accepted your offer — you paid 42 coins for 1 keg of cider; the packhorse brings it to the Tavern, so don't wait for it here. You've already ordered it, so don't offer for it again (offer id 42).
+Weigh what's in front of you — obligations and pressing needs come before idle matters. Choose one action, then call done() when nothing pressing remains.
