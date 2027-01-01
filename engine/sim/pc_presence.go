@@ -132,6 +132,7 @@ func SweepStalePCPresence(now time.Time) Command {
 			// player logging off or on, sleeping or waking has no hook of its
 			// own for that.
 			refreshNightLights(w, now)
+			endAbandonedWatchHutStays(w, now)
 			return marked, nil
 		},
 	}

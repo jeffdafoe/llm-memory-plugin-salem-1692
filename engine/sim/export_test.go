@@ -47,6 +47,7 @@ var (
 	EvaluateWaterfowl           = evaluateWaterfowl
 	MaxDwellMinutes             = maxDwellMinutes
 	FinishOuthouseStay          = finishOuthouseStay
+	FallOutOfWatchHut           = fallOutOfWatchHut
 	CommonRoomForStructure      = commonRoomForStructure
 	CanEnterRoom                = canEnterRoom
 	DetermineTransitionFlips    = determineTransitionFlips
@@ -839,4 +840,13 @@ func ReadNoticeForTest(kind NoticeKind, data string) (NoticeData, error) {
 // SetActorInsideForTest puts an actor into a building without a walk.
 func (w *World) SetActorInsideForTest(a *Actor, structureID StructureID) {
 	setActorInsideStructure(w, a, structureID)
+}
+
+// CaptureWatchHutTimersForTest does the same for the fall out of a watch hut.
+func CaptureWatchHutTimersForTest(t interface{ Cleanup(func()) }) *[]time.Duration {
+	var delays []time.Duration
+	prev := watchHutAfterFunc
+	watchHutAfterFunc = func(d time.Duration, _ func()) { delays = append(delays, d) }
+	t.Cleanup(func() { watchHutAfterFunc = prev })
+	return &delays
 }

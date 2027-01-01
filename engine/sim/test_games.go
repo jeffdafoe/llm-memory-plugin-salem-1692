@@ -10,7 +10,7 @@ import (
 // engine only says who may open which: the setting test_games is a list of entries with
 // commas between, each a game and a login name, or a game and * for every player:
 //
-//	night-watch:ann, night-watch:ben, another:*
+//	puzzle:ann, puzzle:ben, another:*
 //
 // A game without an entry is closed to everybody, so one that was forgotten is never shown too
 // early. A player hears only of the games that are open to them: pc/me names those and no
@@ -19,11 +19,11 @@ import (
 // TestGamesSettingKey is the setting-table key.
 const TestGamesSettingKey = "test_games"
 
-// testGames are the games in test. A new one gets its name here; the client asks for it by the
-// same name.
-var testGames = []string{
-	"night-watch", // the maze game about Moses's corn (LLM-1621)
-}
+// GamesInTest are the games in test, none at the moment. A new one gets its name here; the client
+// asks for it by the same name. When a game is for everybody, its name goes, and a migration takes
+// its entries out of the setting (as LLM-1623d did): the engine refuses a setting that names a
+// game it does not know. Tests put names of their own here.
+var GamesInTest []string
 
 // testGameEntry is one entry of the setting.
 type testGameEntry struct{ game, player string }
@@ -45,9 +45,9 @@ func parseTestGames(setting string) ([]testGameEntry, error) {
 		game, player, _ := strings.Cut(text, ":")
 		e := testGameEntry{strings.TrimSpace(game), strings.TrimSpace(player)}
 		if e.game == "" || e.player == "" || strings.Contains(e.player, ":") {
-			return nil, fmt.Errorf("%q is not a game and a player, like %s:ann", text, testGames[0])
+			return nil, fmt.Errorf("%q is not a game and a player, like puzzle:ann", text)
 		}
-		if !slices.Contains(testGames, e.game) {
+		if !slices.Contains(GamesInTest, e.game) {
 			return nil, fmt.Errorf("there is no game in test called %q", e.game)
 		}
 		out = append(out, e)
@@ -63,7 +63,7 @@ func TestGamesOf(setting, login string) []string {
 		return nil
 	}
 	var out []string
-	for _, game := range testGames {
+	for _, game := range GamesInTest {
 		if slices.ContainsFunc(entries, func(e testGameEntry) bool { return e.game == game && e.opensTo(login) }) {
 			out = append(out, game)
 		}

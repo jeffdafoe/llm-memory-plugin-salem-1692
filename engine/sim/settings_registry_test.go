@@ -73,6 +73,7 @@ func seedRoundTripSettings(t *testing.T, spec SettingSpec) WorldSettings {
 			seed = "#101820"
 		}
 		if spec.Key == TestGamesSettingKey {
+			twoTestGames(t)
 			seed = "night-watch:ann, night-watch:*"
 		}
 		if spec.Key == VillageNameSettingKey {

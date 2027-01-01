@@ -543,10 +543,11 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/village/pc/outfit", s.playerAction(s.handlePCOutfit))
 	mux.HandleFunc("POST /api/village/pc/sleep", s.playerAction(s.handlePCSleep))
 	mux.HandleFunc("POST /api/village/pc/wake", s.playerAction(s.handlePCWake))
-	mux.HandleFunc("POST /api/village/pc/attend", s.playerAction(s.handlePCAttend))     // LLM-466: candle-prompt ack
-	mux.HandleFunc("POST /api/village/pc/gather", s.playerAction(s.handlePCGather))     // ZBBS-WORK-328
-	mux.HandleFunc("POST /api/village/pc/feed", s.playerAction(s.handlePCFeed))         // LLM-797
-	mux.HandleFunc("POST /api/village/pc/outhouse", s.playerAction(s.handlePCOuthouse)) // LLM-806
+	mux.HandleFunc("POST /api/village/pc/attend", s.playerAction(s.handlePCAttend))      // LLM-466: candle-prompt ack
+	mux.HandleFunc("POST /api/village/pc/gather", s.playerAction(s.handlePCGather))      // ZBBS-WORK-328
+	mux.HandleFunc("POST /api/village/pc/feed", s.playerAction(s.handlePCFeed))          // LLM-797
+	mux.HandleFunc("POST /api/village/pc/outhouse", s.playerAction(s.handlePCOuthouse))  // LLM-806
+	mux.HandleFunc("POST /api/village/pc/watch-hut", s.playerAction(s.handlePCWatchHut)) // LLM-1623
 	// The town's repair work for players (LLM-690) — see pc_repair.go.
 	mux.HandleFunc("GET /api/village/pc/repair/offer", s.playerAction(s.handlePCRepairOffer))
 	mux.HandleFunc("POST /api/village/pc/repair/start", s.playerAction(s.handlePCRepairStart))
@@ -1064,6 +1065,7 @@ func objectsFromSnapshot(s *sim.Snapshot, assets map[sim.AssetID]*sim.Asset) []O
 		// Worked out from this snapshot, as the prompt does it, and not read from the world's
 		// own note of what it last told the clients (tendHomeWood), which a start has not made yet.
 		dto.HomeFireOut = o.HomeWood != nil && sim.HomeFireOut(s.VillageObjects, sim.StructureID(id), s.HomeWood, s.Household())
+		dto.WatchedBy = string(s.WatchHuts[id])
 		// Refresh policies for the editor panel (no standalone GET in v2).
 		// refreshRowsToWire returns a non-nil empty slice for no refreshes,
 		// which `omitempty` then drops from the wire.

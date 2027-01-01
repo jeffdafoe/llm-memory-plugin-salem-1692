@@ -365,6 +365,10 @@ type ObjectDTO struct {
 	// save it (LLM-1581). Omitted while it can burn. Live changes ride home_fire_changed.
 	HomeFireOut bool `json:"home_fire_out,omitempty"`
 
+	// WatchedBy is the player who is up in this watch hut (LLM-1623); omitted when nobody is.
+	// Live changes ride watch_hut_changed.
+	WatchedBy string `json:"watched_by,omitempty"`
+
 	// Noticeboard content (ZBBS-HOME-291) — the cascade-authored prose for a
 	// notice board, surfaced for the editor's content modal. Both omitempty so a
 	// non-noticeboard (or a board with no authored content yet) carries neither.

@@ -1,17 +1,16 @@
 package sim
 
 import (
-	"slices"
 	"strings"
 	"testing"
 )
 
-// twoTestGames puts a second game beside the real ones for the length of a test.
+// twoTestGames puts two games in test for the length of a test.
 func twoTestGames(t *testing.T) {
 	t.Helper()
-	old := testGames
-	testGames = []string{"night-watch", "tray"} // also when one of them is no longer in test
-	t.Cleanup(func() { testGames = old })
+	old := GamesInTest
+	GamesInTest = []string{"night-watch", "tray"}
+	t.Cleanup(func() { GamesInTest = old })
 }
 
 func TestTestGamesOf(t *testing.T) {
@@ -68,6 +67,7 @@ func TestMayOpenEachTestGame(t *testing.T) {
 // What cannot be read is refused and changes nothing. Nobody is the default, so the last entry
 // can be taken away again.
 func TestTestGamesSetting(t *testing.T) {
+	twoTestGames(t)
 	ws := WorldSettings{}
 	for _, tc := range []struct{ raw, want, refused string }{
 		{" night-watch:ann, night-watch:* ", "night-watch:ann, night-watch:*", ""},
@@ -83,11 +83,6 @@ func TestTestGamesSetting(t *testing.T) {
 		}
 		if got := ReadAllSettings(&ws)[TestGamesSettingKey]; got != tc.want {
 			t.Errorf("after %q it reads %q, want %q", tc.raw, got, tc.want)
-		}
-	}
-	for _, asked := range []string{"night-watch"} {
-		if !slices.Contains(testGames, asked) {
-			t.Errorf("the client asks for %s", asked)
 		}
 	}
 }

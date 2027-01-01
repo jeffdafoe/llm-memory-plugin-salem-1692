@@ -42,6 +42,7 @@ var allowedObjectTags = map[string]bool{
 	"meeting-house": true,
 	"well":          true,
 	"outhouse":      true,
+	"watch-hut":     true, // the night watch is played up in it (LLM-1623)
 	"farm":          true,
 	// wholesaler (LLM-252) gates a placement's sellers to the distributor-only
 	// wholesale tier — the farms and the mill. Independent of `farm`, which now

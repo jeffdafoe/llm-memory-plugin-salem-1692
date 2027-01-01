@@ -92,6 +92,9 @@ func TestSaveMutableSettings_LeavesUnregisteredRowsAlone(t *testing.T) {
 // over the name, so the next boot does not find the old one. The recipient of the court's
 // requests (LLM-1509), and the players of the games in test (LLM-1699).
 func TestSaveMutableSettings_ClearsAName(t *testing.T) {
+	old := sim.GamesInTest
+	sim.GamesInTest = []string{"night-watch"}
+	t.Cleanup(func() { sim.GamesInTest = old })
 	for key, first := range map[string]string{"court_request_mail_to": "clerk", sim.TestGamesSettingKey: "night-watch:clerk"} {
 		repo := NewEnvironmentRepo(nil)
 		table := &recordingTx{upserts: map[string]string{}} // keeps its rows from one save to the next

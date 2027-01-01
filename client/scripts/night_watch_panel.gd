@@ -78,6 +78,9 @@ const NO_LINE := Color(0.90, 0.30, 0.20, 0.9)
 
 signal opened()
 signal closed()
+## The watch is over, and the player asks for another.
+signal ended()
+signal again()
 
 ## Its village_season and snowy_ground() are those of the watch. Set by main.gd.
 var world: Node2D = null
@@ -162,6 +165,16 @@ func is_open() -> bool:
 
 func watch() -> Watch:
     return stage.watch
+
+
+## Whether the player left a watch that has begun and can go on with it.
+func is_waiting() -> bool:
+    return not _open and is_on() and watch().wave > 0
+
+
+## Whether there is a watch that is not over.
+func is_on() -> bool:
+    return watch() != null and watch().state == Watch.State.ON
 
 
 ## Not on a phone (Jeff, 2026-12-29): a cell there is too small for a finger. Whoever makes
@@ -650,6 +663,12 @@ func _on_over(won: bool) -> void:
     end_text.text = "\n".join(lines)
     _show_end(true)
     _sync()
+    ended.emit()
+
+
+func _on_again() -> void:
+    new_watch()
+    again.emit()
 
 
 func _show_end(on: bool) -> void:
@@ -975,7 +994,7 @@ func _build_end() -> void:
     row.alignment = BoxContainer.ALIGNMENT_CENTER
     row.add_theme_constant_override("separation", 12)
     column.add_child(row)
-    end_again = _button("Play again", new_watch, row)
+    end_again = _button("Play again", _on_again, row)
     PeriodTheme.make_primary(end_again)
     end_close = _button("Close", close, row)
     for b: Button in [end_again, end_close]:
