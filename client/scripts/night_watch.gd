@@ -558,10 +558,10 @@ func fire() -> bool:
             continue
         var s := stats(p)
         p.wait = s["every"]
-        _tell("fire", p.pos, {"reach": s["reach"]})
+        _tell("fire", p.pos, {"reach": s["reach"], "by": p.id})
         for a in animals:
             if not a.gone and p.pos.distance_to(a.pos) <= s["reach"]:
-                _startle(a, s["takes"], s["frights"])
+                _startle(a, s["takes"], s["frights"], true)
     _clear_gone()
     return true
 
@@ -1212,10 +1212,12 @@ func _change_mind(a: Animal, takes: float) -> bool:
 ## nothing stops or turns it; it only wishes for less. When that was the last of its wish
 ## it runs home from there, even if it was about to land in the corn. A trick that is not
 ## finished comes to nothing, and there is no second one. An apple that it carried is lost.
-func _startle(a: Animal, takes: float, lasts := SCARE_TIME) -> void:
+## Who has just recovered from a fright is not startled again so soon, except by Moses's shot
+## (always): he has to load for it, so nobody is held for good that way.
+func _startle(a: Animal, takes: float, lasts := SCARE_TIME, always := false) -> void:
     if a.trick == Trick.UNDER:
         return
-    if _change_mind(a, takes) or a.jumping or a.scare_again > 0.0:
+    if _change_mind(a, takes) or a.jumping or (a.scare_again > 0.0 and not always):
         return
     _stop_trick(a)
     a.loot = false

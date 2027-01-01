@@ -142,6 +142,7 @@ var _flights := {}  # Watch.Apple -> Flight
 var _woods: Array[Picture] = []  # they do not change while a watch is open
 var _gusts := {}  # piece id of a scarecrow -> when the wind caught it
 var _fired := -100.0  # when Moses fired, where, and how far it is heard
+var _fired_by := -1  # the piece: sold, and bought again, he has not fired
 var _fired_from := Vector2.ZERO
 var _fired_far := 0.0
 var _boys := {}  # piece id -> {"at": when he threw, "facing": where to}
@@ -261,6 +262,7 @@ func _on_event(e: Dictionary) -> void:
                 _gusts[crow.id] = clock
         "fire":
             _fired = clock
+            _fired_by = e["by"]
             _fired_from = e["pos"]
             _fired_far = e["reach"]
         "pay":
@@ -575,7 +577,7 @@ func _add_pieces(out: Array[Picture]) -> void:
             "moses":
                 var who := "moses_cold" if cold() else "moses"
                 var since := clock - _fired
-                if since < Art.length(who, "fires"):
+                if p.id == _fired_by and since < Art.length(who, "fires"):
                     _add(out, Art.look(who, "fires", "south", since, false), foot, foot.y)
                 else:
                     _add(out, Art.look(who, "loads" if p.wait > 0.0 else "waits", "south", clock), foot, foot.y)

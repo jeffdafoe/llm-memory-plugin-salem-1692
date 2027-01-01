@@ -69,8 +69,8 @@ const NARROW := 1100.0
 const SEND_H := 84.0  # the large button, upright, where it has a row of its own
 const SEND_W := 270.0  # and beside the cards, at the least
 const SEND_W_TOUCH := 332.0
-## A card is as wide as there is room for, between these. Where they would be narrower they
-## stand in two rows.
+## A card is as wide as there is room for, between these. Where the screen is too narrow for
+## that they stand in two rows, and in a low window the bars are wider than the field.
 const CARD_W := 138.0
 const CARD_LEAST := 88.0
 const EDGE := 6.0
@@ -1114,51 +1114,49 @@ func _lay_out() -> void:
     var counters_h := maxf(38.0, counters.get_combined_minimum_size().y)
     var top := press + (GAP + counters_h if narrow else 0.0)
     var field := stage.field_size() / StageScript.CELL
+    var send_w := 0.0  # beside the cards
+    if not narrow:
+        send_w = PAD + (SEND_W_TOUCH if OrientationGuard.is_touch() else SEND_W)
     var in_row := cards.size()
     var rows := 1
-    var cards_h := 0.0
-    var bottom := 0.0
-    var stage_size := Vector2.ZERO
-    # In one row, or in two where they would be too narrow under the field that is then left.
-    for lines: int in [1, 2]:
-        rows = lines
-        in_row = ceili(float(cards.size()) / rows)
-        cards_h = rows * card_h + (rows - 1) * GAP
-        if narrow:
-            cards_h = maxf(cards_h, popup.get_combined_minimum_size().y)
-        bottom = cards_h + (GAP + SEND_H if narrow else 0.0)
-        var room := screen - Vector2(EDGE + PAD, EDGE + GAP) * 2.0 - Vector2(0, top + bottom + 2.0 * GAP)
-        # Whole pixels for a cell, or the pictures would flicker from cell to cell.
-        stage_size = field * floorf(minf(room.x / field.x, room.y / field.y))
-        if not narrow or (stage_size.x - (in_row - 1) * GAP) / in_row >= CARD_LEAST:
-            break
-    var whole := Vector2(stage_size.x + 2.0 * PAD, top + stage_size.y + bottom + 4.0 * GAP)
+    if screen.x - (EDGE + PAD) * 2.0 < in_row * (CARD_LEAST + GAP) - GAP + send_w:
+        rows = 2
+        in_row = ceili(in_row / 2.0)
+    var cards_h := rows * card_h + (rows - 1) * GAP
+    if narrow:
+        cards_h = maxf(cards_h, popup.get_combined_minimum_size().y)
+    var bottom := cards_h + (GAP + SEND_H if narrow else 0.0)
+    var room := screen - Vector2(EDGE + PAD, EDGE + GAP) * 2.0 - Vector2(0, top + bottom + 2.0 * GAP)
+    # Whole pixels for a cell, or the pictures would flicker from cell to cell.
+    var stage_size := field * floorf(minf(room.x / field.x, room.y / field.y))
+    # As wide as the field, unless the cards need more.
+    var bar_w := maxf(stage_size.x, in_row * (CARD_LEAST + GAP) - GAP + send_w)
+    var whole := Vector2(bar_w + 2.0 * PAD, top + stage_size.y + bottom + 4.0 * GAP)
     sheet.size = whole
     sheet.position = ((screen - whole) / 2.0).round()
     var left := sheet.position.x + PAD
     var y := sheet.position.y + GAP
 
     close_button.size = Vector2(maxf(92.0, close_button.get_combined_minimum_size().x), press)
-    close_button.position = Vector2(left + stage_size.x - close_button.size.x, y)
+    close_button.position = Vector2(left + bar_w - close_button.size.x, y)
     pause_button.size = Vector2(maxf(92.0, pause_button.get_combined_minimum_size().x), press)
     pause_button.position = Vector2(close_button.position.x - GAP - pause_button.size.x, y)
     title.position = Vector2(left, y)
     title.size = Vector2(title.get_combined_minimum_size().x, press)
-    counters.set_meta("row", Rect2(left, y + press + GAP, stage_size.x, counters_h) if narrow else
+    counters.set_meta("row", Rect2(left, y + press + GAP, bar_w, counters_h) if narrow else
         Rect2(left, y, pause_button.position.x - left, press))
     _place_counters()
 
     y += top + GAP
     for c: Control in [stage, aim, end_veil]:
-        c.position = Vector2(left, y)
+        c.position = Vector2(left + floorf((bar_w - stage_size.x) / 2.0), y)
         c.size = stage_size
     y += stage_size.y + GAP
-    _popup_room = Rect2(left, y, stage_size.x, cards_h) if narrow else Rect2()
+    _popup_room = Rect2(left, y, bar_w, cards_h) if narrow else Rect2()
 
-    var card_w := floorf((stage_size.x - (in_row - 1) * GAP) / in_row)
+    var card_w := floorf((bar_w - send_w - (in_row - 1) * GAP) / in_row)
     if not narrow:
-        var send_w := SEND_W_TOUCH if OrientationGuard.is_touch() else SEND_W
-        card_w = minf(CARD_W, floorf((stage_size.x - send_w - PAD - (in_row - 1) * GAP) / in_row))
+        card_w = minf(CARD_W, card_w)
     var each_h := (cards_h - (rows - 1) * GAP) / rows
     var x := left
     var i := 0
@@ -1168,9 +1166,9 @@ func _lay_out() -> void:
         cards[kind].size = Vector2(card_w, floorf(each_h))
         i += 1
     x = left + in_row * (card_w + GAP)
-    var send := Rect2(x + PAD - GAP, y, left + stage_size.x - x - PAD + GAP, cards_h)
+    var send := Rect2(x + PAD - GAP, y, left + bar_w - x - PAD + GAP, cards_h)
     if narrow:
-        send = Rect2(left, y + cards_h + GAP, stage_size.x, SEND_H)
+        send = Rect2(left, y + cards_h + GAP, bar_w, SEND_H)
     send_button.set_meta("room", send)
     _place_send()
     _place_popup()

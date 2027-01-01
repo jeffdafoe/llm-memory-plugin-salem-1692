@@ -68,6 +68,7 @@ const TESTS := [
     "_test_groundhog_that_is_startled_stays_on_this_side",
     "_test_the_watches_of_other_days",
     "_test_scarecrow_startles_each_of_them_once",
+    "_test_a_row_of_scarecrows_is_passed",
     "_test_scarecrow_does_not_reach_under_the_ground",
     "_test_moses_fires_when_he_is_told",
     "_test_an_upgrade_takes_time",
@@ -1492,6 +1493,20 @@ func _test_scarecrow_startles_each_of_them_once() -> void:
     _done()
 
 
+## Several of them do not hold anybody for good.
+func _test_a_row_of_scarecrows_is_passed() -> void:
+    for kind in ["crow", "rabbit"]:
+        var w := _watch()
+        for x in [6, 8, 10, 12, 14]:
+            w.place("scarecrow", _cell(w, x, 4))
+            w.place("scarecrow", _cell(w, x, 6))
+        var a := _animal(w, kind)
+        a.wish = INF
+        var t := _time_out(w, a, 90.0)
+        _check("a %s gets past ten of them" % kind, a.fed and t > 0.0, true)
+    _done()
+
+
 func _test_scarecrow_does_not_reach_under_the_ground() -> void:
     var w := _watch()
     _two_walls(w)
@@ -1536,6 +1551,17 @@ func _test_moses_fires_when_he_is_told() -> void:
     _check("he has to load", [w.may_fire(), w.fire()], [false, false])
     _step_for(w, Watch.PIECES["moses"][0]["every"] - 0.5)
     _check("for a good while", w.may_fire(), false)
+    # His shot also frightens who has just recovered from another fright.
+    var late := _animal_at(w, "rabbit", 9, 6)
+    late.wish = 500.0
+    w._startle(late, 1.0)
+    late.scare_left = 0.0
+    w._startle(late, 1.0)
+    _check("not a dog, so soon", late.scare_left, 0.0)
+    w.pieces[0].wait = 0.0
+    w.fire()
+    _check("but Moses", late.scare_left > 0.0, true)
+    w.pieces[0].wait = 0.5
     # To sell him and have him back does not load the musket.
     w.sell(w.pieces[0])
     w.place("moses", _cell(w, 10, 5))
@@ -1602,14 +1628,15 @@ func _test_an_upgrade_calls_them_home() -> void:
         w.improve(p)
         _check("the %s turns round" % kind, r.run, Run.BACK)
         _until(w, "the %s is home" % kind, func() -> bool: return r.run == Run.REST, 6.0)
-        p.busy = 3.0
-        r.wait = 0.0
-        a = _animal_at(w, "deer", 7, 5)
-        a.wish = INF
-        _step_for(w, 2.5)
-        _check("the %s stays at home" % kind, r.run, Run.REST)
-        a = _animal_at(w, "deer", 7, 5)
-        a.wish = INF
+        # There is always somebody to chase, and it stays at home until the pause is over.
+        var out_early := false
+        while p.busy > 0.0:
+            a = _animal_at(w, "deer", 7, 5)
+            a.wish = INF
+            w.animals = [a] as Array[Watch.Animal]
+            w.step()
+            out_early = out_early or (p.busy > 0.0 and r.run != Run.REST)
+        _check("the %s stays at home" % kind, out_early, false)
         _until(w, "the %s goes out again" % kind, func() -> bool: return r.run != Run.REST, 1.0)
     # The duck that sits on the way gets up, and the way is open again.
     var w := _watch()

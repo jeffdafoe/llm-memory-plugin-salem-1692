@@ -586,6 +586,10 @@ func _test_scarecrow_and_moses() -> void:
         s.watch.fire()
         _play(s, 0.1)
         _check("%s: he fires" % [look], [_all(s, look[3], "fires").size(), s._fired_far], [1, Watch.PIECES["moses"][0]["reach"]])
+        # Sold and bought again at once: that one has not fired.
+        s.watch.sell(s.watch.piece_at(_cell(s, 14, 5)))
+        s.watch.place("moses", _cell(s, 12, 7))
+        _check("%s: a new one does not fire" % [look], _all(s, look[3], "fires").size(), 0)
         _play(s, 2.5)
         _check("%s: he loads" % [look], _all(s, look[3], "loads").size(), 1)
         s.free()

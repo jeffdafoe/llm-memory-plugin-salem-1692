@@ -52,6 +52,8 @@ const SCREENS := [
     ["desktop", Vector2i(1280, 720), false],
     ["desktop, 4:3", Vector2i(1280, 960), false],
     ["desktop, wide", Vector2i(2560, 1080), false],
+    ["desktop, low", Vector2i(1280, 520), false],
+    ["touch screen, low", Vector2i(1280, 560), true],
     ["tablet, sideways", Vector2i(1024, 768), true],
     ["tablet, upright", Vector2i(768, 1024), true],
     ["long tablet, upright", Vector2i(600, 960), true],
