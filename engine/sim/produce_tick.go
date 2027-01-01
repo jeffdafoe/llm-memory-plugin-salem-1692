@@ -86,7 +86,7 @@ const DefaultLaborProduceBoostPct = 50
 
 // laboringHelperCount counts the workers who help makerID with his goods: on an
 // accepted job for him, or for somebody at his workplace who makes nothing himself
-// (HandsGoToMakerAt, LLM-1709), and physically at the work post — Working
+// (handHelpsMakerAt, LLM-1709), and physically at the work post — Working
 // LaborLedger offers whose worker is at workStructureID (actorAtWorkpost: inside
 // a building, or at the staff pin of a doorless stall). Ledger-authoritative
 // like workerHasLiveJob (a Working row counts until the sweep settles it,
@@ -101,14 +101,8 @@ func laboringHelperCount(w *World, makerID ActorID, workStructureID StructureID)
 	}
 	n := 0
 	for _, o := range w.LaborLedger {
-		if o == nil || o.State != LaborStateWorking {
+		if o == nil || o.State != LaborStateWorking || !w.handHelpsMakerAt(o.EmployerID, makerID, workStructureID) {
 			continue
-		}
-		if o.EmployerID != makerID {
-			employer := w.Actors[o.EmployerID]
-			if employer == nil || !HandsGoToMakerAt(workStructureID, employer.WorkStructureID, employer.RestockPolicy, w.Recipes) {
-				continue
-			}
 		}
 		worker := w.Actors[o.WorkerID]
 		if worker == nil || !actorAtWorkpost(w, worker, workStructureID) {

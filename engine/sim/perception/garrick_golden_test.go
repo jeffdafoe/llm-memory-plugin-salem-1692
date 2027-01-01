@@ -189,6 +189,27 @@ func TestIdleHand_HandsOfAColleague(t *testing.T) {
 		t.Errorf("no logs: %q", got)
 	}
 
+	// A batch in the works of a good off the maker's list is still work for a hand, and one
+	// of the son's own makes his hand his own.
+	offList := garrickHireSnapshot(17, 39)
+	father := offList.Actors[sawyerID]
+	father.RestockPolicy = &sim.RestockPolicy{}
+	father.ProductionItem, father.ProductionRemainingSeconds, father.ProductionBatchQty = "board", 3600, 4
+	if got := read(offList, woodcutterID); !strings.HasPrefix(got, "The batch of boards now in the works is all the work in hand: about 1 hour for Jotham Garrick alone") {
+		t.Errorf("a batch off the father's list: %q", got)
+	}
+	son := offList.Actors[woodcutterID]
+	son.ProductionItem, son.ProductionRemainingSeconds, son.ProductionBatchQty = "firewood", 3600, 6
+	if got := read(offList, woodcutterID); !strings.Contains(got, "on your own") || offList.HandHelpsMaker(woodcutterID, sawyerID) {
+		t.Errorf("a batch of the son's own: %q", got)
+	}
+
+	var named strings.Builder
+	renderIdleHand(&named, &IdleHandView{Full: []string{"boards"}, Maker: "Émile Roy"}, 240)
+	if !strings.HasPrefix(named.String(), "Émile Roy's stores have") {
+		t.Errorf("a name that begins with more than one byte: %q", named.String())
+	}
+
 	// A hand of the son's at the saw counts as the father's own.
 	working := garrickHireSnapshot(16, 39)
 	until := working.PublishedAt.Add(2 * time.Hour)

@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"maps"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim"
 )
@@ -53,7 +55,7 @@ import (
 // work in hand.
 
 // Somebody who makes nothing can still have work for a hand: his hand helps whoever
-// makes the goods at his workplace (sim.HandHelpsMaker, LLM-1709). He reads the same two
+// makes the goods at his workplace (Snapshot.HandHelpsMaker, LLM-1709). He reads the same two
 // lines about that maker, by name. Live: Enos Garrick, who only fells logs, took on a hand
 // for the saw on a morning when his father's stores had room for one batch of boards.
 
@@ -141,8 +143,7 @@ func buildIdleHand(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.Actor
 	if snap == nil || actorSnap == nil || snap.Recipes == nil {
 		return nil
 	}
-	// A batch already in the works counts, also of a good that is off his list by now.
-	if !batchRunning(actorSnap) && !sim.MakesGoods(actorSnap.RestockPolicy, snap.Recipes) {
+	if !snap.IsMaker(actorSnap) {
 		makerID := makerBeside(snap, actorID)
 		if makerID == "" {
 			return nil // a hand's worth to them is not output
@@ -170,7 +171,7 @@ func buildIdleHand(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.Actor
 func makerBeside(snap *sim.Snapshot, actorID sim.ActorID) sim.ActorID {
 	found := sim.ActorID("")
 	for id, other := range snap.Actors {
-		if id == actorID || other == nil || !sim.MakesGoods(other.RestockPolicy, snap.Recipes) || !sim.HandHelpsMaker(snap, actorID, id) {
+		if id == actorID || other == nil || !snap.IsMaker(other) || !snap.HandHelpsMaker(actorID, id) {
 			continue
 		}
 		if found != "" {
@@ -207,6 +208,9 @@ func buildMakersIdleHand(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim
 			continue
 		}
 		view.Short = append(view.Short, IdleHandShort{Good: label, Missing: missingProduceInputs(snap, actorSnap, e.Item)})
+	}
+	if len(view.Full) == 0 && len(view.Short) == 0 {
+		return nil // only a batch that lands in a moment, of a good off his list
 	}
 	return view
 }
@@ -483,7 +487,7 @@ func spendInputs(snap *sim.Snapshot, actorSnap *sim.ActorSnapshot, inv map[sim.I
 // (a Working labor offer of his, or of somebody whose hands help him).
 func subjectHasWorkingHand(snap *sim.Snapshot, actorID sim.ActorID) bool {
 	for _, o := range snap.LaborLedger {
-		if o != nil && o.State == sim.LaborStateWorking && sim.HandHelpsMaker(snap, o.EmployerID, actorID) {
+		if o != nil && o.State == sim.LaborStateWorking && snap.HandHelpsMaker(o.EmployerID, actorID) {
 			return true
 		}
 	}
@@ -546,7 +550,8 @@ func renderIdleHand(b *strings.Builder, v *IdleHandView, jobMinutes int) {
 		clauses = append(clauses, hasNot+" the "+strings.ToLower(missingInputsPhrase(s.Missing))+" for another batch of "+sanitizeInline(s.Good))
 	}
 	line := strings.Join(clauses, ", and ")
-	b.WriteString(strings.ToUpper(line[:1]) + line[1:] + " — there is no batch a hand could speed up just now.\n")
+	first, size := utf8.DecodeRuneInString(line) // it can be a name's
+	b.WriteString(string(unicode.ToUpper(first)) + line[size:] + " — there is no batch a hand could speed up just now.\n")
 }
 
 // renderWorkInHand writes the work-in-hand line: what the work is, how long it

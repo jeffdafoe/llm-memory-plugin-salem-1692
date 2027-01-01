@@ -241,15 +241,17 @@ func TestProduceTickLaborBoost_HandOfAColleague(t *testing.T) {
 		name   string
 		post   sim.StructureID
 		policy *sim.RestockPolicy
+		batch  *sim.ProductionActivity
 		at     sim.StructureID
 		want   int
 	}{
-		{"works there and makes nothing", "inn", nil, "inn", 2},
-		{"works there and only gathers", "inn", gathers, "inn", 2},
-		{"works there and makes goods himself", "inn", loaves, "inn", 0},
-		{"works elsewhere", "mill", nil, "inn", 0},
-		{"has no workplace", "", nil, "inn", 0},
-		{"his hand is not at the inn yet", "inn", nil, "well", 0},
+		{"works there and makes nothing", "inn", nil, nil, "inn", 2},
+		{"works there and only gathers", "inn", gathers, nil, "inn", 2},
+		{"works there and makes goods himself", "inn", loaves, nil, "inn", 0},
+		{"works there and ends a batch of a good off his list", "inn", nil, &sim.ProductionActivity{Item: "ale", RemainingSeconds: 9000}, "inn", 0},
+		{"works elsewhere", "mill", nil, nil, "inn", 0},
+		{"has no workplace", "", nil, nil, "inn", 0},
+		{"his hand is not at the inn yet", "inn", nil, nil, "well", 0},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			now := time.Now().UTC()
@@ -257,7 +259,7 @@ func TestProduceTickLaborBoost_HandOfAColleague(t *testing.T) {
 			defer cancel()
 			setLaborBoost(t, w, 50)
 			if _, err := w.Send(sim.Command{Fn: func(world *sim.World) (any, error) {
-				world.Actors["josiah"] = &sim.Actor{ID: "josiah", Kind: sim.KindNPCStateful, WorkStructureID: c.post, RestockPolicy: c.policy}
+				world.Actors["josiah"] = &sim.Actor{ID: "josiah", Kind: sim.KindNPCStateful, WorkStructureID: c.post, RestockPolicy: c.policy, ProductionActivity: c.batch}
 				return nil, nil
 			}}); err != nil {
 				t.Fatalf("seed josiah: %v", err)

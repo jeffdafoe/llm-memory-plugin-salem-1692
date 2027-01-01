@@ -409,7 +409,7 @@ func newWorkClock(snap *sim.Snapshot, sellerID sim.ActorID, seller *sim.ActorSna
 		c.shutUntil = max(int64(t.Sub(snap.PublishedAt).Seconds()), 0)
 	}
 	for _, o := range snap.LaborLedger {
-		if o != nil && o.State == sim.LaborStateWorking && o.WorkingUntil != nil && sim.HandHelpsMaker(snap, o.EmployerID, sellerID) {
+		if o != nil && o.State == sim.LaborStateWorking && o.WorkingUntil != nil && snap.HandHelpsMaker(o.EmployerID, sellerID) {
 			if until := int64(o.WorkingUntil.Sub(snap.PublishedAt).Seconds()); until > 0 {
 				c.hands = append(c.hands, until)
 			}

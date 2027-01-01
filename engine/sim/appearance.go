@@ -136,7 +136,7 @@ func makingAtOwnPost(a *ActorSnapshot) ItemKind {
 func makingBesideHand(snap *Snapshot, employerID ActorID, inside StructureID) ItemKind {
 	makers := []ActorID{}
 	for id, maker := range snap.Actors {
-		if maker != nil && maker.InsideStructureID == inside && makingAtOwnPost(maker) != "" && HandHelpsMaker(snap, employerID, id) {
+		if maker != nil && maker.InsideStructureID == inside && makingAtOwnPost(maker) != "" && snap.HandHelpsMaker(employerID, id) {
 			makers = append(makers, id)
 		}
 	}

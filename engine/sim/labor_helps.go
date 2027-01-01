@@ -21,19 +21,34 @@ func MakesGoods(policy *RestockPolicy, recipes map[ItemKind]*ItemRecipe) bool {
 	return false
 }
 
-// HandsGoToMakerAt reports whether the hands of an employer with this workplace and
-// policy help whoever makes the goods at place: he works there and makes nothing himself.
-func HandsGoToMakerAt(place, employerPost StructureID, employerPolicy *RestockPolicy, recipes map[ItemKind]*ItemRecipe) bool {
-	return place != "" && employerPost == place && !MakesGoods(employerPolicy, recipes)
+// IsMaker reports whether a hand of a's has goods of a's own to help with: he can make
+// some, or has a batch in the works, also of a good that is off his list by now.
+func (s *Snapshot) IsMaker(a *ActorSnapshot) bool {
+	return a != nil && (a.ProductionItem != "" || MakesGoods(a.RestockPolicy, s.Recipes))
 }
 
-// HandHelpsMaker is the snapshot's answer to whether a hand hired by employerID helps
-// makerID with his goods. laboringHelperCount asks the same of the live world.
-func HandHelpsMaker(snap *Snapshot, employerID, makerID ActorID) bool {
+// isMaker is IsMaker for the live world.
+func (w *World) isMaker(a *Actor) bool {
+	return a != nil && (a.ProductionActivity != nil || MakesGoods(a.RestockPolicy, w.Recipes))
+}
+
+// HandHelpsMaker reports whether a hand hired by employerID helps makerID with his goods:
+// the maker hired him himself, or somebody who works at the maker's workplace and is no
+// maker did.
+func (s *Snapshot) HandHelpsMaker(employerID, makerID ActorID) bool {
 	if employerID == makerID {
 		return true
 	}
-	employer, maker := snap.Actors[employerID], snap.Actors[makerID]
-	return employer != nil && maker != nil &&
-		HandsGoToMakerAt(maker.WorkStructureID, employer.WorkStructureID, employer.RestockPolicy, snap.Recipes)
+	employer, maker := s.Actors[employerID], s.Actors[makerID]
+	return employer != nil && maker != nil && maker.WorkStructureID != "" &&
+		employer.WorkStructureID == maker.WorkStructureID && !s.IsMaker(employer)
+}
+
+// handHelpsMakerAt is HandHelpsMaker for the live world, with the maker's workplace given.
+func (w *World) handHelpsMakerAt(employerID, makerID ActorID, place StructureID) bool {
+	if employerID == makerID {
+		return true
+	}
+	employer := w.Actors[employerID]
+	return employer != nil && place != "" && employer.WorkStructureID == place && !w.isMaker(employer)
 }

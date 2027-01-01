@@ -144,6 +144,21 @@ func TestSnapshotAppearance_Making(t *testing.T) {
 	}
 }
 
+// With two makers at the workplace, a hand of one who makes nothing is always seen at the
+// same one's work, whatever order the map gives them in.
+func TestSnapshotAppearance_MakingBesideTwoMakers(t *testing.T) {
+	snap := appearanceSnap(720)
+	maker := func(item ItemKind) *ActorSnapshot {
+		return &ActorSnapshot{Kind: KindNPCStateful, WorkStructureID: "mill", InsideStructureID: "mill", ProductionItem: item}
+	}
+	snap.Actors = map[ActorID]*ActorSnapshot{"b": maker("cider"), "a": maker("cider_keg"), "c": maker("vinegar"), "enos": maker("")}
+	for i := 0; i < 50; i++ {
+		if got := makingBesideHand(snap, "enos", "mill"); got != "cider_keg" {
+			t.Fatalf("making %q, want cider_keg", got)
+		}
+	}
+}
+
 // A hired hand helps to make what the keeper beside them makes; a customer does not.
 func TestSnapshotAppearance_MakingAsAHiredHand(t *testing.T) {
 	until := time.Now().Add(time.Hour)
