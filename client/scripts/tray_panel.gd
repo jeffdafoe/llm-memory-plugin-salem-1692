@@ -29,7 +29,7 @@ const WHY := {
 const SAY_FIRST := "Lay it beside another tile. It must share its colour or its sign with every tile it touches."
 const SAY_USUAL := "If it fits nowhere, throw it into the crucible."
 const SAY_BLANK := "Plain lead. It fits beside anything."
-const SAY_SKULL := "The skull takes away any one tile."
+const SAY_SKULL := "Tap a tile on the tray to remove it. Its square stays bright."
 const SAY_FULL := "The crucible is full. One more tile will crack it."
 const SAY_LINE := "A full line goes away. The squares stay bright."
 ## So many tiles into a tray the first hint is still there.
