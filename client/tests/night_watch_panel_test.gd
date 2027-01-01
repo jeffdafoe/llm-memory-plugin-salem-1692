@@ -498,7 +498,7 @@ func _test_a_fence_shows_that_it_joins() -> void:
         else:
             _move(_at(10, 4), false)
         _check(with + "aimed at beside it", stage.joining, _cell(10, 4))
-        _check(with + "both join", [_fence_at(9, 4), stage.fence_look(_cell(10, 4)).move], ["2", "8"])
+        _check(with + "both join", [_fence_at(9, 4), _panel._aim_look().move], ["2", "8"])
         _check(with + "and it is not built yet", _kind_at(10, 4), "")
         if not touch:
             _press(_at(10, 4), true)
@@ -509,8 +509,21 @@ func _test_a_fence_shows_that_it_joins() -> void:
         _press(_at(8, 4), true)
         if not touch:
             _move(_at(8, 4))
-        _check(with + "not where an animal is", [_panel.aim_why, stage.joining, _fence_at(9, 4)], [Why.ANIMAL, -1, "2"])
+        _check(with + "not where an animal is", [_panel.aim_why, stage.joining, _fence_at(9, 4), _panel._aim_look().move], [Why.ANIMAL, -1, "2", "0"])
         _press(_at(8, 4), false)
+        # An animal comes and goes while the aim rests: no move of the mouse or the finger.
+        _press(_at(11, 4), true)
+        _check(with + "aimed at the other end", [stage.joining, _fence_at(10, 4)], [_cell(11, 4), "10"])
+        var rabbit: Watch.Animal = _panel.watch()._come_out("rabbit")
+        rabbit.cell = _cell(11, 4)
+        _panel._process(PanelScript.ASK_AGAIN + 0.01)
+        _check(with + "an animal came", [stage.joining, _fence_at(10, 4), _panel._aim_look().move], [-1, "8", "0"])
+        _panel.watch().animals.erase(rabbit)
+        _panel._process(PanelScript.ASK_AGAIN + 0.01)
+        _check(with + "and went", [stage.joining, _fence_at(10, 4), _panel._aim_look().move], [_cell(11, 4), "10", "8"])
+        # The press is lost: the window loses the focus, and nothing moves afterwards.
+        _panel.notification(Node.NOTIFICATION_APPLICATION_FOCUS_OUT)
+        _check(with + "a lost press", [stage.joining, _fence_at(10, 4)], [-1, "8"])
     # Another piece is no fence, and a mouse that leaves aims at nothing.
     await _start()
     _tap(_at(9, 4))
@@ -524,9 +537,8 @@ func _test_a_fence_shows_that_it_joins() -> void:
     _check("nobody aims", [_panel.stage.joining, _fence_at(9, 4)], [-1, "0"])
     # It ends with the watch.
     _move(_at(10, 4), false)
-    _panel.reset()
-    _panel.open()
-    _check("a new watch", _panel.stage.joining, -1)
+    _panel.close()
+    _check("closed", _panel.stage.joining, -1)
     _done()
 
 
