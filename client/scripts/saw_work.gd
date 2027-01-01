@@ -128,7 +128,8 @@ func _process(delta: float) -> void:
         return
     if get_index() < mill.get_child_count() - 1:
         mill.move_child(self, -1)      # the mill's picture was made anew, at dusk or dawn
-    _sawyer = sawyer()
+    var inside := _inside()
+    _sawyer = sawyer(inside)
     var working := _sawyer != ""
     wheel_pace = move_toward(wheel_pace, WHEEL_RUN if working else WHEEL_DRIP, WHEEL_EASE * delta)
     wheel_at = fposmod(wheel_at + wheel_pace * delta, float(WHEEL_STEPS))
@@ -145,7 +146,7 @@ func _process(delta: float) -> void:
     else:
         dust_at += delta
     _bout = fposmod(_bout + delta, BOUT_SECONDS + BREATH_SECONDS)
-    _arrange(delta)
+    _arrange(inside, delta)
     var now := [int(wheel_at), log_corner(at), saw_lift(stroke_at), lit(), wheel_pace > WHEEL_RUN * 0.25, cut_end(at), int(dust_at * 30.0) if dusty() or sweeping else -1, lever_step(), ceili(heap * HEAP_STEPS)]
     if now != _drawn:
         _drawn = now
@@ -252,9 +253,9 @@ func lit() -> bool:
 
 ## The one who saws: of those inside who have a batch on and whom nothing else moves or
 ## poses, the one whose own workplace this is. A hired hand has the batch on too. "" for none.
-func sawyer() -> String:
-    for id in _inside():
-        if str((world.placed_npcs[id].get_meta("sprite_data", {}) as Dictionary).get("making", "")) != "":
+func sawyer(inside: Array) -> String:
+    for id in inside:
+        if str(world.placed_npcs[id].get_meta("actor_kind", "")) != "pc" and str((world.placed_npcs[id].get_meta("sprite_data", {}) as Dictionary).get("making", "")) != "":
             return id
     return ""
 
@@ -291,9 +292,8 @@ static func stand(mill_at: Vector2) -> Vector2:
 
 
 ## Gives everybody inside his place and his work.
-func _arrange(delta: float) -> void:
+func _arrange(inside: Array, delta: float) -> void:
     var here := str(mill.get_meta("object_id", ""))
-    var inside := _inside()
     for id in _crew.keys():
         if not inside.has(id):
             _let_go(id)
@@ -330,7 +330,7 @@ func _arrange(delta: float) -> void:
     for i in others.size():
         var npc: Node2D = world.placed_npcs[others[i]]
         if i > 0 and str(npc.get_meta("actor_kind", "")) != "pc":
-            var home: Vector2 = _crew[others[i]]["home"] if _crew.has(others[i]) else npc.position
+            var home: Vector2 = _known(others[i])["home"]
             _work(others[i], home + AT_THE_STEPS[mini(i, AT_THE_STEPS.size() - 1)] - mill.position + ANCHOR, "south", "idle", delta)
         elif _crew.has(others[i]):
             _let_go(others[i])
@@ -343,13 +343,12 @@ func _help(id: String, working: bool, delta: float) -> void:
     var who: Dictionary = _known(id)
     if heap >= 1.0 or (heap > 0.0 and not (working and cutting(at))):
         who["broom"] = true
-    elif heap <= 0.0:
-        who["broom"] = false
     if who["broom"]:
         who["hold"] = 0.0
         if _work(id, SWEEPER, "east", "sweep", delta):
             sweeping = true
             heap = maxf(heap - delta / SWEEP_SECONDS, 0.0)
+            who["broom"] = heap > 0.0      # before the saw throws more
         return
     var along: float = who["hold"]
     if _work(id, GUIDE_FROM + Vector2(along, along * SLOPE).round(), "east", "push" if cutting(at) else "idle", delta) and cutting(at):
@@ -364,6 +363,7 @@ func _work(id: String, place: Vector2, facing: String, kind: String, delta: floa
     if not _put(id, place - ANCHOR + mill.position, delta):
         return false
     var npc: Node2D = world.placed_npcs[id]
+    npc.remove_meta("saw_pose")
     npc.set_meta("facing", facing)
     world.play_npc_animation(npc, facing, kind)
     _pace(npc, SLOW.get(kind, 1.0))
@@ -382,6 +382,8 @@ func _known(id: String) -> Dictionary:
     if not _crew.has(id) or _crew[id]["node"] != npc.get_instance_id():
         _crew[id] = {"node": npc.get_instance_id(), "home": npc.position, "put": npc.position, "hold": 0.0, "broom": false,
             "jump": not _settled or _crew.has(id)}
+    elif npc.position != _crew[id]["put"]:
+        _crew[id].merge({"home": npc.position, "put": npc.position, "jump": true}, true)       # the engine's word
     return _crew[id]
 
 
@@ -390,9 +392,6 @@ func _known(id: String) -> Dictionary:
 func _put(id: String, to: Vector2, delta: float) -> bool:
     var who := _known(id)
     var npc: Node2D = world.placed_npcs[id]
-    if npc.position != who["put"]:
-        who["home"] = npc.position
-        who["jump"] = true
     var left := to - npc.position
     if who["jump"] or left.length() <= maxf(WALK * delta, 1.5):
         npc.position = to

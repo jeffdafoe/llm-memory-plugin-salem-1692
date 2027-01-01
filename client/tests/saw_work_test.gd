@@ -16,7 +16,7 @@ const MILL_AT := Vector2(-848, -496)
 const DOOR := Vector2(-912, -432)
 const LAYERS := [["body", {"skin": 2}], ["breeches", {"c3": 3}], ["shirt", {"c4": 26}], ["shoes", {"c4": 37}], ["hair", {"hair": 2}]]
 const TESTS := ["_test_the_round_of_a_cut", "_test_the_log_is_sawn_past_the_blade", "_test_the_log_comes_back_sawn", "_test_nobody_works_without_a_batch",
-    "_test_the_sawyer_stands_by_the_saw", "_test_the_blade_goes_into_the_log", "_test_dust_flies_while_it_cuts", "_test_the_lever_is_in_his_hands", "_test_a_walk_wins", "_test_each_has_a_place", "_test_everybody_works_while_it_saws", "_test_the_heap_grows_and_is_swept", "_test_the_helper_goes_with_the_log", "_test_the_mills_own_man_saws", "_test_customers_and_players", "_test_the_places_are_seen", "_test_it_stays_on_top", "_test_the_sheets_fit"]
+    "_test_the_sawyer_stands_by_the_saw", "_test_the_blade_goes_into_the_log", "_test_dust_flies_while_it_cuts", "_test_the_lever_is_in_his_hands", "_test_a_walk_wins", "_test_each_has_a_place", "_test_everybody_works_while_it_saws", "_test_the_heap_grows_and_is_swept", "_test_the_helper_goes_with_the_log", "_test_the_mills_own_man_saws", "_test_customers_and_players", "_test_it_lets_everybody_go", "_test_the_places_are_seen", "_test_it_stays_on_top", "_test_the_sheets_fit"]
 
 var _failures := 0
 var _checks := 0
@@ -360,6 +360,7 @@ func _test_the_heap_grows_and_is_swept() -> void:
     var people := _crew("board")
     var full := false
     var cleared := 0
+    var held_again := false
     var before := 0.0
     for i in int(SawWork.round_seconds() * 60.0):
         _work._process(1.0 / 30.0)
@@ -368,9 +369,11 @@ func _test_the_heap_grows_and_is_swept() -> void:
         full = full or _work.heap >= 1.0
         if before > 0.0 and _work.heap <= 0.0:
             cleared += 1
+        held_again = held_again or (cleared == 1 and SawWork.biting(_work.at) and _pose_of(people[1]) == "east_push")
         before = _work.heap
     _check("it grows to a full heap", full, true)
     _check("and is swept off, more than once", cleared >= 2, true)
+    _check("then he takes hold of the log again", held_again, true)
     # He stops in the middle of it: the helper clears the floor before he rests.
     _work.heap = 0.6
     for npc in people:
@@ -418,12 +421,12 @@ func _test_the_helper_goes_with_the_log() -> void:
 func _test_the_mills_own_man_saws() -> void:
     _crew("board")
     _run_for(0.1)
-    _check("the owner saws, not the hired hand", _work.sawyer(), "jotham")
+    _check("the owner saws, not the hired hand", _work.sawyer(_work._inside()), "jotham")
 
 
 func _test_customers_and_players() -> void:
     var people := _crew("board")
-    var player := _person("player")
+    var player := _person("player", "board")      # the engine never says so of a player
     player.set_meta("actor_kind", "pc")
     var buyer := _person("buyer")
     var second := _person("second")
@@ -433,6 +436,32 @@ func _test_customers_and_players() -> void:
         _check("a customer does no work", _pose_of(npc), "south_idle")
         _check("and stays by the steps", npc.position.distance_to(DOOR) < 60.0, true)
     _apart([player, buyer, second] + people, "a full mill")
+    # The engine puts a customer elsewhere: his place goes with its tile, at once.
+    var off: Vector2 = second.position - DOOR
+    second.position = DOOR + Vector2(64, 0)
+    _work._process(1.0 / 30.0)
+    _check("he is beside his new tile on the next frame", second.position, DOOR + Vector2(64, 0) + off)
+    for npc in people + [player, buyer, second]:
+        npc.remove_meta("inside_structure_id")
+    _run_for(0.1)
+
+
+## The mill goes, or its work does: all are back on the engine's tile at their own pace.
+func _test_it_lets_everybody_go() -> void:
+    var people := _crew("board")
+    _run_for(4.0)
+    _check("he guides at a slow pace", _world._npc_sprite(people[1]).speed_scale < 1.0, true)
+    people[1].set_meta("walking", true)
+    _work._process(1.0 / 30.0)
+    _check("who walks off walks at his own pace", _world._npc_sprite(people[1]).speed_scale, 1.0)
+    people[1].remove_meta("walking")
+    people[1].position = DOOR
+    _run_for(4.0)
+    _work.free()
+    for npc in people:
+        _check("on the engine's tile", npc.position, DOOR)
+        _check("and standing", _pose_of(npc), "south_idle")
+        _check("at his own pace", _world._npc_sprite(npc).speed_scale, 1.0)
 
 
 ## Who stands higher than the mill's anchor sorts behind its picture.
