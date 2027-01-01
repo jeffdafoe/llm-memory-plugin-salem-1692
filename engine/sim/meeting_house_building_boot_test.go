@@ -12,7 +12,7 @@ import (
 // LLM-1303: the Meeting House moves from the Tiny Swords Red Monastery to its
 // own painted building, its anchor on the centre of tile (17, -47) so the new
 // door, (-1, 1) on the footprint's bottom row, is the old door tile (16, -46).
-// This loads it as the migration leaves it (footprint L5 R5 T8 B1, pin
+// This loads it as the migration leaves it (footprint L6 R6 T10 B1 since LLM-1711, pin
 // (2, 2)), with the constable inside one row below the door, on the square
 // the live world has saved for him, and a visitor on the pin. At boot he must
 // be put on the door tile, inside; he walks out south down the path, past
@@ -26,12 +26,12 @@ func buildMeetingHouseWorld(t *testing.T) (*sim.World, context.CancelFunc) {
 	t.Helper()
 	repo, handles := mem.NewRepository()
 	handles.Terrain.Seed(makeAllGrassTerrain())
-	// The Meeting House as migrations/LLM-1303-meeting-house-building_up.sql writes it.
+	// The Meeting House as migrations LLM-1303-meeting-house-building and LLM-1711-meeting-house-painting write it.
 	handles.Assets.Seed(map[sim.AssetID]*sim.Asset{
 		"meeting-house": {
 			ID: "meeting-house", Name: "Meeting House", Category: "structure",
 			IsObstacle:    true,
-			FootprintLeft: 5, FootprintRight: 5, FootprintTop: 8, FootprintBottom: 1,
+			FootprintLeft: 6, FootprintRight: 6, FootprintTop: 10, FootprintBottom: 1,
 			DoorOffsetX: intp(-1), DoorOffsetY: intp(1),
 		},
 	})

@@ -32,7 +32,7 @@ const TESTS := [
 
 const MEETING_HOUSE := "res://assets/structures/meeting_house.png"
 ## Each building's anchor in its frame, px (its painter's ANCHOR_PX).
-const ANCHORS := {"meeting_house": Vector2i(197, 407), "tavern": Vector2i(220, 329), "inn": Vector2i(170, 272),
+const ANCHORS := {"meeting_house": Vector2i(226, 488), "tavern": Vector2i(220, 329), "inn": Vector2i(170, 272),
     "workshop": Vector2i(142, 180), "mill": Vector2i(158, 239), "ironmaster_cottage": Vector2i(106, 124),
     "house_west_small": Vector2i(144, 181), "house_south_small": Vector2i(144, 181),
     "house_west_medium": Vector2i(107, 189), "house_north_small": Vector2i(91, 172),
@@ -117,10 +117,10 @@ func _test_changing_state_replaces_the_pair() -> void:
     post.free()
     _done()
 
-## The Meeting House's lit state, as migration LLM-1303 has its light.
+## The Meeting House's lit state, as migration LLM-1711 has its light.
 func _meeting_house() -> Dictionary:
     return {"state": "lit", "sheet": MEETING_HOUSE, "light": {"color": "#FFB872", "radius": 150, "energy": 1.0,
-        "offset_x": -21, "offset_y": 0, "pair_offset_x": 60, "flicker_amplitude": 0.1, "flicker_period_ms": 1500}}
+        "offset_x": -27, "offset_y": 0, "pair_offset_x": 74, "flicker_amplitude": 0.1, "flicker_period_ms": 1500}}
 
 func _test_a_building_gets_its_own_light() -> void:
     var WindowLight: GDScript = load("res://scripts/window_light.gd")

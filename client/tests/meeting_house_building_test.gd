@@ -4,7 +4,7 @@ extends SceneTree
 ## the middle of the front, which runs on the Tavern's machinery
 ## (building_doors.gd; tavern_door_test.gd tests how that behaves). Places the
 ## Meeting House the way world.gd does (_place_object, the catalog values
-## migration LLM-1303-meeting-house-building sets) and checks what is its own:
+## migrations LLM-1303-meeting-house-building and LLM-1711-meeting-house-painting set) and checks what is its own:
 ##   - the door sheet's box lines up with the building's picture (its one-pixel
 ##     rim, which the door never changes, matches the picture under it), in
 ##     both looks;
@@ -34,11 +34,11 @@ const ChimneySmoke = preload("res://scripts/chimney_smoke.gd")
 ## preload at compile time would not find.
 var Doors: GDScript
 
-## As migration LLM-1303-meeting-house-building sets them.
+## As migrations LLM-1303-meeting-house-building and LLM-1711-meeting-house-painting set them.
 const HOUSE := "ff72e4d7-9e03-4405-81ab-1304fbd4549e"
 const SHEET := "res://assets/structures/meeting_house.png"
-const FRAME := Vector2i(416, 512)
-const ANCHOR := Vector2(197.0 / 416.0, 407.0 / 512.0)
+const FRAME := Vector2i(484, 570)
+const ANCHOR := Vector2(226.0 / 484.0, 488.0 / 570.0)
 const DOOR := Vector2i(-1, 1)
 const AT := Vector2(560, -1488)
 const DOOR_TILE_CENTRE := Vector2(528, -1456)

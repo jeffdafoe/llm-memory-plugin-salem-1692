@@ -1,9 +1,9 @@
 """A house painted large by an image model, made into the game's sheets (the Tavern,
-LLM-1584; the Inn, LLM-1586).
+LLM-1584; the Inn, LLM-1586; the Meeting House, LLM-1711).
 
 The painting shows the house by day with its door shut. Out of that one picture this makes
 the lit look and the steps of the door's swing, shrinks each, snaps it to the house's own
-colours and gives it its outline and its shadow. The painter (tavern.py, inn.py) has the
+colours and gives it its outline and its shadow. The painter (tavern.py, inn.py, meeting_house.py) has the
 painting's measures and its plan; a House holds them.
 
 The plan is in units of 2 px, as in the other painters: u runs along the front from its left
@@ -45,16 +45,18 @@ class House:
     fire is, and what stands in it ("", "cloth", "figure").
     angles: the steps of the door's swing, inward. floor: how far the floor's back edge
     drops from left to right, and how far a board runs aside on its way in.
+    double: the doorway has two leaves that meet in its middle, each hinged on its own side.
     shadows: polygons on the frame."""
 
     def __init__(self, name, const, asset, painting, colours, wide, k, at, frame, along, back, anchor,
-                 flue, lamp, doorway, windows, angles, floor, shadows):
+                 flue, lamp, doorway, windows, angles, floor, shadows, double=False):
         self.name, self.const, self.asset = name, const, asset
         self.palettes = C.ramp(colours), C.ramp(colours + LIGHTS)
         self.wide, self.k, self.at, self.frame = wide, k, at, frame
         self.along, self.back, self.anchor = along, back, anchor
         self.flue, self.lamp, self.doorway, self.windows = flue, lamp, doorway, windows
         self.angles, self.floor, self.shadows = angles, floor, shadows
+        self.double = double
         self.painting = painting
 
     def on_frame(self, x, y):
@@ -99,9 +101,32 @@ class House:
         out[..., :3] = np.where(rest[..., None], np.clip(out[..., :3] + glow, 0, 255), out[..., :3])
         return Image.fromarray(out.round().astype("uint8"), "RGBA")
 
+    def leaves(self):
+        """Each leaf: the x of its hinges and of its free edge, on the painting."""
+        (x0, _), (x1, _), _, _ = self.doorway
+        return [(x0, (x0 + x1) / 2), (x1, (x0 + x1) / 2)] if self.double else [(x0, x1)]
+
+    def swing(self, im, room, d, hinge, free, top, foot, slope, angle, lit):
+        """One leaf on the picture of the room, swung `angle` degrees. top, foot: its hinge
+        side's ends."""
+        half = self.k / 2
+        way = 1 if free > hinge else -1
+        w = abs(free - hinge) * half
+        du, dv = way * w * math.cos(math.radians(angle)), w * math.sin(math.radians(angle))
+        fx, fy = (du + dv * self.back[0]) / half, (-du * self.along[1] + dv * self.back[1]) / half
+        if fx * way <= 2:
+            return                  # it stands behind its jamb
+        k = (free - hinge) / fx
+        leaf = im.transform(im.size, Image.AFFINE, (k, 0, hinge - k * hinge, slope * k - fy / fx, 1, -(slope * k - fy / fx) * hinge), Image.BICUBIC)
+        shape = polygon(im.size, [(hinge, top - 40), (hinge + fx, top - 40 + fy), (hinge + fx, foot + fy), (hinge, foot)])
+        dim = 0.62 if not lit else 0.8
+        leaf = Image.merge("RGBA", [c.point(lambda v, q=q: min(255, int(v * q))) for c, q in zip(leaf.split()[:3], (dim, dim * (1 if not lit else 0.82), dim * (1 if not lit else 0.6)))] + [Image.new("L", im.size, 255)])
+        room.paste(leaf, (0, 0), shape)
+        d.line([(hinge + fx, top - 40 + fy), (hinge + fx, foot + fy)], fill=(30, 22, 16, 255), width=3)
+
     def open_door(self, im, angle, lit):
-        """The door swung `angle` degrees inward on its left hinges: the room behind it, and
-        the leaf, narrower the wider it stands. Nothing outside the doorway changes."""
+        """The door swung `angle` degrees inward on its hinges: the room behind it, and the
+        leaf, narrower the wider it stands. Nothing outside the doorway changes."""
         (x0, y0), (x1, y1), (x2, y2), (x3, y3) = self.doorway
         room = Image.new("RGBA", im.size, (0, 0, 0, 0))
         d = ImageDraw.Draw(room)
@@ -119,20 +144,10 @@ class House:
         for n in range(1, 6):
             s = n / 6
             d.line([(x3 + (x2 - x3) * s, y3 + (y2 - y3) * s), (x0 + (x1 - x0) * s + aside, back + drop * s)], fill=seams, width=2)
-        # The leaf: the shut one's picture, its free edge gone back into the room.
-        half = self.k / 2
-        w = (x1 - x0) * half
-        du, dv = w * math.cos(math.radians(angle)), w * math.sin(math.radians(angle))
-        fx, fy = (du + dv * self.back[0]) / half, (-du * self.along[1] + dv * self.back[1]) / half
-        if fx > 2:
-            slope = (y1 - y0) / (x1 - x0)
-            k = (x1 - x0) / fx
-            leaf = im.transform(im.size, Image.AFFINE, (k, 0, x0 - k * x0, slope * k - fy / fx, 1, -(slope * k - fy / fx) * x0), Image.BICUBIC)
-            shape = polygon(im.size, [(x0, y0 - 40), (x0 + fx, y0 - 40 + fy), (x0 + fx, y3 + fy), (x0, y3)])
-            dim = 0.62 if not lit else 0.8
-            leaf = Image.merge("RGBA", [c.point(lambda v, q=q: min(255, int(v * q))) for c, q in zip(leaf.split()[:3], (dim, dim * (1 if not lit else 0.82), dim * (1 if not lit else 0.6)))] + [Image.new("L", im.size, 255)])
-            room.paste(leaf, (0, 0), shape)
-            d.line([(x0 + fx, y0 - 40 + fy), (x0 + fx, y3 + fy)], fill=(30, 22, 16, 255), width=3)
+        # The leaves: the shut door's picture, each free edge gone back into the room.
+        slope = (y1 - y0) / (x1 - x0)
+        for hinge, free in self.leaves():
+            self.swing(im, room, d, hinge, free, y0 + slope * (hinge - x0), y3 + (y2 - y3) * (hinge - x3) / (x2 - x3), slope, angle, lit)
         d.line([(x0, y0), (x1, y1)], fill=(18, 13, 11, 255), width=5)      # the head's shadow
         out = im.copy()
         out.paste(room, (0, 0), polygon(im.size, self.doorway))
