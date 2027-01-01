@@ -1018,7 +1018,7 @@ func _apply_stand_offset_if_applicable(container: Node2D, inside: bool, inside_s
     # (_apply_activity_animation). On a walk still drawn, the walk has them
     # until npc_arrived ends it, which comes through here too.
     var sprite := _npc_sprite(container)
-    if container.has_meta("walking") or (sprite != null and _is_work_animation(sprite)):
+    if container.has_meta("walking") or (sprite != null and (_is_work_animation(sprite) or _shows_service(container, sprite))):
         return
     container.set_meta("facing", COUNTER_FACING)
     play_npc_animation(container, COUNTER_FACING, "idle")
@@ -1533,7 +1533,12 @@ func play_npc_animation(container: Node2D, facing: String, kind: String) -> void
 ## tree is reached into, and so is a bush eaten at — any other source eaten at
 ## picks; drinking at a well hauls its bucket up (crank) or dips into it beside
 ## the well (kneel), and anywhere else drinks; a villager on a break, or anyone
-## stopped at an outdoor rest spot, sits (LLM-765).
+## stopped at an outdoor rest spot, sits (LLM-765). The wright at the equipment job inside
+## a business hammers (LLM-1718); the two mills give him places and more tools.
+const SERVICE_ANIMATION := "smith"
+## The wright's tools at that job, by pose: hammer, tongs, rag. Not among WORK_ANIMATIONS:
+## the Bloomery's own work (furnace_work.gd) has the same poses.
+const SERVICE_ANIMATIONS := ["smith", "tongs", "wipe"]
 const WORK_ANIMATIONS := ["chop", "scythe", "pull", "pick", "reach", "drink", "kneel", "crank", "sit", "milk"]
 const HARVEST_ANIMATIONS := {"wheat": "scythe", "carrots": "pull",
     "blueberries": "reach", "raspberries": "reach", "sage": "reach", "apples": "reach",
@@ -1549,6 +1554,8 @@ func _work_animation(container: Node2D) -> String:
     match str(container.get_meta("source_activity_kind", "")):
         "repair":
             return "chop"
+        "service":
+            return SERVICE_ANIMATION
         "harvest":
             return str(HARVEST_ANIMATIONS.get(_worked_refresh(container, "gather_item"), "pick"))
         "milk":
@@ -1772,6 +1779,15 @@ func _apply_activity_animation(container: Node2D) -> void:
             play_npc_animation(container, facing, "milk")
             _step_work_sprite(sprite, Vector2.ZERO)
             return
+    if work == SERVICE_ANIMATION:
+        # Drawn side-on only.
+        facing = "west" if facing == "west" else "east"
+        if sprite.sprite_frames.has_animation(facing + "_" + work):
+            container.set_meta("facing", facing)
+            container.set_meta("servicing", true)
+            play_npc_animation(container, facing, work)
+            _step_work_sprite(sprite, Vector2.ZERO)
+            return
     if work == "reach":
         # Drawn side-on only: turn to the bush's side and step the drawn sprite
         # in so the hands land on it. No bush on hand keeps a side facing.
@@ -1852,11 +1868,24 @@ func _apply_activity_animation(container: Node2D) -> void:
     if _walk_back_from_well(container, sprite, was_at_well):
         return
     _step_work_sprite(sprite, Vector2.ZERO)
-    if _is_work_animation(sprite):
+    var served := _shows_service(container, sprite)
+    container.remove_meta("servicing")
+    if served or _is_work_animation(sprite):
         if _at_counter(container):
             facing = COUNTER_FACING
             container.set_meta("facing", facing)
         play_npc_animation(container, facing, "idle")
+
+## Whether the container is the wright at his equipment job in that structure (the engine's
+## "service", LLM-1092).
+func services(container: Node2D, structure_id: String) -> bool:
+    return str(container.get_meta("source_activity_kind", "")) == "service" \
+        and str(container.get_meta("source_activity_object_id", "")) == structure_id
+
+## Whether the sprite still shows the equipment job: a walk that has begun does not.
+func _shows_service(container: Node2D, sprite: AnimatedSprite2D) -> bool:
+    return container.has_meta("servicing") \
+        and SERVICE_ANIMATIONS.any(func(kind): return sprite.animation.ends_with("_" + str(kind)))
 
 func _is_work_animation(sprite: AnimatedSprite2D) -> bool:
     for kind in WORK_ANIMATIONS:

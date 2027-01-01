@@ -3,7 +3,9 @@ extends SceneTree
 ## Headless harness for the cider mill at work (LLM-1561, cider_work.gd): the pole and
 ## the bar lie in the workers' hands, the work goes on only while the engine says that
 ## a batch is made, one alone takes turns, a second and a third share it out, nobody
-## walks through the yard's things, and everybody is put back when they stop.
+## walks through the yard's things, and everybody is put back when they stop. With nothing
+## to press (LLM-1718) the mill's people have chores, callers have places, and the wright
+## is seen at his equipment job, here and in any other open building.
 ##
 ## Run headless (CI and local):
 ##   godot --headless --path client --script res://tests/cider_work_test.gd
@@ -14,7 +16,9 @@ const MILL_ID := "mill"
 const BAY := Vector2(2288, 112)
 const LAYERS := [["body", {"skin": 2}], ["breeches", {"c3": 3}], ["shirt", {"c4": 26}], ["shoes", {"c4": 37}], ["hair", {"hair": 2}]]
 const TESTS := ["_test_the_hands_hold_the_pole", "_test_the_hands_hold_the_bar", "_test_the_way_round", "_test_nobody_works_without_a_batch",
-    "_test_one_alone_takes_turns", "_test_three_share_the_work", "_test_a_walk_wins", "_test_tapping_a_keg_is_no_yard_work", "_test_a_customer_does_not_work", "_test_the_appearance_event_starts_and_stops_it"]
+    "_test_one_alone_takes_turns", "_test_three_share_the_work", "_test_a_walk_wins", "_test_tapping_a_keg_is_no_yard_work", "_test_a_customer_does_not_work", "_test_the_appearance_event_starts_and_stops_it",
+    "_test_the_mills_people_do_chores", "_test_callers_keep_their_places", "_test_the_wright_goes_round_with_his_tools", "_test_the_wright_keeps_clear_of_the_pressing",
+    "_test_a_fresh_read_is_no_walk", "_test_the_wright_elsewhere"]
 
 var _failures := 0
 var _checks := 0
@@ -170,7 +174,7 @@ func _test_one_alone_takes_turns() -> void:
     _check("and then pressed", seen.has("pull"), true)
     _check("the press went down", seen.has("pressed"), true)
     npc.get_meta("sprite_data")["making"] = ""
-    _run_for(0.2)
+    _run_for(12.0)
     _check("the batch is done: he is back in the bay", npc.position, BAY)
     _check("standing", _anim(npc), "south_idle")
     var stone := _frame_of("stone")
@@ -245,7 +249,7 @@ func _test_a_customer_does_not_work() -> void:
     _check("hired: they are at the pole", _anim(customer).ends_with("_push"), true)
     _check("and the keeper presses", _anim(keeper), "west_pull")
     _world.apply_npc_appearance_changed({"id": "a-customer", "work_clothes": "", "clothes_wear": 0, "making": ""})
-    _run_for(0.2)
+    _run_for(12.0)
     _check("the job is done: back at the bay", customer.position, BAY)
     _check("the keeper goes on", _work.workers(), ["z-keeper"])
 
@@ -256,5 +260,148 @@ func _test_the_appearance_event_starts_and_stops_it() -> void:
     _run_for(12.0)
     _check("he is at work", npc.position != BAY, true)
     _world.apply_npc_appearance_changed({"id": "reuben", "work_clothes": "", "clothes_wear": 0, "making": ""})
-    _run_for(0.2)
+    _run_for(12.0)
     _check("he has stopped", npc.position, BAY)
+
+
+## Reuben, whose post and mill it is, and Jerusha, who lives with him.
+func _household() -> Array:
+    var keeper := _person("reuben", "", MILL_ID, "cider-mill")
+    keeper.set_meta("work_structure_id", MILL_ID)
+    keeper.set_meta("home_structure_id", "cottage")
+    var daughter := _person("jerusha")
+    daughter.set_meta("home_structure_id", "cottage")
+    _world.placed_objects[MILL_ID].set_meta("owner", "reuben")
+    return [keeper, daughter]
+
+
+func _service(npc: Node2D, on: bool, at := MILL_ID) -> void:
+    _world.apply_npc_source_activity_changed({"id": _world.placed_npcs.find_key(npc), "kind": "service" if on else "", "object_id": at if on else ""})
+
+
+func _pose_kind(npc: Node2D) -> String:
+    return _anim(npc).get_slice("_", 1)
+
+
+func _test_the_mills_people_do_chores() -> void:
+    var people := _household()
+    var caller := _person("a-caller")
+    var seen := [{}, {}]
+    var least := {"near": 1000.0}
+    var yard: Array = _work._yard()
+    _run_for(150.0, func() -> void:
+        for i in 2:
+            seen[i][_pose_kind(people[i])] = true
+            for box in yard:
+                _check("nobody stands in the yard's things", (box as Rect2).grow(-4.0).has_point(people[i].position), false)
+        if _pose_kind(people[0]) != "walk" and _pose_kind(people[1]) != "walk":
+            least["near"] = minf(least["near"], people[0].position.distance_to(people[1].position)))
+    for i in 2:
+        _check("sweeps, looks to the kegs, and stands between", seen[i].has("sweep") and seen[i].has("reach") and seen[i].has("idle"), true)
+    _check("never both at one chore (%d px)" % least["near"], least["near"] > 30.0, true)
+    _check("the caller keeps the bay", caller.position, BAY)
+    _check("the press and the stone stand", [_frame_of("press"), _frame_of("stone")], [Vector2.ZERO, Vector2.ZERO])
+    # A batch comes on: he goes to it, she keeps out of the way of the pole.
+    people[0].get_meta("sprite_data")["making"] = "cider_keg"
+    _run_for(12.0)
+    _check("a batch: he is at the pole", _pose_kind(people[0]), "push")
+    _run_for(60.0, func() -> void:
+        if _pose_kind(people[0]) == "push" and _pose_kind(people[1]) != "walk":
+            _check("she is out of his way", people[0].position.distance_to(people[1].position) > 24.0, true))
+    people[1].set_meta("walking", true)
+    _run_for(0.2)
+    _check("who sets off plays at the usual pace", _world._npc_sprite(people[1]).speed_scale, 1.0)
+
+
+func _test_callers_keep_their_places() -> void:
+    var callers := []
+    for i in 6:
+        callers.append(_person("c%d" % i))
+    _run_for(12.0)
+    for i in 6:
+        for j in i:
+            _check("%d and %d stand apart" % [i, j], callers[i].position.distance_to(callers[j].position) > 20.0, true)
+    _check("the first has the bay", callers[0].position, BAY)
+    var second: Vector2 = callers[1].position
+    _world.placed_npcs.erase("c0")
+    callers[0].free()
+    var late := _person("a-late")
+    _run_for(8.0)
+    _check("one has gone: the next stays where they are", callers[1].position, second)
+    _check("who comes then has the free place", late.position, BAY)
+    # A player is never moved, and has the bay to themselves.
+    var player := _person("player")
+    player.set_meta("actor_kind", "pc")
+    _run_for(12.0)
+    _check("the player is where the engine has them", player.position, BAY)
+    _check("the caller makes room", late.position.distance_to(BAY) > 30.0, true)
+
+
+func _test_the_wright_goes_round_with_his_tools() -> void:
+    _household()
+    var wright := _person("lewis")
+    _service(wright, true)
+    _check("the world itself has him hammer", _anim(wright), "east_smith")
+    var seen := {}
+    _run_for(60.0, func() -> void: seen["%s %s" % [_pose_kind(wright), "press" if wright.position.x < 2440.0 else "stone"]] = true)
+    for what in ["smith press", "tongs press", "wipe stone", "smith stone"]:
+        _check("he is at: " + what, seen.has(what), true)
+    _service(wright, false)
+    _run_for(12.0)
+    _check("the job is done: he waits like any caller", [wright.position, _anim(wright)], [BAY, "south_idle"])
+
+
+func _test_the_wright_keeps_clear_of_the_pressing() -> void:
+    var keeper: Node2D = _household()[0]
+    keeper.get_meta("sprite_data")["making"] = "cider_keg"
+    var wright := _person("lewis")
+    _service(wright, true)
+    var least := {"near": 1000.0}
+    var tools := {}
+    var near := func() -> void:
+        if _pose_kind(wright) != "walk":
+            tools[_pose_kind(wright)] = true
+            if _pose_kind(keeper) != "walk":
+                least["near"] = minf(least["near"], wright.position.distance_to(keeper.position))
+    _run_for(140.0, near)
+    _check("one alone at the work: he is at the other thing (%d px)" % least["near"], least["near"] > 40.0, true)
+    _check("with his tools", tools.has("smith") and tools.has("tongs") and tools.has("wipe"), true)
+    _person("a-hand", "cider_keg")
+    _run_for(25.0)
+    _check("both in use: he rubs down the kegs", [wright.position, _anim(wright)], [Vector2(2238, 84), "west_wipe"])
+    var daughter: Node2D = _world.placed_npcs["jerusha"]
+    _run_for(60.0, func() -> void: _check("and she leaves them to him", _pose_kind(daughter) == "reach", false))
+
+
+func _test_a_fresh_read_is_no_walk() -> void:
+    var people := _household()
+    _run_for(1.0 / 30.0)
+    var walked := {}
+    people[0].position = BAY
+    _run_for(0.1, func() -> void: walked[_pose_kind(people[0])] = true)
+    _check("put on his tile by a fresh read: back in his place at once", people[0].position.distance_to(BAY) > 30.0 and not walked.has("walk"), true)
+    people[0].free()
+    _world.placed_npcs.erase("reuben")
+    var again := _person("reuben", "", MILL_ID, "cider-mill")
+    again.set_meta("work_structure_id", MILL_ID)
+    _run_for(0.1, func() -> void: walked[_pose_kind(again)] = true)
+    _check("drawn anew: the same", again.position.distance_to(BAY) > 30.0 and not walked.has("walk"), true)
+
+
+## In any other open building the world has him hammer where he stands.
+func _test_the_wright_elsewhere() -> void:
+    var wright := _person("lewis", "", "stall")
+    for facing in ["south", "west"]:
+        wright.set_meta("facing", facing)
+        _service(wright, true, "stall")
+        _check("come %s: he hammers" % facing, _anim(wright), "west_smith" if facing == "west" else "east_smith")
+        _service(wright, false)
+        _check("and stops", _pose_kind(wright), "idle")
+    _service(wright, true, "stall")
+    _world.play_npc_animation(wright, "east", "walk")
+    _service(wright, false)
+    _check("a walk that has begun goes on", _anim(wright), "east_walk")
+    # The ironmaster's own hammering is not the wright's: no word of the engine ends it.
+    _world.play_npc_animation(wright, "east", "smith")
+    _service(wright, false)
+    _check("the Bloomery's own work is left alone", _anim(wright), "east_smith")

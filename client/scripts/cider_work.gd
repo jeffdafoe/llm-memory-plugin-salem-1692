@@ -3,11 +3,16 @@ extends Node
 ## at it; this node, a child of the mill's container (world.gd sync_cider_work), puts
 ## them to the work in the yard while the keeper has a batch on: the engine's
 ## `making`, on the sprite_data of the keeper and of those hired there. A customer has
-## none and stands at the bay.
+## none.
 ##   - One alone takes turns: some rounds at the grinder, then a pressing.
 ##   - The second, a hired hand, walks the grinder's pole while the keeper presses.
 ##   - The third carries apples from the heap to the trough.
 ## Nothing making, nobody in: the stone and the press stand still where they were.
+##
+## The engine has everybody inside on the bay's tile. Here each has a place of their own
+## (LLM-1718): with nothing to press, the mill's own people sweep the yard and look to the
+## kegs by turns; the wright at his equipment job goes round the press and the grinder with
+## his tools; who only calls here waits at the bay and before it.
 ##
 ## The grinder, the press and the heap are placements of their own; their sheets are
 ## painted by tools/structure-art/cider_mill.py, and BAR is written by its --write-table.
@@ -53,6 +58,25 @@ const BASKET_SHEET := "res://assets/structures/cider-basket.png"
 const BASKET_FRAME := Vector2(30, 30)
 const BASKET_FOOT := Vector2(12, 23)
 
+## The wright's round while he services the yard's things: the thing, his feet from its
+## anchor, the way he faces, and the pose, each with a tool of its own (hammer, tongs, rag).
+## He leaves out what somebody is working at.
+const MENDING := [[PRESS, Vector2(56, 6), "west", "smith"], [PRESS, Vector2(62, 6), "west", "tongs"],
+    [GRINDER, Vector2(-66, 12), "east", "wipe"], [GRINDER, Vector2(-66, 12), "east", "smith"]]
+const MEND_SECONDS := 8.0
+## With both of them at work he rubs down the kegs by the wall: from the mill's anchor.
+const MENDING_KEGS := [MILL, Vector2(-82, 4), "west", "wipe"]
+## What the mill's own people do when they press nothing: feet from the mill's anchor, the
+## way they face, the pose, its pace, and seconds. Between two of them they stand a while.
+const CHORES := [[Vector2(46, 126), "east", "sweep", 1.0, 8.0], [Vector2(-76, 2), "west", "reach", 0.5, 7.0],
+    [Vector2(286, 132), "east", "sweep", 1.0, 8.0], [Vector2(-88, 124), "west", "sweep", 1.0, 7.0]]
+const AT_THE_KEGS := 1          # of CHORES: a hand on a keg
+const BY_THE_GRINDER := 2       # of CHORES: in the way of who walks the pole
+const PAUSE := 5.0
+## Who only calls here: one keeps the bay, the others stand before it. From the bay.
+const CALLERS := [Vector2.ZERO, Vector2(24, 72), Vector2(-20, 86), Vector2(66, 92)]
+const MORE_CALLERS := Vector2(-8, 22)       # each further four stand this far on
+
 var world: Node
 var mill: Node2D
 
@@ -60,22 +84,64 @@ var mill: Node2D
 ## kept while they stand, so the work goes on from there.
 var grind_at := 0.0
 var press_at := 0.0
-## npc id -> {"job", "step", "left", "home", "to": [points], "basket", "load"}
+## npc id -> {"job", "step", "left", "to": [points], "basket", "load", "node" (instance id),
+## "home" (where the engine has them), "at" (where this node put them), "jump" (they are in
+## their place at once, without a walk), "mending", "chore", "place"}
 var _hands := {}
+## How many are at the pressing now.
+var _pressers := 0
+var _settled := false
 
 
 func _process(delta: float) -> void:
     if world == null or not is_instance_valid(mill):
         return
     var here := workers()
+    _pressers = here.size()
+    var jobs := {}
+    if not here.is_empty():
+        var shared := assign(here, _job_of(here[0]))
+        for i in here.size():
+            jobs[here[i]] = shared[i]
+    for id in _others(here):
+        jobs[id] = "mend" if world.services(world.placed_npcs[id], str(mill.get_meta("object_id", ""))) \
+            else "chores" if _of_the_mill(id) else "call"
     for id in _hands.keys():
-        if not here.has(id):
+        if not jobs.has(id):
             _release(id)
-    if here.is_empty():
-        return
-    var jobs := assign(here, _job_of(here[0]))
-    for i in here.size():
-        _work(here[i], jobs[i], delta)
+    for id in jobs:
+        _work(id, jobs[id], delta)
+    _settled = true
+
+
+## Everybody else inside whom nothing else moves or poses. A player is never moved: the
+## camera follows them.
+func _others(here: Array) -> Array:
+    var out := []
+    for npc_id in world.placed_npcs:
+        var npc = world.placed_npcs[npc_id]
+        if is_instance_valid(npc) and not here.has(npc_id) and _inside(npc) and not _is_player(npc) and _free(npc):
+            out.append(npc_id)
+    out.sort()
+    return out
+
+
+func _inside(npc: Node2D) -> bool:
+    return str(npc.get_meta("inside_structure_id", "")) == str(mill.get_meta("object_id", ""))
+
+
+func _is_player(npc: Node2D) -> bool:
+    return str(npc.get_meta("actor_kind", "")) == "pc"
+
+
+## Who belongs to the mill: who has their post here, and who lives with the owner.
+func _of_the_mill(id) -> bool:
+    var npc: Node2D = world.placed_npcs[id]
+    if str(npc.get_meta("work_structure_id", "")) == str(mill.get_meta("object_id", "")):
+        return true
+    var owner = world.placed_npcs.get(str(mill.get_meta("owner", "")), null)
+    var home := str(npc.get_meta("home_structure_id", ""))
+    return home != "" and is_instance_valid(owner) and str(owner.get_meta("home_structure_id", "")) == home
 
 
 func _exit_tree() -> void:
@@ -108,17 +174,18 @@ func workers() -> Array:
 ## The jobs for that many people. One alone goes on with what he is at.
 static func assign(here: Array, alone: String) -> Array:
     if here.size() == 1:
-        return [alone if alone != "" else "grind"]
+        return [alone if alone == "press" else "grind"]
     var jobs := ["press", "grind"]
     while jobs.size() < here.size():
         jobs.append("carry" if jobs.size() == 2 else "watch")
     return jobs
 
 
-## Nothing else moves or poses them: no walk, no work, no rest, no meal, no sleep.
+## Nothing else moves or poses them: no walk, no work, no rest, no meal, no sleep. The
+## wright's equipment job is ours to show.
 func _free(npc: Node2D) -> bool:
     return not npc.has_meta("walking") and str(npc.get_meta("dormant", "")) == "" \
-        and world._work_animation(npc) == "" and world._npc_sprite(npc) is PaperDoll
+        and world._work_animation(npc) in ["", world.SERVICE_ANIMATION] and world._npc_sprite(npc) is PaperDoll
 
 
 func _job_of(id) -> String:
@@ -127,9 +194,18 @@ func _job_of(id) -> String:
 
 func _work(id, job: String, delta: float) -> void:
     var npc: Node2D = world.placed_npcs[id]
-    if not _hands.has(id):
-        _hands[id] = {"job": "", "step": "", "left": 0.0, "home": npc.position, "to": [], "load": 0}
+    if not _hands.has(id) or _hands[id]["node"] != npc.get_instance_id():
+        # Who was here when the mill came into the picture, or has been drawn anew, is in
+        # their place at once.
+        var jump: bool = not _settled or _hands.has(id)
+        if _hands.has(id):
+            _drop_basket(_hands[id])
+        _hands[id] = {"job": "", "step": "", "left": 0.0, "home": npc.position, "at": npc.position, "to": [], "load": 0,
+            "node": npc.get_instance_id(), "jump": jump}
     var h: Dictionary = _hands[id]
+    if not npc.position.is_equal_approx(h["at"]):
+        # A fresh read of the village put them back on their tile.
+        h.merge({"home": npc.position, "at": npc.position, "step": "go", "to": [], "jump": true}, true)
     if h["job"] != job:
         _drop_basket(h)
         h["job"] = job
@@ -142,6 +218,12 @@ func _work(id, job: String, delta: float) -> void:
             _press(npc, h, delta)
         "carry":
             _carry(npc, h, delta)
+        "mend":
+            _mend(npc, h, delta)
+        "chores":
+            _chores(id, npc, h, delta)
+        "call":
+            _call(id, npc, h, delta)
         _:
             if h["step"] == "go" and _go(npc, h, h["home"], delta):
                 h["step"] = "watch"
@@ -154,10 +236,11 @@ func _release(id) -> void:
     _hands.erase(id)
     _drop_basket(h)
     var npc = world.placed_npcs.get(id, null) if is_instance_valid(world) else null
-    if not is_instance_valid(npc):
+    if not is_instance_valid(npc) or npc.get_instance_id() != h["node"]:
         return
+    _pace(npc, 1.0)
     # Somebody who has set off, or whom the engine has put elsewhere, is not ours to move.
-    if h.has("at") and not npc.has_meta("walking") and npc.position.is_equal_approx(h["at"]):
+    if not npc.has_meta("walking") and npc.position.is_equal_approx(h["at"]):
         npc.position = h["home"]
         if _free(npc):
             world.play_npc_animation(npc, "south", "idle")
@@ -209,7 +292,7 @@ func _grind(npc: Node2D, h: Dictionary, delta: float) -> void:
     _place(npc, h, stone.position + grind_feet(grind_at))
     _pose(npc, facing(heading(grind_at)), "push")
     h["left"] -= delta
-    if h["left"] <= 0.0 and _hands.size() == 1:
+    if h["left"] <= 0.0 and _pressers == 1:
         _start_rest(npc, h)
 
 
@@ -224,7 +307,7 @@ func _press(npc: Node2D, h: Dictionary, delta: float) -> void:
             h["step"] = "work"
         return
     if h["step"] == "rest":
-        _rest(npc, h, "grind" if _hands.size() == 1 else "press", delta)
+        _rest(npc, h, "grind" if _pressers == 1 else "press", delta)
         return
     press_at += delta / PRESS_SECONDS
     if press_at >= 1.0:
@@ -295,7 +378,7 @@ func _carry(npc: Node2D, h: Dictionary, delta: float) -> void:
             # way, and step in as he goes round the back.
             _pose(npc, "east", "idle")
             _basket(npc, h, Vector2(13, -13), 2)
-            if grind_at > 0.72 and grind_at < 0.86 or _hands.size() < 3:
+            if grind_at > 0.72 and grind_at < 0.86 or _pressers < 3:
                 h["step"] = "in"
         "in":
             _basket(npc, h, _carried(npc), 2)
@@ -341,10 +424,118 @@ func _drop_basket(h: Dictionary) -> void:
     h.erase("basket")
 
 
+# ---- the wright, the mill's own people when they press nothing, and who calls here
+
+func _mend(npc: Node2D, h: Dictionary, delta: float) -> void:
+    if not h.has("mending") or _in_use(h["mending"][0]):
+        _mend_next(h, 0)
+    elif h["mending"] == MENDING_KEGS and not (_in_use(PRESS) and _in_use(GRINDER)):
+        _mend_next(h, 0)
+    var spec: Array = h["mending"]
+    var it := mill if spec[0] == MILL else thing(spec[0])
+    if it == null:
+        return
+    if h["step"] == "go":
+        if _go(npc, h, it.position + spec[1], delta):
+            h["step"] = "work"
+            h["left"] = MEND_SECONDS
+        return
+    _pose(npc, spec[2], spec[3])
+    h["left"] -= delta
+    if h["left"] <= 0.0:
+        _mend_next(h, MENDING.find(spec) + 1)
+
+
+## His next work, from that one of MENDING on.
+func _mend_next(h: Dictionary, from: int) -> void:
+    h["mending"] = MENDING_KEGS
+    for i in MENDING.size():
+        var spec: Array = MENDING[(from + i) % MENDING.size()]
+        if not _in_use(spec[0]):
+            h["mending"] = spec
+            break
+    h["step"] = "go"
+    h["to"] = []
+
+
+## Whether somebody is pressing or grinding at it.
+func _in_use(asset_id: String) -> bool:
+    var job := "press" if asset_id == PRESS else "grind" if asset_id == GRINDER else ""
+    return job != "" and _hands.values().any(func(h): return h["job"] == job)
+
+
+func _chores(id, npc: Node2D, h: Dictionary, delta: float) -> void:
+    if not h.has("chore") or not _chore_free(id, h["chore"]):
+        _next_chore(id, h, int(h.get("chore", -1)) + 1)
+    var chore: Array = CHORES[h["chore"]]
+    match h["step"]:
+        "go":
+            if _go(npc, h, mill.position + chore[0], delta):
+                h["step"] = "work"
+                h["left"] = chore[4]
+        "work":
+            _pose(npc, chore[1], chore[2], chore[3])
+            h["left"] -= delta
+            if h["left"] <= 0.0:
+                h["step"] = "pause"
+                h["left"] = PAUSE
+        _:
+            _pose(npc, "south", "idle")
+            h["left"] -= delta
+            if h["left"] <= 0.0:
+                _next_chore(id, h, int(h["chore"]) + 1)
+
+
+## Their next chore, from that one on, that nobody is in the way of.
+func _next_chore(id, h: Dictionary, from: int) -> void:
+    h["chore"] = from % CHORES.size()
+    for i in CHORES.size():
+        if _chore_free(id, (from + i) % CHORES.size()):
+            h["chore"] = (from + i) % CHORES.size()
+            break
+    h["step"] = "go"
+    h["to"] = []
+
+
+func _chore_free(id, chore: int) -> bool:
+    if chore == BY_THE_GRINDER and _in_use(GRINDER):
+        return false
+    for other in _hands:
+        var h: Dictionary = _hands[other]
+        if other != id and (h["job"] == "chores" and h.get("chore", -1) == chore
+                or h["job"] == "mend" and chore == AT_THE_KEGS and h.get("mending", []) == MENDING_KEGS):
+            return false
+    return true
+
+
+## Each caller keeps their place for as long as they stay. A player stands at the bay.
+func _call(id, npc: Node2D, h: Dictionary, delta: float) -> void:
+    var players: bool = world.placed_npcs.values().any(func(n): return is_instance_valid(n) and _is_player(n) and _inside(n))
+    if not h.has("place") or (h["place"] == 0 and players):
+        var taken := [0] if players else []
+        for other in _hands:
+            if other != id and _hands[other]["job"] == "call" and _hands[other].has("place"):
+                taken.append(_hands[other]["place"])
+        h["place"] = 0
+        while taken.has(h["place"]):
+            h["place"] += 1
+        h["step"] = "go"
+        h["to"] = []
+    var place: int = h["place"]
+    if h["step"] != "go" or _go(npc, h, h["home"] + CALLERS[place % CALLERS.size()] + MORE_CALLERS * (place / CALLERS.size()), delta):
+        h["step"] = "stand"
+        _pose(npc, "south" if place == 0 else "north", "idle")
+
+
 # ---- walking, and the things of the yard
 
 ## A step along the way to `to`; true once there. Round the things, not over them.
 func _go(npc: Node2D, h: Dictionary, to: Vector2, delta: float) -> bool:
+    if h["jump"]:
+        h["jump"] = false
+        h["to"] = []
+        _place(npc, h, to)
+        return true
     if (h["to"] as Array).is_empty():
         h["to"] = way_round(npc.position, to, _yard())
     var goal: Vector2 = h["to"][0]
@@ -426,6 +617,14 @@ func _show(container: Node2D, sheet: String, frame: int, across: int) -> void:
             return
 
 
-func _pose(npc: Node2D, way: String, kind: String) -> void:
+func _pose(npc: Node2D, way: String, kind: String, pace := 1.0) -> void:
     npc.set_meta("facing", way)
     world.play_npc_animation(npc, way, kind)
+    _pace(npc, pace)
+
+
+## How fast their pose plays.
+func _pace(npc: Node2D, pace: float) -> void:
+    var doll: AnimatedSprite2D = world._npc_sprite(npc)
+    if doll != null:
+        doll.speed_scale = pace
