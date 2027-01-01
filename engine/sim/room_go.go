@@ -107,6 +107,9 @@ func MovePCToRoom(actorID ActorID, to string, now time.Time) Command {
 			}
 			a.RoomDriftAt = time.Time{}
 			setRoomSquare(w, a, sq)
+			if err := ensureStoreHuddle(w, a, now); err != nil {
+				return nil, err
+			}
 			return RoomGoResult{Room: name, Square: copyRoomSquare(sq)}, nil
 		},
 	}

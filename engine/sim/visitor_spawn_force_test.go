@@ -108,3 +108,94 @@ func TestForceVisitorSpawnSeller(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// TestStoreGuestComesAndGoes: the guest of the store room (LLM-1702) comes in beside the limit on
+// visitors, walks to the building with the store, is taken to that room, goes out past the
+// blanket when his stay is over, and is not put among those who come back after some weeks.
+func TestStoreGuestComesAndGoes(t *testing.T) {
+	vw := newVisitorWorld()
+	tavernID := vw.seedTavern(t)
+	vw.handles.Structures.Seed(map[sim.StructureID]*sim.Structure{tavernID: {ID: tavernID, DisplayName: "The Tavern", Rooms: []*sim.Room{
+		{ID: 1, StructureID: tavernID, Kind: sim.RoomKindCommon, Name: "common"},
+		{ID: 2, StructureID: tavernID, Kind: sim.RoomKindStore, Name: "store"},
+	}}})
+	w, cancel := vw.load(t)
+	defer cancel()
+	do := func(f func(world *sim.World)) {
+		t.Helper()
+		if _, err := w.Send(sim.Command{Fn: func(world *sim.World) (any, error) { f(world); return nil, nil }}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := w.Send(sim.ForceVisitorSpawn(sim.ForceVisitorStore, visitorSpawnNight, nil)); !errors.Is(err, sim.ErrVisitorNotSpawned) {
+		t.Errorf("without texts: %v, want ErrVisitorNotSpawned", err)
+	}
+	do(func(world *sim.World) {
+		world.Texts = map[sim.TextKey]string{{Group: sim.StoreGuestTexts, Index: 1, Language: "en"}: "Abel Test", {Group: sim.StoreGuestTexts, Index: 2, Language: "en"}: "He tests."}
+		world.Settings.VisitorMaxConcurrent = 1
+		sim.RegisterStoreGuest(world)
+	})
+	if _, err := w.Send(sim.ForceVisitorSpawn(sim.ForceVisitorStore, visitorSpawnNight, nil)); err != nil {
+		t.Fatalf("with texts: %v", err)
+	}
+	do(func(world *sim.World) {
+		a := world.Actors[sim.StoreGuestID]
+		if a == nil || a.DisplayName != "Abel Test" || a.MoveIntent == nil {
+			t.Errorf("on the road: %+v", a) // no Fatal in here: it would stop the village's goroutine
+			return
+		}
+		// Somebody spoke to him at the shut door: he goes in all the same.
+		a.MoveIntent = nil
+		world.Huddles["h"] = &sim.Huddle{ID: "h", StructureID: tavernID, Members: map[sim.ActorID]struct{}{a.ID: {}}}
+		a.CurrentHuddleID = "h"
+	})
+	if _, err := w.Send(sim.TickVisitorCascade(sim.VisitorTickInputs{Now: visitorSpawnNight, Rand: rand.New(rand.NewSource(1))})); err != nil {
+		t.Fatal(err)
+	}
+	do(func(world *sim.World) {
+		a := world.Actors[sim.StoreGuestID]
+		if a.MoveIntent == nil || a.CurrentHuddleID != "" {
+			t.Errorf("held at the door by a talk: walk %v, huddle %q", a.MoveIntent, a.CurrentHuddleID)
+		}
+		a.Needs["hunger"] = 9
+		a.MoveIntent = nil
+		world.SetActorInsideForTest(a, tavernID)
+	})
+	tick := func(at time.Time) {
+		t.Helper()
+		if _, err := w.Send(sim.TickVisitorCascade(sim.VisitorTickInputs{Now: at, Rand: rand.New(rand.NewSource(1))})); err != nil {
+			t.Fatal(err)
+		}
+	}
+	tick(visitorSpawnNight.Add(time.Minute))
+	do(func(world *sim.World) {
+		a := world.Actors[sim.StoreGuestID]
+		if a.InsideRoomID != 2 || a.Needs["hunger"] != 0 || a.VisitorState.ExpiresAt.Before(visitorSpawnNight) {
+			t.Errorf("in the building: room %d, hunger %d, until %v", a.InsideRoomID, a.Needs["hunger"], a.VisitorState.ExpiresAt)
+		}
+		a.VisitorState.ExpiresAt = visitorSpawnNight.Add(time.Hour)
+	})
+	if !w.Published().StoreGuestHasCome() {
+		t.Error("the game on his table is not known")
+	}
+	tick(visitorSpawnNight.Add(61 * time.Minute))
+	do(func(world *sim.World) {
+		if a := world.Actors[sim.StoreGuestID]; a == nil || a.InsideRoomID != 0 || a.VisitorState.Phase != sim.VisitorPhaseDeparting {
+			t.Errorf("when his stay is over: %+v", a)
+		}
+	})
+	tick(visitorSpawnNight.Add(12 * time.Hour))
+	do(func(world *sim.World) {
+		if world.Actors[sim.StoreGuestID] != nil || len(world.RecurringVisitors) != 1 {
+			t.Errorf("afterwards: here %v, rows %d", world.Actors[sim.StoreGuestID] != nil, len(world.RecurringVisitors))
+		}
+		for _, rv := range world.RecurringVisitors {
+			if !rv.NextReturnAt.IsZero() || rv.VisitCount != 1 {
+				t.Errorf("his row: returns %v, visits %d", rv.NextReturnAt, rv.VisitCount)
+			}
+		}
+	})
+	if !w.Published().StoreGuestHasCome() {
+		t.Error("when he is gone, the game is back in the menu")
+	}
+}

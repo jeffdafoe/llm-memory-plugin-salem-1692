@@ -191,6 +191,7 @@ func Build(snap *sim.Snapshot, actorID sim.ActorID, warrants []sim.WarrantMeta, 
 	p.WarrantPlaceKeepers = buildWarrantPlaceKeepers(snap, p.Warrants)
 	p.EatHereKinds = buildEatHereKinds(snap)
 	p.Surroundings = buildSurroundings(snap, actorID, actorSnap)
+	p.StoreGuest = buildStoreGuest(snap, actorID, actorSnap, p.Surroundings)
 	p.Homecoming = buildHomecoming(snap, actorSnap, withHim(p.Surroundings))
 	p.AtCourt = actorSnap.AtCourt
 	p.CourtRuled = actorSnap.CourtRuled
@@ -2387,6 +2388,9 @@ func buildTravelerSelf(snap *sim.Snapshot, actorID sim.ActorID, a *sim.ActorSnap
 		Disposition: a.VisitorState.Disposition,
 		Vocation:    sim.VisitorVocation(a.VisitorState.Archetype),
 		RoadWord:    a.VisitorState.Payload,
+	}
+	if sim.IsStoreGuest(actorID) {
+		v.Character = sim.StoreGuestCharacter(snap.Texts)
 	}
 	if v.Vocation == "" {
 		v.Vocation = travelerBuyerVocation(snap, a.VisitorState)

@@ -172,3 +172,24 @@ func TestCourtQuestion_EndToEnd(t *testing.T) {
 		})
 	}
 }
+
+// The guest of the store room talks, and does nothing else (LLM-1702).
+func TestGateTools_StoreGuest(t *testing.T) {
+	r := laborSpeakOnlyRegistry(t)
+	p := perception.Payload{ActorID: sim.StoreGuestID, Surroundings: speakAudience()}
+	if before := specNameSet(gateTools(r, p, nil)); before["move_to"] != 1 || before["consume"] != 1 {
+		t.Fatalf("offered %v without his scene; the test proves nothing", before)
+	}
+	p.StoreGuest = &perception.StoreGuestView{InStore: true}
+	if after := specNameSet(gateTools(r, p, nil)); len(after) != 2 || after["speak"] != 1 || after["done"] != 1 {
+		t.Errorf("offered %v, want speak and done", after)
+	}
+	arrived := []sim.WarrantMeta{{Reason: sim.BasicWarrantReason{K: sim.WarrantKindArrived}}}
+	if !shouldSkipNoop(p, defaultThresholds(), arrived) {
+		t.Error("alone in the store he has a turn")
+	}
+	p.StoreGuest.Company = []string{"Anne Hale"}
+	if shouldSkipNoop(p, defaultThresholds(), arrived) {
+		t.Error("with company he has none")
+	}
+}

@@ -719,6 +719,10 @@ func gateTools(r *Registry, payload perception.Payload, snap *sim.Snapshot) []ll
 		if payload.CourtQuestion != nil && !AnswersTheCourt(spec.Name) {
 			continue
 		}
+		// The guest of the store room talks, and does nothing else (LLM-1702).
+		if payload.StoreGuest != nil && spec.Name != speakToolName && spec.Name != "done" {
+			continue
+		}
 		// degeneracy Stage-1 gate (LLM-94): drop move_to from a flagged actor's
 		// set, in lockstep with the steering cues perception build thinned for
 		// the same actor. Removes the futile-walk affordance until a productive

@@ -3,6 +3,7 @@ extends "res://scripts/brown_window.gd"
 ## tile, the crucible and the few buttons. The rules are tray.gd.
 ##
 ##   subgame_window.bring("tray", "The Chymist's Tray", tray_layer.open)
+## or, when it lies on somebody's table, open_with.
 ##
 ## Only a player to whom the engine opens it hears of it (the setting test_games, entry
 ## "tray:<login name>"); main.gd shows the line in the menu then.
@@ -35,6 +36,10 @@ const SAY_LINE := "A full line goes away. The squares stay bright."
 ## So many tiles into a tray the first hint is still there.
 const FIRST_TILES := 4
 
+## Given while the tray lies on somebody's table (LLM-1702): tell.call(moment, begun, answered)
+## says what happened at it, and answered.call(line) gives what he says to it. See main.gd.
+var tell := Callable()
+
 ## A test sets it.
 var kept_at := "user://tray.cfg"
 
@@ -51,6 +56,8 @@ var hint_box: CheckBox = null
 var end_card: PanelContainer = null
 var end_title: Label = null
 var end_text: Label = null
+## What is said to a finished tray, on the same card.
+var end_tale: Label = null
 var end_button: Button = null
 var page: CanvasLayer = null
 
@@ -199,6 +206,9 @@ func _build_end() -> void:
     lines.add_child(end_title)
     end_text = _words("", 16, COLOR_TEXT, 220.0)
     lines.add_child(end_text)
+    end_tale = _words("", 17, COLOR_TITLE, 260.0)
+    end_tale.visible = false
+    lines.add_child(end_tale)
     end_button = _button(_on_end, "", true)
     end_button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
     lines.add_child(end_button)
@@ -208,9 +218,19 @@ func _build_end() -> void:
 # --- open and close ---
 
 
+## On somebody's table. He may have something to say to it.
+func open_with(whom: Callable) -> void:
+    if visible:
+        return
+    open()
+    tell = whom
+    _tell("sat", func(line: String) -> void: say_label.text = line)
+
+
 func open() -> void:
     if visible:
         return
+    tell = Callable()
     if board.tray == null or _whose != Auth.username:
         _take_up()
     _dress()
@@ -229,6 +249,8 @@ func close() -> void:
     page.close()
     set_process(false)
     _keep()
+    if board.tray.state == Tray.State.ON:
+        _tell("rose", func(_line: String) -> void: pass)
     # What a tray that is over said has been read.
     if board.tray.state != Tray.State.ON:
         _start(board.tray.level)
@@ -306,9 +328,23 @@ func _on_melt() -> void:
 
 func _after_move(news: String) -> void:
     if board.tray.state != Tray.State.ON:
-        _report("won" if board.tray.state == Tray.State.WON else "cracked")
+        var won := board.tray.state == Tray.State.WON
+        _report("won" if won else "cracked")
+        var over := board.tray
+        _tell("done" if won else "cracked", func(line: String) -> void:
+            # The player may have gone on already.
+            if board.tray == over:
+                end_tale.text = line
+                end_tale.visible = true)
     _keep()
     _show_all(news)
+
+
+func _tell(moment: String, answered: Callable) -> void:
+    if tell.is_valid():
+        tell.call(moment, board.tray.used > 0, func(line: String) -> void:
+            if line != "" and is_inside_tree():
+                answered.call("\"%s\"" % line))
 
 
 func _on_level(which: int) -> void:
@@ -334,6 +370,8 @@ func _on_hints(on: bool) -> void:
 func _start(which: int) -> void:
     _seconds = 0.0
     board.show_tray(Tray.new(which))
+    end_tale.text = ""
+    end_tale.visible = false
 
 
 func _report(how: String) -> void:

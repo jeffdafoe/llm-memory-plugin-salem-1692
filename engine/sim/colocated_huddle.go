@@ -89,7 +89,8 @@ func EnsureColocatedHuddle(actorID ActorID, now time.Time) Command {
 			// is out of the building's conversation; the structure's huddle is
 			// the common room's.
 			if audienceRoomScope(w, actor) != 0 {
-				return nil, nil
+				// But the store room has a conversation of its own (LLM-1702).
+				return nil, ensureStoreHuddle(w, actor, now)
 			}
 			others := colocatedConversationalActors(w, actor, structureID, now)
 			// ZBBS-HOME-363: the speaker must also join an ALREADY-ACTIVE
@@ -550,8 +551,11 @@ func findOrCreateStructureScene(w *World, structureID StructureID, now time.Time
 // world goroutine.
 func colocatedAudienceIDs(w *World, speaker *Actor, now time.Time) []ActorID {
 	structureID := conversationalScopeStructure(w, speaker)
-	if structureID == "" || audienceRoomScope(w, speaker) != 0 {
+	if structureID == "" {
 		return nil
+	}
+	if audienceRoomScope(w, speaker) != 0 {
+		return storeCompany(w, speaker, now)
 	}
 	seen := make(map[ActorID]struct{})
 	var out []ActorID

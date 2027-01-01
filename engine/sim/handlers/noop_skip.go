@@ -133,6 +133,10 @@ func shouldSkipNoop(payload perception.Payload, thresholds sim.NeedThresholds, w
 	if payload.CourtQuestion != nil {
 		return false
 	}
+	// He only talks, so a turn alone is for nothing (LLM-1702).
+	if payload.StoreGuest != nil && len(payload.StoreGuest.Company) == 0 {
+		return true
+	}
 	if len(payload.Surroundings.HuddleMembers) > 0 && payload.Surroundings.HuddleLive {
 		return false
 	}

@@ -11,6 +11,7 @@ is used but the cloth, the doorway behind it, and the light on the stage before 
   tavern_store_common.png   the store room, lit by the one candle on its table
   tavern_store_pieces.png   its furniture again, cut out where it stands, for people to
                             stand behind and sit before
+  tavern_store_tray.png     what lies on its table while somebody sits at it
   tavern_blanket.png        the blanket, a frame each: shut, light behind it, drawn aside,
                             the same with the candle high, and the dark of the doorway
   tavern_blanket_light.png  the light on the stage, to be added to it: from under the blanket,
@@ -47,6 +48,9 @@ PIECES = {
     "stool_near": ((90, 70, 11, 15, 83), [[(727, 585), (738, 571), (762, 566), (787, 572), (800, 585), (799, 600), (791, 607), (804, 655), (795, 658), (775, 614), (767, 674), (754, 674), (752, 614), (733, 657), (722, 655), (735, 607), (727, 600)]]),
     "crates": ((92, 75, 35, 23, 96), [[(740, 690), (758, 678), (830, 664), (845, 638), (930, 604), (1008, 640), (1012, 756), (930, 778), (886, 770), (806, 778), (746, 768), (738, 740)]]),
 }
+# What lies on the table: the rect it is cut out by, room px, and its outlines as above.
+TRAY = ((71, 51, 25, 15), [[(574, 469), (656, 416), (757, 459), (756, 468), (678, 523), (670, 520), (576, 478)],
+    [(598, 498), (610, 492), (634, 504), (630, 516), (612, 518), (600, 508)], [(706, 503), (720, 496), (732, 499), (728, 486), (742, 482), (757, 488), (750, 499), (752, 510), (738, 516), (722, 514)]])
 EXTRA = ["5a2420", "40171a", "6b2a26", "33120f", "4a1a16", "2e1210", "787c80", "3a3f42", "ffd98a", "f0b45a", "fff0c0",
          "0e0a08", "171210", "221a15"]
 PALETTE = np.array([[int(c[i:i + 2], 16) for i in (0, 2, 4)]
@@ -71,9 +75,9 @@ def picture(rgb, alpha=None):
     return Image.fromarray(np.dstack([np.clip(rgb, 0, 255), a]).round().astype("uint8"), "RGBA")
 
 
-def store():
+def store(name="room"):
     w, h = ROOM
-    im = painting("room", ROOM)
+    im = painting(name, ROOM)
     y, x = np.mgrid[0:h, 0:w]
     # The model hung a bright new cloth beside the way in: make it the blanket's wool.
     red = (im[..., 0] - im[..., 1] > 22) & (im[..., 1] < im[..., 0] * 0.62) & (x < 30) & (y > 100)
@@ -101,6 +105,14 @@ def pieces():
     cut[..., 3] = np.any([cut_out(outlines) for _, outlines in PIECES.values()], axis=0) * 255
     cut[cut[..., 3] == 0] = 0
     return Image.fromarray(cut)
+
+
+def tray():
+    """Cut from a painting of the same room with it on the table."""
+    (x, y, w, h), outlines = TRAY
+    cut = np.array(store("tray"))
+    cut[~cut_out(outlines)] = 0
+    return Image.fromarray(cut[y * 2:(y + h) * 2, x * 2:(x + w) * 2])
 
 
 def corner(name):
@@ -145,7 +157,7 @@ def row(frames):
     return out
 
 
-SHEETS = {"tavern_store_common": store, "tavern_store_pieces": pieces, "tavern_blanket": blanket, "tavern_blanket_light": stage_light}
+SHEETS = {"tavern_store_common": store, "tavern_store_pieces": pieces, "tavern_store_tray": tray, "tavern_blanket": blanket, "tavern_blanket_light": stage_light}
 
 
 def check():
@@ -162,7 +174,11 @@ def check():
         wrong.append("tavern_store's size is %s" % (store_entry["size"],))
     if store_entry["pieces"] != [rect for rect, _ in PIECES.values()]:
         wrong.append("tavern_store's pieces are not where this script cuts them")
-    for name, ((x, y, w, h, _), outlines) in PIECES.items():
+    (x, y, w, h), outlines = TRAY
+    if store_entry["tray"] != (x, y, w, h):
+        wrong.append("tavern_store's tray is at %s" % (store_entry["tray"],))
+    cut = {name: (rect, outlines) for name, (rect, outlines) in PIECES.items()} | {"tray": ((x, y, w, h, 0), outlines)}
+    for name, ((x, y, w, h, _), outlines) in cut.items():
         mask = cut_out(outlines)
         mask[y * 2:(y + h) * 2, x * 2:(x + w) * 2] = False
         if mask.any():

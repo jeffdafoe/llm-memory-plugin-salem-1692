@@ -81,6 +81,10 @@ type Payload struct {
 	// traveler. Nil for every persistent NPC / PC (the steady-state case). LLM-370.
 	SelfTraveler *TravelerSelfView
 
+	// StoreGuest is the scene of the guest of the store room, nil for everybody else. With it
+	// the prompt has none of the other sections (LLM-1702).
+	StoreGuest *StoreGuestView
+
 	// Guest is where a guest from another village is, since when and until when
 	// (guest_scene.go). nil for everybody else.
 	Guest *GuestSceneView
@@ -2582,6 +2586,9 @@ const (
 // from VisitorState. Empty-string fields degrade the preface gracefully — a
 // missing origin or disposition simply drops that clause.
 type TravelerSelfView struct {
+	// Character stands in place of calling, origin and manner for the guest of the store room
+	// (LLM-1702): a text of the village.
+	Character string
 	// Village is the name of the village he passes through (LLM-1541).
 	Village     string
 	Name        string

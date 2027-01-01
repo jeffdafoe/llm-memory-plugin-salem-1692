@@ -308,6 +308,9 @@ func visitorSpriteName(vs *VisitorState) string {
 		}
 		return merchantBuyerSpriteNames[stableStringIndex(key, len(merchantBuyerSpriteNames))]
 	}
+	if vs.Archetype == StoreGuestArchetype {
+		return StoreGuestSpriteName
+	}
 	return passerThroughSprite[vs.Archetype]
 }
 
@@ -428,6 +431,7 @@ func TickVisitorCascade(inputs VisitorTickInputs) Command {
 			// permille. Pacing before spawn so a freshly-spawned visitor
 			// (still walking in from the road) isn't paced on its spawn tick.
 			tendVisitorCarts(w, inputs.Now)
+			tendStoreGuest(w, inputs.Now, inputs.Rand)
 			dispatchVisitorPacing(w, inputs, &t)
 			t.GuestsPaced = paceGuests(w, inputs.Now)
 			dispatchVisitorSpawn(w, inputs, &t)
@@ -492,6 +496,9 @@ const (
 // MoveActor (its pre-LLM-701 telemetry); DepartVisitor reports a walk only for
 // despawnWalkStarted. MUST run on the world goroutine.
 func beginVisitorDespawn(w *World, id ActorID, actor *Actor, now time.Time, r *rand.Rand) despawnOutcome {
+	if storeRoomOf(w, actor) != 0 {
+		setActorRoom(w, actor, 0) // out past the blanket first
+	}
 	if c := visitorCart(w, id); c != nil {
 		// Home the way he came, with his horse and cart (visitor_cart.go). On the road
 		// with it already, he is sent out from where he ties it up.
@@ -572,7 +579,9 @@ func removeVisitor(w *World, id ActorID, actor *Actor, now time.Time, r *rand.Ra
 	// LLM-372: a promoted returner leaving schedules its comeback — stamp
 	// last_seen + next_return_at on the durable row before the actor row goes.
 	// A one-shot (unpromoted) visitor has no RecurringID and is simply gone.
-	if actor.VisitorState.RecurringID != "" {
+	if rv := w.RecurringVisitors[RecurringVisitorID(actor.VisitorState.RecurringID)]; rv != nil && IsStoreGuest(id) {
+		rv.LastSeenAt = now // he has days of his own (storeGuestStay)
+	} else if actor.VisitorState.RecurringID != "" {
 		w.scheduleReturnerDeparture(RecurringVisitorID(actor.VisitorState.RecurringID),
 			now, r, w.Settings.VisitorReturnMinDays, w.Settings.VisitorReturnMaxDays)
 	}
@@ -851,7 +860,7 @@ func dispatchVisitorSpawn(w *World, inputs VisitorTickInputs, t *VisitorCascadeT
 	}
 	current := 0
 	for _, a := range w.Actors {
-		if a != nil && a.VisitorState != nil {
+		if a != nil && a.VisitorState != nil && !IsStoreGuest(a.ID) {
 			current++
 		}
 	}
@@ -1364,6 +1373,10 @@ func (w *World) rehydrateVisitorsOnLoad(ctx context.Context) error {
 				w.actorsByStructure[actor.InsideStructureID] = make(map[ActorID]struct{})
 			}
 			w.actorsByStructure[actor.InsideStructureID][id] = struct{}{}
+			// The room is not saved for a visitor; only the guest of the store has one.
+			if at, store := theStore(w); store != nil && IsStoreGuest(id) && at == actor.InsideStructureID {
+				actor.InsideRoomID = store.ID
+			}
 		}
 		restored++
 	}
@@ -1407,8 +1420,8 @@ func dispatchVisitorPacing(w *World, inputs VisitorTickInputs, t *VisitorCascade
 			continue
 		}
 		vs := actor.VisitorState
-		if vs.Phase == VisitorPhaseDeparting {
-			continue // despawn owns it
+		if vs.Phase == VisitorPhaseDeparting || IsStoreGuest(actor.ID) {
+			continue // despawn owns it; the guest of the store makes no rounds (store_guest.go)
 		}
 		// Settle a buy-merchant's errand the moment he holds his errand good (LLM-455). An
 		// INVENTORY check, not an event: a buyer spawns empty-packed (seedBuyerPack) and his
@@ -2660,7 +2673,7 @@ func visitorSpawnID(w *World, name string) (ActorID, bool) {
 	}
 	for attempt := 0; attempt < 10; attempt++ {
 		candidate := ActorID(newVisitorActorID())
-		if _, exists := w.Actors[candidate]; exists || visitorPersonaIDs[candidate] {
+		if _, exists := w.Actors[candidate]; exists || visitorPersonaIDs[candidate] || IsStoreGuest(candidate) {
 			continue
 		}
 		return candidate, true

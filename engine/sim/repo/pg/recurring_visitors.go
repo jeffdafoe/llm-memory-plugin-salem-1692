@@ -37,7 +37,7 @@ SELECT id, name, archetype, origin, disposition, visit_count,
 
 const loadRecurringAcqSQL = `
 SELECT recurring_visitor_id, pc_actor_id, pc_display_name, first_met_at, last_met_at,
-       salient_facts, summary_text, last_consolidated_at
+       salient_facts, summary_text, last_consolidated_at, tales_told, all_told
   FROM recurring_visitor_acquaintance`
 
 // upsertRecurringSQL writes one returner row. next_return_at is bound NULL when
@@ -63,15 +63,17 @@ ON CONFLICT (id) DO UPDATE SET
 const upsertRecurringAcqSQL = `
 INSERT INTO recurring_visitor_acquaintance (
     recurring_visitor_id, pc_actor_id, pc_display_name, first_met_at, last_met_at,
-    salient_facts, summary_text, last_consolidated_at
-) VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7, $8)
+    salient_facts, summary_text, last_consolidated_at, tales_told, all_told
+) VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7, $8, $9, $10)
 ON CONFLICT (recurring_visitor_id, pc_actor_id) DO UPDATE SET
     pc_display_name      = EXCLUDED.pc_display_name,
     first_met_at         = EXCLUDED.first_met_at,
     last_met_at          = EXCLUDED.last_met_at,
     salient_facts        = EXCLUDED.salient_facts,
     summary_text         = EXCLUDED.summary_text,
-    last_consolidated_at = EXCLUDED.last_consolidated_at`
+    last_consolidated_at = EXCLUDED.last_consolidated_at,
+    tales_told           = EXCLUDED.tales_told,
+    all_told             = EXCLUDED.all_told`
 
 // deleteRecurringAcqNotInSQL reconciles a returner's acquaintance children to its
 // current in-memory set: any child whose pc_actor_id is not in the passed array is
@@ -153,9 +155,11 @@ func (r *RecurringVisitorsRepo) LoadAll(ctx context.Context) (map[sim.RecurringV
 			salientFactsJSON   []byte
 			summaryText        string
 			lastConsolidatedAt *time.Time
+			talesTold          int
+			allTold            bool
 		)
 		if err := acqRows.Scan(&rvID, &pcActorID, &pcName, &firstMetAt, &lastMetAt,
-			&salientFactsJSON, &summaryText, &lastConsolidatedAt); err != nil {
+			&salientFactsJSON, &summaryText, &lastConsolidatedAt, &talesTold, &allTold); err != nil {
 			return nil, fmt.Errorf("pg recurring_visitors LoadAll acq scan: %w", err)
 		}
 		rv := out[sim.RecurringVisitorID(rvID)]
@@ -174,6 +178,8 @@ func (r *RecurringVisitorsRepo) LoadAll(ctx context.Context) (map[sim.RecurringV
 			SalientFacts:       facts,
 			SummaryText:        summaryText,
 			LastConsolidatedAt: lastConsolidatedAt,
+			TalesTold:          talesTold,
+			AllTold:            allTold,
 		}
 	}
 	if err := acqRows.Err(); err != nil {
@@ -256,6 +262,8 @@ func (r *RecurringVisitorsRepo) SaveSnapshot(ctx context.Context, tx sim.Tx, rec
 				factsJSON,              // $6 salient_facts (::jsonb)
 				acq.SummaryText,        // $7 summary_text
 				acq.LastConsolidatedAt, // $8 last_consolidated_at (nullable)
+				acq.TalesTold,          // $9 tales_told
+				acq.AllTold,            // $10 all_told
 			); err != nil {
 				return fmt.Errorf("pg recurring_visitors SaveSnapshot: upsert acq id=%s pc=%s: %w", rv.ID, pcID, err)
 			}

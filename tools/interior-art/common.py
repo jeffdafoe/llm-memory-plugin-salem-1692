@@ -1256,12 +1256,13 @@ def room_entry(key, path=ROOMS_GD):
     sheets = {}
     for k, v in re.findall(r'"(sheet|pieces_sheet)": "([^"]+)"', body):
         sheets.setdefault(k, v)
+    tray = re.search(r'"tray": \{"x": %s, "y": %s, "w": %s, "h": %s' % (num, num, num, num), body)
     size = tuple(int(v) for v in re.search(r'"size": Vector2i\((\d+), (\d+)\)', body).groups())
     dm = re.search(r'"density": (\d+)', body)
     # The entry's own field, a line of its own at the entry's indent: not a
     # commented-out one, nor one nested deeper.
     lm = re.search(r'^        "daylight": "([^"]+)",?$', body, re.M)
-    return {"pieces": pieces, "covers": covers, "anims": anims, "sheets": sheets, "size": size,
+    return {"tray": tuple(int(v) for v in tray.groups()) if tray else None, "pieces": pieces, "covers": covers, "anims": anims, "sheets": sheets, "size": size,
             "density": int(dm.group(1)) if dm else 1, "daylight": lm.group(1) if lm else None,
             "wear": _wear_entry(key, body)}
 

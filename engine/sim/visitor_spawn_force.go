@@ -16,11 +16,14 @@ const (
 	ForceVisitorPasser = "passer"
 	ForceVisitorBuyer  = "buyer"
 	ForceVisitorSeller = "seller"
+	// ForceVisitorStore is the guest of the store room, out of his days until the next
+	// daybreak (store_guest.go).
+	ForceVisitorStore = "store"
 )
 
 var (
-	// ErrUnknownVisitorKind — the kind is not passer, buyer or seller.
-	ErrUnknownVisitorKind = errors.New(`kind must be "passer", "buyer" or "seller"`)
+	// ErrUnknownVisitorKind — the kind is none of the above.
+	ErrUnknownVisitorKind = errors.New(`kind must be "passer", "buyer", "seller" or "store"`)
 	// ErrVisitorNotSpawned — the arrival bailed out: every persona of the class
 	// is already in the village, or no destination or edge tile could be had.
 	// The engine log says which.
@@ -51,6 +54,16 @@ func ForceVisitorSpawn(kind string, now time.Time, r *rand.Rand) Command {
 			roll = visitorSpawnRoll{Class: visitorSpawnMerchant, Direction: TradeDirectionBuy}
 		case ForceVisitorSeller:
 			roll = visitorSpawnRoll{Class: visitorSpawnMerchant, Direction: TradeDirectionSell}
+		case ForceVisitorStore:
+			until := nextDaybreak(w, now)
+			if _, end, ok := storeGuestStay(w, now); ok {
+				until = end
+			}
+			if !bringStoreGuest(w, until, now, r) {
+				return nil, ErrVisitorNotSpawned
+			}
+			a := w.Actors[StoreGuestID]
+			return ForcedVisitor{ID: a.ID, DisplayName: a.DisplayName, Archetype: a.VisitorState.Archetype}, nil
 		default:
 			return nil, ErrUnknownVisitorKind
 		}

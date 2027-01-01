@@ -55,7 +55,7 @@ func ReformHuddlesOnBoot(w *World, now time.Time) {
 		for _, id := range together[sid] {
 			a := w.Actors[id]
 			if a == nil || a.State == StateSleeping || a.ResumeDestination != nil ||
-				conversationalScopeStructure(w, a) != sid {
+				conversationalScopeStructure(w, a) != sid || audienceRoomScope(w, a) != 0 {
 				continue
 			}
 			members = append(members, id)

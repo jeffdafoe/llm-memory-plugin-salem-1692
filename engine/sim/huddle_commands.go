@@ -230,6 +230,12 @@ func CreateScene(originKind string, bound SceneBound, now time.Time) Command {
 //
 // Returns JoinHuddleResult through the command reply.
 func JoinHuddle(actorID ActorID, structureID StructureID, sceneID SceneID, now time.Time) Command {
+	return joinHuddleIn(actorID, structureID, 0, sceneID, now)
+}
+
+// joinHuddleIn is JoinHuddle for the conversation of one room of the building (LLM-1702),
+// or with roomID 0 for the building's own.
+func joinHuddleIn(actorID ActorID, structureID StructureID, roomID RoomID, sceneID SceneID, now time.Time) Command {
 	return Command{
 		Fn: func(w *World) (any, error) {
 			actor, ok := w.Actors[actorID]
@@ -291,7 +297,7 @@ func JoinHuddle(actorID ActorID, structureID StructureID, sceneID SceneID, now t
 			if actor.CurrentHuddleID != "" {
 				if current, ok := w.Huddles[actor.CurrentHuddleID]; ok &&
 					current.ConcludedAt == nil &&
-					current.StructureID == structureID {
+					current.StructureID == structureID && current.RoomID == roomID {
 					if scene != nil {
 						// Scene is SceneBoundStructure (validated above);
 						// propagate any error so a future invariant
@@ -324,7 +330,7 @@ func JoinHuddle(actorID ActorID, structureID StructureID, sceneID SceneID, now t
 			// Find or create the active huddle at this structure. By
 			// invariant there is at most one active huddle per structure,
 			// so the search returns the unique one or signals create.
-			huddleID, exists := findActiveHuddleAt(w, structureID)
+			huddleID, exists := findActiveHuddleIn(w, structureID, roomID)
 			var huddle *Huddle
 			huddleNew := false
 			if !exists {
@@ -333,6 +339,7 @@ func JoinHuddle(actorID ActorID, structureID StructureID, sceneID SceneID, now t
 					ID:          huddleID,
 					Members:     make(map[ActorID]struct{}),
 					StructureID: structureID,
+					RoomID:      roomID,
 					StartedAt:   now,
 					// A brand-new conversation until seedHuddleFromContinuity says
 					// otherwise — a same-clique re-formation overwrites this with the
@@ -346,7 +353,9 @@ func JoinHuddle(actorID ActorID, structureID StructureID, sceneID SceneID, now t
 				// window), carry the ring + loop state forward so the reconvening
 				// peers aren't re-greeted as strangers and a churned loop can't
 				// evade the sweep. A genuinely new arrival starts a fresh huddle.
-				seedHuddleFromContinuity(w, huddle, structureID, actorID, now)
+				if roomID == 0 {
+					seedHuddleFromContinuity(w, huddle, structureID, actorID, now)
+				}
 			} else {
 				huddle = w.Huddles[huddleID]
 			}
@@ -376,7 +385,7 @@ func JoinHuddle(actorID ActorID, structureID StructureID, sceneID SceneID, now t
 			// evade the sweep. Once a genuinely-new participant has joined, the huddle
 			// has diverged and further joins ARE progress. Runs after the joiner is
 			// added to Members (joinContinuesClique includes it in the check).
-			if !w.joinContinuesClique(huddle, structureID, actorID, now) {
+			if roomID != 0 || !w.joinContinuesClique(huddle, structureID, actorID, now) {
 				huddle.LastProgressAt = now
 				huddle.TurnsSinceProgress = 0
 			}
@@ -1044,8 +1053,14 @@ func concludeOrphanedAreaScenes(w *World, sceneIDs []SceneID) {
 //
 // Unexported by design.
 func findActiveHuddleAt(w *World, structureID StructureID) (HuddleID, bool) {
+	return findActiveHuddleIn(w, structureID, 0)
+}
+
+// findActiveHuddleIn is findActiveHuddleAt for one room's own conversation (Huddle.RoomID);
+// 0 is the building's.
+func findActiveHuddleIn(w *World, structureID StructureID, roomID RoomID) (HuddleID, bool) {
 	for id, h := range w.Huddles {
-		if h.StructureID == structureID && h.ConcludedAt == nil {
+		if h.StructureID == structureID && h.RoomID == roomID && h.ConcludedAt == nil {
 			return id, true
 		}
 	}

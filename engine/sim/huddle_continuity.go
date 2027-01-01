@@ -133,7 +133,7 @@ func (w *World) joinContinuesClique(huddle *Huddle, structureID StructureID, act
 // structureless huddles (their area scene is 1:1 with the huddle and is torn down,
 // so there is nothing to continue). World-goroutine only.
 func writeConversationCarryover(w *World, h *Huddle, now time.Time) {
-	if h == nil || h.StructureID == "" {
+	if h == nil || h.StructureID == "" || h.RoomID != 0 {
 		return
 	}
 	if w.carryoverByStructure == nil {

@@ -76,6 +76,7 @@ var night_watch_layer: CanvasLayer = null
 var subgame_window: CanvasLayer = null
 ## The chymist's tray (LLM-1702), a puzzle. See client/scripts/tray_panel.gd.
 var tray_layer: CanvasLayer = null
+var _tray_http: HTTPRequest = null
 ## The door popup (LLM-785): at the door of a house the player may not walk
 ## into, Knock or Leave.
 var door_panel_layer: CanvasLayer = null
@@ -852,6 +853,8 @@ func _build_ui() -> void:
     tray_layer.opened.connect(func(): _set_modal_blocker("tray", true))
     tray_layer.closed.connect(func(): _set_modal_blocker("tray", false))
     top_bar.menu.tray_pressed.connect(func(): subgame_window.bring("tray", "The Chymist's Tray", tray_layer.open))
+    _tray_http = HTTPRequest.new()
+    add_child(_tray_http)
 
     # Door popup (LLM-785) — at the door of a house the player may not walk
     # into: Knock or Leave. Modal tier, like the repair panel.
@@ -921,6 +924,7 @@ func _build_ui() -> void:
     interior_panel_layer.person_clicked.connect(_on_interior_person_clicked)
     interior_panel_layer.floor_tapped.connect(_on_interior_floor_tapped)
     interior_panel_layer.room_tapped.connect(_on_interior_room_tapped)
+    interior_panel_layer.tray_tapped.connect(func(): subgame_window.bring("tray", "The Chymist's Tray", tray_layer.open_with.bind(_at_the_tray)))
     interior_panel_layer.bed_tapped.connect(_on_interior_bed_tapped)
     interior_panel_layer.wake_tapped.connect(_on_wake_pressed)
     interior_panel_layer.dance_offered.connect(_on_dance_offered)
@@ -1602,7 +1606,7 @@ func _on_pc_me_completed(result: int, code: int, _headers: PackedStringArray, bo
     if top_bar != null:
         top_bar.menu.set_clothes_visible(_pc_exists)
         top_bar.menu.set_night_watch_visible(may_play_night_watch(data))
-        top_bar.menu.set_tray_visible("tray" in data.get("test_games", []))
+        top_bar.menu.set_tray_visible("tray" in data.get("test_games", []) and not bool(data.get("tray_in_store", false)))
     if interior_panel_layer != null:
         interior_panel_layer.behind_blanket = "tray" in data.get("test_games", [])
     if str(data.get("sprite_id", "")) != "":
@@ -2742,6 +2746,25 @@ func _on_interior_room_tapped(to: String) -> void:
         Auth.auth_headers(), HTTPClient.METHOD_POST, JSON.stringify({"room": to}))
     if err != OK:
         push_warning("/pc/go_room request failed: %s" % err)
+
+## What happened at the tray on the table in the store room (LLM-1702). The engine answers with
+## what is said to it. One after the other: the newest is the one that counts.
+func _at_the_tray(moment: String, begun: bool, answered: Callable) -> void:
+    if not Auth.is_authenticated():
+        return
+    _tray_http.cancel_request()
+    for c in _tray_http.request_completed.get_connections():
+        _tray_http.request_completed.disconnect(c["callable"])
+    _tray_http.request_completed.connect(func(_r, code, _h, body: PackedByteArray):
+        if Auth.check_response(code) and code == 200:
+            var json = JSON.parse_string(body.get_string_from_utf8())
+            if json is Dictionary:
+                answered.call(str(json.get("line", ""))), CONNECT_ONE_SHOT)
+    var err := _tray_http.request(Auth.api_base + "/api/village/pc/tray",
+        Auth.auth_headers(), HTTPClient.METHOD_POST, JSON.stringify({"moment": moment, "begun": begun}))
+    if err != OK:
+        push_warning("/pc/tray request failed: %s" % err)
+
 
 ## A tap on the bed of their room upstairs (LLM-801): the character goes to
 ## bed in it. The sleep overlay comes from the pc_sleep_started frame, as for

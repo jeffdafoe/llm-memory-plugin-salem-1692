@@ -24,6 +24,7 @@ const TESTS := [
     "_test_kept_for_each_player",
     "_test_an_old_file_does_no_harm",
     "_test_closing",
+    "_test_on_somebodys_table",
     "_test_everything_is_on_the_screen",
     "_test_the_menu_line",
 ]
@@ -315,6 +316,44 @@ func _test_closing() -> void:
     _check("the art is given back", [_panel.next_picture.texture == null, _panel.Board._art.size()], [true, 0])
     _panel.open()
     _check("and it opens again", [_panel.visible, _panel.next_picture.texture != null], [true, true])
+    _done()
+
+
+## Somebody whose tray it is says something to what happens at it (LLM-1702).
+func _test_on_somebodys_table() -> void:
+    await _start()
+    var heard := []
+    var tell := func(moment: String, begun: bool, answered: Callable) -> void:
+        heard.append([moment, begun])
+        answered.call("" if moment == "cracked" else "He says: %s." % moment)
+    _panel.close()
+    _check("from the menu nobody hears of it", heard, [])
+    _panel.open_with(tell)
+    await _settle()
+    _check("sat down", [heard, _panel.say_label.text], [[["sat", false]], "\"He says: sat.\""])
+    _tray().next = 0
+    await _press_cell(41)
+    _check("the next move has its own hint", _panel.say_label.text, _panel.SAY_FIRST if _tray().next < Tray.BLANK else _panel.say_label.text)
+    _panel.close()
+    _check("got up", heard[-1], ["rose", true])
+    _panel.open_with(tell)
+    _check("and back", heard[-1], ["sat", true])
+    _tray().bright.fill(1)
+    _tray().bright[42] = 0
+    _tray().next = Tray.BLANK
+    await _press_cell(42)
+    _check("a tale to a finished tray", [heard[-1], _panel.end_tale.visible, _panel.end_tale.text], [["done", true], true, "\"He says: done.\""])
+    await _press_on(_panel.end_button)
+    _check("not to the next one", [_panel.end_card.visible, _panel.end_tale.visible], [false, false])
+    for i in 4:
+        await _press_on(_panel.melt_button)
+    _check("nothing said, nothing shown", [heard[-1], _panel.end_card.visible, _panel.end_tale.visible], [["cracked", true], true, false])
+    var said := heard.size()
+    _panel.close()
+    _panel.open()
+    await _settle()
+    _panel.close()
+    _check("a tray that is over is not got up from, and the menu's again tells nobody", heard.size(), said)
     _done()
 
 
