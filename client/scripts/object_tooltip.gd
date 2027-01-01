@@ -7,6 +7,7 @@ extends CanvasLayer
 ## _unhandled_input, so hover detection must happen in _input.
 
 const ForestTree = preload("res://scripts/forest_tree.gd")
+const CornPlant = preload("res://scripts/corn_plant.gd")
 
 const COLOR_BG = Color(0.10, 0.08, 0.06, 0.92)
 const COLOR_BORDER = Color(0.45, 0.35, 0.22, 0.8)
@@ -245,6 +246,12 @@ func _show_tooltip(node: Node2D) -> void:
     # reveal a name-bearing tooltip for a bare, unowned wild bush.
     var asset: Dictionary = Catalog.assets.get(asset_id, {})
     var scenery: String = SCENERY_LABELS.get(str(asset.get("category", "")), "")
+    # Corn has no count to wait for: its look says how it stands (LLM-1705).
+    var corn: String = CornPlant.status(asset, str(node.get_meta("current_state", "")), world.village_season if world != null else "")
+    if corn != "":
+        scenery = CornPlant.NAME
+        _berry_label.text = corn
+        _berry_label.visible = true
     if display_name_meta != "":
         _name_label.text = display_name_meta
     elif scenery != "" and not is_editing:

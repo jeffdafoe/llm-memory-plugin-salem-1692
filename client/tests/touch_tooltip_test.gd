@@ -66,6 +66,7 @@ class Fish:
         return false
 var roaming_fish := Fish.new()
 var placed_npcs := {}
+var village_season := "winter"
 func compute_object_hit_rect(_child: Node2D, _sprite: Node2D) -> Rect2:
     return Rect2(100, 100, 200, 200)
 func is_dark(_at: Vector2) -> bool:
