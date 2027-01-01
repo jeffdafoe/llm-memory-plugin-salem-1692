@@ -90,6 +90,11 @@ func init() {
 		john.Goods.Set(sim.CiderKeg, 1)
 		s.Huddles = nil
 	})
+	scene("tavernkeeper_taps_his_last_keg", "LLM-1713: he is tapping the keg that Reuben has just brought, and Reuben still stands there. Twenty mugs are on their way, so nothing asks him for another keg (live: Hannah Boggs bought a second one in that minute).", "john", func(s *sim.Snapshot) {
+		john := s.Actors["john"]
+		john.InsideStructureID, s.Actors[ciderKeeperID].InsideStructureID = "tavern", "tavern"
+		john.ProductionItem, john.ProductionRemainingSeconds, john.ProductionTotalSeconds = "cider", 1700, 1800
+	})
 	scene("cider_keeper_has_a_keg_ordered", "LLM-1713: Reuben has sold John a keg. He reads that the packhorse takes it, with nothing to hand over.", ciderKeeperID, ordered)
 	scene("keeper_of_both_a_packhorse_and_an_ox_cart", "LLM-1713: one yard with both. Each load is named with what brings it.", ciderKeeperID, func(s *sim.Snapshot) {
 		ordered(s)
@@ -133,6 +138,7 @@ func TestGoldensKegs(t *testing.T) {
 		"tavernkeeper_orders_a_keg":                  {[]string{"To have it brought to your business by the packhorse", "a qty of 1, and coins alone (amount), 2 of them for the packhorse"}, []string{"ox cart", "carry it off yourself", "You carry all you can"}},
 		"tavernkeeper_has_a_keg_coming":              {[]string{"the packhorse brings it to the Tavern"}, []string{"## Restocking", "ox cart", "at 4 in the afternoon"}},
 		"tavernkeeper_has_a_keg_to_tap":              {[]string{"## Your trade"}, []string{"## Restocking"}},
+		"tavernkeeper_taps_his_last_keg":             {nil, []string{"## Restocking", "## Keeping up production", "pay_with_item with seller"}},
 		"cider_keeper_has_a_keg_ordered":             {[]string{"## The packhorse", "1 keg of cider for John Ellis, paid for: the packhorse takes it to the Tavern"}, []string{"ox cart", "## Orders to deliver"}},
 		"keeper_of_both_a_packhorse_and_an_ox_cart":  {[]string{"## The ox cart\n- 10 bundles of firewood for John Ellis, paid for: the cart takes it", "- 1 keg of cider for John Ellis, paid for: the packhorse takes it"}, nil},
 		"cider_keepers_daughter_leads_the_packhorse": {[]string{"## Your round with the packhorse", "You have just set down 1 keg of cider at the Tavern. The rest is for the Inn, and then you bring the horse home."}, []string{"oxen", "cart", "wood"}},

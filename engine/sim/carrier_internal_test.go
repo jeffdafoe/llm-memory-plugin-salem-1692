@@ -95,15 +95,17 @@ func TestKegIsDueWhenTheMugsRunLow(t *testing.T) {
 	for _, tc := range []struct {
 		kegs, mugs, coming, pct int
 		want                    bool
-	}{{0, 0, 0, 25, true}, {0, KegsRunLow, 0, 25, true}, {0, KegsRunLow + 1, 0, 25, false}, {1, 0, 0, 25, false}, {0, 0, 1, 25, false}, {0, 0, 0, 0, false}} {
+		making                  ItemKind
+	}{{0, 0, 0, 25, true, ""}, {0, KegsRunLow, 0, 25, true, ""}, {0, KegsRunLow + 1, 0, 25, false, ""}, {1, 0, 0, 25, false, ""}, {0, 0, 1, 25, false, ""}, {0, 0, 0, 0, false, ""},
+		{0, 4, 0, 25, false, CiderItemKind}, {0, 4, 0, 25, true, "stew"}} {
 		have := GoodsOf(map[ItemKind]int{CiderKeg: tc.kegs, CiderItemKind: tc.mugs})
-		if got := RestockDue(tapsKegs(), keg, have.Count, tc.coming, tc.pct, 2); got != tc.want {
+		if got := RestockDue(tapsKegs(), keg, have.Count, tc.making, tc.coming, tc.pct, 2); got != tc.want {
 			t.Errorf("%+v: due %v", tc, got)
 		}
 	}
 	// Everything else goes by the two batches as before.
 	have := GoodsOf(map[ItemKind]int{"flour": 3})
-	if !RestockDue(tapsKegs(), RestockEntry{Item: "flour", Max: 12}, have.Count, 0, 25, 4) || RestockDue(tapsKegs(), RestockEntry{Item: "flour", Max: 12}, have.Count, 1, 25, 4) {
+	if !RestockDue(tapsKegs(), RestockEntry{Item: "flour", Max: 12}, have.Count, "", 0, 25, 4) || RestockDue(tapsKegs(), RestockEntry{Item: "flour", Max: 12}, have.Count, "", 1, 25, 4) {
 		t.Error("flour no longer goes by its floor")
 	}
 }
