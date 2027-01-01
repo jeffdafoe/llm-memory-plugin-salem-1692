@@ -98,9 +98,13 @@ func _everybody_has_every_movement() -> void:
         _check("%s eats as long" % who, is_equal_approx(Art.length(who, "eat"), Watch.EAT_TIME), true)
     for move in ["steal", "loot", "push", "innocent"]:
         _has("raccoon", move)
-    for move in ["dig", "up", "brush"]:
+    for move in ["dig", "up"]:
         _has("groundhog", move)
-    _has("pot_tipped", "lies", ["south"])
+    _has("pot_tipped", "lies", ["south", "west"])
+    _has("heap", "lies", ["south"])
+    _has("apples_gone", "empty", ["south"])
+    for part in [["raccoon", "steal", Watch.STEAL_TIME], ["raccoon", "push", Watch.PUSH_TIME], ["groundhog", "dig", Watch.DIG_TIME], ["groundhog", "up", Watch.DIG_TIME]]:
+        _check("%s, %s takes as long as the rules" % [part[0], part[1]], absf(Art.length(part[0], part[1]) - part[2]) < 0.01, true)
     _has("crow", "fed")
     _has("dog", "run")
     for move in ["run", "back", "sit"]:

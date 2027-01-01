@@ -19,9 +19,10 @@ extends RefCounted
 ##
 ## The raccoon also has steal (he takes an apple out of a basket), loot (he walks off with
 ## it), push (something heavy, beside him) and innocent (afterwards). The groundhog has dig
-## (until only his tail shows), up (out of the ground again) and brush. Except loot they are
+## (until only his tail shows) and up (out of the ground again). Except loot they are
 ## painted from the side, so ask for "east" or "west": the side on which the basket or the
-## wall is. pot_tipped has lies, for "south".
+## wall is. pot_tipped has lies, for "south" and, pushed over from the right, for "west". heap
+## is the earth that the groundhog leaves (lies), apples_gone the boy's empty basket (empty).
 ##
 ## The corn, also "south" only: corn0 and corn1 have spring, summer and autumn, and each of
 ## these with _shakes (somebody is in it) and _gone. In winter there is one crib for all of

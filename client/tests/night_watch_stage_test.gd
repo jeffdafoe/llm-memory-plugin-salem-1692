@@ -33,6 +33,9 @@ const TESTS := [
     "_test_moses_pays",
     "_test_the_nearest_sheaf",
     "_test_stars_for_the_level",
+    "_test_a_raccoon_robs_the_boy",
+    "_test_a_raccoon_tips_the_pot",
+    "_test_a_groundhog_goes_under",
 ]
 
 var _checks := 0
@@ -97,6 +100,15 @@ func _play(s: Stage, seconds: float) -> void:
         s.advance(1.0 / 30.0)
 
 
+## One animal on this cell that nothing sends home.
+func _one(s: Stage, kind: String, x: int, y: int) -> Watch.Animal:
+    var a: Watch.Animal = s.watch._come_out(kind)
+    a.cell = _cell(s, x, y)
+    a.pos = s.watch.middle(a.cell)
+    a.wish = INF
+    return a
+
+
 ## A maze with all five kinds of pieces in it.
 func _build(s: Stage) -> void:
     for column in [[5, 1, 7], [9, 3, 9], [13, 1, 7], [17, 3, 9]]:
@@ -114,6 +126,7 @@ func _test_whole_watches_in_every_season() -> void:
     var seen := {}
     for look in [["spring", false], ["summer", false], ["autumn", false], ["winter", false], ["winter", true], ["", false]]:
         var s := _stage(look[0], look[1])
+        s.watch._waves = Watch.WATCHES["both" if look[1] or look[0] == "summer" else "short"]
         _build(s)
         var wrong := 0
         var unsorted := 0
@@ -145,7 +158,7 @@ func _test_whole_watches_in_every_season() -> void:
         _check("%s: the nearest is drawn last" % [look], unsorted, 0)
         _check("%s: something came" % [look], s.watch.wave > 3, true)
         s.free()
-    for what in ["rabbit/walk", "rabbit/eat", "rabbit/home", "buck/flee", "crow/walk", "buck/jump", "doe/walk", "dog/run", "duck/run", "duck/back",
+    for what in ["rabbit/walk", "rabbit/eat", "rabbit/home", "raccoon/walk", "groundhog/walk", "buck/flee", "crow/walk", "buck/jump", "doe/walk", "dog/run", "duck/run", "duck/back",
             "boy/throw", "boy/ready", "boy/idle", "boy_cold/throw", "kennel/out", "kennel_snow/home", "pot/smoke", "apple/fly", "acorn/falls", "bubble/corn", "puff/", "tree/"]:
         _check("%s has been drawn" % what, seen.has(what), true)
     _done()
@@ -531,6 +544,69 @@ func _test_the_nearest_sheaf() -> void:
     _check("it still shakes", [_corn(s, "summer_shakes").size(), _corn(s, "summer_gone").size()], [1, 0])
     s.clock += 0.1
     _check("and is gone", [_corn(s, "summer_shakes").size(), _corn(s, "summer_gone").size()], [0, 1])
+    s.free()
+    _done()
+
+
+## The raccoon steps up to the side where the basket is, and the boy has none left.
+func _test_a_raccoon_robs_the_boy() -> void:
+    for from in [[8, 5, "west"], [7, 4, "east"], [9, 4, "west"]]:
+        var s := _stage()
+        s.watch.place("apples", _cell(s, 8, 4))
+        var boy: Watch.Piece = s.watch.pieces[0]
+        boy.wait = INF
+        var a := _one(s, "raccoon", from[0], from[1])
+        _play(s, 0.1)
+        _play(s, 0.9)
+        var look: Stage.Picture = _all(s, "raccoon")[0]
+        _check("%s: he takes it" % [from], [look.move, look.mirrored], ["steal", from[2] == "west"])
+        _check("%s: the boy has his apples" % [from], [_all(s, "apples").size(), _all(s, "apples_gone").size()], [1, 0])
+        var beside := look.at.get_center().x - s._ground(boy.pos).x
+        _check("%s: beside the boy, not on him" % [from], beside > 15.0 if from[2] == "west" else beside < -15.0, true)
+        _play(s, 1.0)
+        _check("%s: then he has none" % [from], [_all(s, "apples").size(), _all(s, "apples_gone").size()], [0, 1])
+        _check("%s: and it walks off with one" % [from], _all(s, "raccoon")[0].move, "loot")
+        _check("%s: back on its way" % [from], s._place(a).distance_to(a.pos) < 0.3, true)
+        s.free()
+    _done()
+
+
+func _test_a_raccoon_tips_the_pot() -> void:
+    for from in [[7, 4, false], [9, 4, true], [8, 5, false]]:
+        var s := _stage()
+        s.watch.place("smoke", _cell(s, 8, 4))
+        _one(s, "raccoon", from[0], from[1])
+        _play(s, 0.5)
+        _check("%s: it smokes" % [from], [_all(s, "pot").size(), _all(s, "puff").is_empty()], [1, false])
+        _check("%s: he pushes" % [from], _all(s, "raccoon")[0].move, "push")
+        _play(s, 1.2)
+        _check("%s: it lies there without smoke" % [from], [_all(s, "pot").size(), _all(s, "pot_tipped").size(), _all(s, "puff").size()], [0, 1, 0])
+        _check("%s: on the side that he pushed it to" % [from], _all(s, "pot_tipped")[0].mirrored, from[2])
+        _check("%s: it was not him" % [from], _all(s, "raccoon")[0].move, "innocent")
+        s.watch.right(s.watch.pieces[0])
+        _check("%s: it can be set up" % [from], [_all(s, "pot").size(), _all(s, "pot_tipped").size()], [1, 0])
+        s.free()
+    _done()
+
+
+func _test_a_groundhog_goes_under() -> void:
+    var s := _stage()
+    for y in range(1, 9):
+        s.watch.place("fence", _cell(s, 8, y))
+    var a := _one(s, "groundhog", 7, 2)
+    _play(s, 1.0)
+    _check("it digs", [_all(s, "groundhog")[0].move, _all(s, "heap").size()], ["dig", 0])
+    _play(s, 1.2)
+    _check("nobody is to be seen", [a.trick, _all(s, "groundhog").size(), _all(s, "heap").size()], [Watch.Trick.UNDER, 0, 1])
+    _check("nor a shadow", s.shadows().any(func(h: Array) -> bool: return h[0].distance_to(s._ground(a.pos)) < 8.0), false)
+    _play(s, 1.2)
+    _check("it comes up, in its own heap", [_all(s, "groundhog")[0].move, _all(s, "heap").size()], ["up", 1])
+    _play(s, 2.0)
+    _check("and walks on", [_all(s, "groundhog")[0].move, _all(s, "heap").size()], ["walk", 2])
+    s.watch.place("fence", _cell(s, 7, 2))
+    _check("a piece on the heap", _all(s, "heap").size(), 1)
+    _play(s, Stage.HEAP_TIME)
+    _check("later the earth is flat again", _all(s, "heap").size(), 0)
     s.free()
     _done()
 

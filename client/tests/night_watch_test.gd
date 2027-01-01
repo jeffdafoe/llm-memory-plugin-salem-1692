@@ -12,6 +12,7 @@ const Watch = preload("res://scripts/night_watch.gd")
 const Why = Watch.Why
 const Run = Watch.Run
 const Ground = Watch.Ground
+const Trick = Watch.Trick
 
 const TESTS := [
     "_test_the_first_watch_is_for_beginners",
@@ -53,6 +54,17 @@ const TESTS := [
     "_test_duck_sits_down_in_front_of_somebody",
     "_test_sitting_duck_gets_up_when_sold",
     "_test_second_duck_and_louder_duck",
+    "_test_raccoon_takes_the_apples",
+    "_test_raccoon_plays_one_trick",
+    "_test_raccoon_that_is_startled_gets_nothing",
+    "_test_raccoon_and_a_piece_that_is_sold",
+    "_test_a_tipped_pot",
+    "_test_groundhog_goes_under_a_wall",
+    "_test_groundhog_finds_its_place",
+    "_test_groundhog_walks_where_digging_saves_little",
+    "_test_groundhog_under_the_ground_is_safe",
+    "_test_groundhog_that_is_startled_stays_on_this_side",
+    "_test_the_watches_of_other_days",
     "_test_acorns_pay_for_pieces",
     "_test_a_choice_at_the_start_and_pay_for_each_wave",
     "_test_waves_come_and_can_be_called",
@@ -514,11 +526,19 @@ func _test_building_and_selling_at_random() -> void:
     var dog_maps := 0
     var refused := 0
     var jumps := 0
-    for s in 6:
+    var tricks := {"stolen": 0, "tipped": 0, "up": 0}
+    for s in 8:
         var w := _watch(s)
+        if s % 2:
+            w._waves = Watch.WATCHES["both"]
+            # Something to dig under. What is built at random makes nobody go a long way round.
+            _two_walls(w)
         var rng := RandomNumberGenerator.new()
         rng.seed = 5000 + s
         var kinds: Array = Watch.PIECES.keys()
+        if s % 4 == 1:
+            # Among so many dogs, ducks and pots nobody gets to finish a tunnel.
+            kinds = ["fence", "apples"]
         var since := {}  # animal id: [last place, seconds there]
         for i in 2400:
             # It never ends: there is always corn, and always another wave.
@@ -527,6 +547,9 @@ func _test_building_and_selling_at_random() -> void:
                 w.wave = 5
             if w.may_send() and w.animals.size() < 12:
                 w.send_next()
+            # More raccoons and groundhogs than the waves bring in so short a time.
+            if s % 2 and i % 90 == 0:
+                w._come_out("raccoon" if i % 180 else "groundhog").wish = INF
             if i % 4 == 0:
                 var c := _cell(w, rng.randi_range(1, w.cols - 2), rng.randi_range(1, w.rows - 2))
                 if rng.randf() < 0.75 or w.pieces.is_empty():
@@ -546,13 +569,13 @@ func _test_building_and_selling_at_random() -> void:
                 if a.next >= 0:
                     at = a.next
                 var ways := w._map(false, a.jumps)
-                # Behind it as well: it may be sent back. In a jump it is not.
-                if ways[at] >= Watch.FAR or (ways[a.cell] >= Watch.FAR and not a.jumping):
+                # Behind it as well: it may be sent back. In a jump or under the ground it is not.
+                if ways[at] >= Watch.FAR or (ways[a.cell] >= Watch.FAR and not a.jumping and a.trick != Trick.UNDER):
                     bad["shut in"] += 1
                 if w.ground[a.cell] != Ground.OPEN or w.ground[at] != Ground.OPEN:
                     bad["on a piece"] += 1
                 var was: Array = since.get(a.id, [Vector2.INF, 0.0])
-                if was[0] == a.pos:
+                if was[0] == a.pos and a.trick == Trick.NONE:
                     was[1] += Watch.STEP
                 else:
                     was = [a.pos, 0.0]
@@ -579,6 +602,10 @@ func _test_building_and_selling_at_random() -> void:
         var events := w.take_events()
         ducks_sat += _count(events, "sit")
         jumps += _count(events, "jump")
+        for what: String in tricks:
+            tricks[what] += _count(events, what)
+    for what: String in tricks:
+        _check("at random — %s happened" % what, tricks[what] > 0, true)
     for what: String in bad:
         _check("at random — %s" % what, bad[what], 0)
     _check("at random — ducks did sit down", ducks_sat > 0, true)
@@ -1092,6 +1119,256 @@ func _test_second_duck_and_louder_duck() -> void:
     w.improve(p)
     _check("then there are two", p.runners.size(), 2)
     _check("and no more", w.may_improve(p), Why.BEST)
+    _done()
+
+
+# --- Raccoons and groundhogs -------------------------------------------------
+
+
+func _test_raccoon_takes_the_apples() -> void:
+    var w := _watch()
+    w.place("apples", _cell(w, 8, 4))
+    w.place("apples", _cell(w, 14, 4))
+    var boy: Watch.Piece = w.pieces[0]
+    var a := _animal(w, "raccoon")
+    a.wish = INF
+    if not _until(w, "it stands beside the boy", func() -> bool: return a.trick == Trick.STEAL):
+        return
+    var at := a.pos
+    _check("the first boy it comes past", a.prey, boy)
+    _step_for(w, Watch.STEAL_TIME - 0.2)
+    _check("it stands still for it", a.pos, at)
+    _check("he has apples until then", boy.robbed, 0.0)
+    _step_for(w, 0.3)
+    _check("then he has none, and it has one", [boy.robbed > 0.0, a.loot, a.trick], [true, true, Trick.NONE])
+    w.take_events()
+    var thrown := 0
+    for i in roundi((Watch.ROBBED_TIME - 0.3) / Watch.STEP):
+        w.step()
+        for e in w.take_events():
+            if e["what"] == "throw" and e["pos"] == boy.pos:
+                thrown += 1
+    _check("he throws nothing", thrown, 0)
+    a.gone = true
+    w._clear_gone()
+    _animal_at(w, "rabbit", 8, 5)
+    _step_for(w, 1.0)
+    _check("later he throws again", _count(w.take_events(), "throw") > 0, true)
+    _done()
+
+
+func _test_raccoon_plays_one_trick() -> void:
+    var w := _watch()
+    for x in [6, 10, 14]:
+        w.place("smoke", _cell(w, x, 4))
+    var a := _animal(w, "raccoon")
+    _time_out(w, a)
+    var events := w.take_events()
+    _check("one pot, and then the corn", [_count(events, "push"), _count(events, "tipped"), _count(events, "ate")], [1, 1, 1])
+    var tipped: Array = events.filter(func(e: Dictionary) -> bool: return e["what"] == "tipped")
+    _check("the first one", tipped.map(func(e: Dictionary) -> Vector2: return e["pos"]), [w.pieces[0].pos])
+    # Two that come together do not both go for the same one.
+    w = _watch()
+    w.place("apples", _cell(w, 8, 4))
+    w.place("apples", _cell(w, 12, 4))
+    for i in 2:
+        _animal(w, "raccoon").wish = INF
+    _step_for(w, 14.0)
+    _check("each has its own", _count(w.take_events(), "stolen"), 2)
+    _done()
+
+
+func _test_raccoon_that_is_startled_gets_nothing() -> void:
+    for kind in ["apples", "smoke"]:
+        var w := _watch()
+        w.place(kind, _cell(w, 8, 4))
+        var a := _animal(w, "raccoon")
+        a.wish = INF
+        if not _until(w, "it is at it", func() -> bool: return a.trick != Trick.NONE):
+            return
+        _step_for(w, 1.0)
+        w._startle(a, 1.0)
+        _check("it runs", [a.trick, a.scare_left > 0.0], [Trick.NONE, true])
+        _time_out(w, a)
+        var p: Watch.Piece = w.pieces[0]
+        _check("no harm is done, and there is no second try", [p.robbed, p.tipped, a.loot, a.fed], [0.0, false, false, true])
+    _done()
+
+
+func _test_raccoon_and_a_piece_that_is_sold() -> void:
+    for kind in ["apples", "smoke"]:
+        var w := _watch()
+        w.place(kind, _cell(w, 8, 4))
+        var a := _animal(w, "raccoon")
+        a.wish = INF
+        if not _until(w, "it is at it", func() -> bool: return a.trick != Trick.NONE):
+            return
+        w.sell(w.pieces[0])
+        _time_out(w, a)
+        _check("it goes on with empty hands", [a.loot, a.fed, _count(w.take_events(), "stolen")], [false, true, 0])
+    _done()
+
+
+func _test_a_tipped_pot() -> void:
+    var w := _watch()
+    w.place("smoke", _cell(w, 8, 4))
+    var p: Watch.Piece = w.pieces[0]
+    _check("one that stands cannot be set up", w.right(p), false)
+    p.tipped = true
+    var a := _animal_at(w, "rabbit", 8, 5)
+    w.step()
+    _check("no smoke comes out of it", a.slow, 1.0)
+    var acorns := w.acorns
+    _check("the player sets it up", [w.right(p), p.tipped, w.acorns], [true, false, acorns])
+    w.step()
+    _check("and it smokes", a.slow < 1.0, true)
+    # Otherwise it lies there until the field is empty.
+    p.tipped = true
+    w.step()
+    _check("not by itself", p.tipped, true)
+    a.gone = true
+    w.step()
+    w.step()
+    _check("until all are gone", p.tipped, false)
+    _done()
+
+
+## Two walls with their gaps at opposite ends: a long way for who walks it.
+func _two_walls(w: Watch, kind := "fence", thick := 1) -> void:
+    for y in range(1, w.rows - 1):
+        for i in thick:
+            if y != 1:
+                w.place(kind, _cell(w, 8 - i, y))
+            if y != 9:
+                w.place(kind, _cell(w, 10 + i, y))
+
+
+func _test_groundhog_goes_under_a_wall() -> void:
+    for thick in [1, 2]:
+        var w := _watch()
+        _two_walls(w, "fence", thick)
+        var walker := _animal(w, "groundhog")
+        walker.digs = false
+        var round_it := _time_out(w, walker)
+        w.take_events()
+        var set_out := w.clock
+        var a := _animal(w, "groundhog")
+        if not _until(w, "it digs", func() -> bool: return a.trick == Trick.DIG):
+            return
+        var at := a.pos
+        var to := a.next
+        _check("it comes up beyond the wall", w.middle(to) - at, Vector2(thick + 1, 0))
+        _check("nothing is built where it comes up", w.may_place("fence", to), Why.ANIMAL)
+        _step_for(w, Watch.DIG_TIME - 0.1)
+        _check("it digs on the spot", a.pos, at)
+        _until(w, "it is under the ground", func() -> bool: return a.trick == Trick.UNDER)
+        _until(w, "it comes up", func() -> bool: return a.trick == Trick.UP)
+        _check("there", [a.pos, a.cell, a.next], [w.middle(to), to, -1])
+        _time_out(w, a)
+        var events := w.take_events()
+        _check("once, and it gets to the corn", [_count(events, "dig"), _count(events, "up"), a.fed], [1, 1, true])
+        _check("sooner than on foot", w.clock - set_out < round_it, true)
+    _done()
+
+
+## Where the way does not lead along the wall it goes there by itself.
+func _test_groundhog_finds_its_place() -> void:
+    var w := _watch()
+    for y in range(1, w.rows - 1):
+        if y != 1:
+            w.place("fence", _cell(w, 6, y))
+        if y != 9:
+            w.place("fence", _cell(w, 11, y))
+    var a := _animal(w, "groundhog")
+    a.wish = INF
+    _time_out(w, a)
+    var digs: Array = w.take_events().filter(func(e: Dictionary) -> bool: return e["what"] == "dig")
+    _check("one tunnel", digs.size(), 1)
+    _check("right at a wall", digs.size() == 1 and (is_equal_approx(digs[0]["pos"].x, 5.5) or is_equal_approx(digs[0]["pos"].x, 10.5)), true)
+    # Not into the corn, and not where the other side has no way on.
+    w = _watch()
+    for y in range(1, w.rows - 1):
+        if y != 1:
+            w.place("fence", _cell(w, 20, y))
+    _time_out(w, _animal(w, "groundhog", 6))
+    _check("not under the last wall before the corn", _count(w.take_events(), "dig"), 0)
+    _done()
+
+
+func _test_groundhog_walks_where_digging_saves_little() -> void:
+    # A wall of three, one with its gap close by, and no wall.
+    var w := _watch()
+    _two_walls(w, "fence", 3)
+    _time_out(w, _animal(w, "groundhog"))
+    _check("three are too thick", _count(w.take_events(), "dig"), 0)
+    w = _watch()
+    for y in range(4, 7):
+        w.place("fence", _cell(w, 8, y))
+    _time_out(w, _animal(w, "groundhog"))
+    _check("a few steps round it", _count(w.take_events(), "dig"), 0)
+    w = _watch()
+    _two_walls(w)
+    _time_out(w, _animal(w, "rabbit"))
+    _check("a rabbit does not dig", _count(w.take_events(), "dig"), 0)
+    _done()
+
+
+func _test_groundhog_under_the_ground_is_safe() -> void:
+    var w := _watch()
+    _two_walls(w)
+    var a := _animal(w, "groundhog")
+    a.wish = 500.0
+    if not _until(w, "it digs", func() -> bool: return a.trick == Trick.DIG):
+        return
+    w.place("apples", _cell(w, 12, 8))
+    w.place("dog", _cell(w, 14, 5))
+    _until(w, "it is under the ground", func() -> bool: return a.trick == Trick.UNDER)
+    # Whoever threw before that throws in vain.
+    var wish := a.wish
+    w._startle(a, 50.0)
+    w.take_events()
+    while a.trick == Trick.UNDER:
+        w.step()
+    _check("nothing reaches it", a.wish, wish)
+    _check("and nobody throws", _count(w.take_events(), "throw"), 0)
+    _check("nor did it run", a.scare_left, 0.0)
+    _check("no apple is counted for it", a.coming, 0.0)
+    _until(w, "the boy sees it again", func() -> bool: return a.coming > 0.0)
+    _done()
+
+
+func _test_groundhog_that_is_startled_stays_on_this_side() -> void:
+    var w := _watch()
+    _two_walls(w)
+    var a := _animal(w, "groundhog")
+    a.wish = INF
+    if not _until(w, "it digs", func() -> bool: return a.trick == Trick.DIG):
+        return
+    var cell := a.cell
+    _step_for(w, 1.0)
+    w._startle(a, 1.0)
+    _check("it is where it was", [a.cell, a.next, a.trick], [cell, -1, Trick.NONE])
+    w.step()
+    _check("and runs", a.scare_left > 0.0, true)
+    w.take_events()
+    _time_out(w, a)
+    _check("then it walks round", [_count(w.take_events(), "dig"), a.fed], [0, true])
+    _done()
+
+
+## On another day other animals come, but it is the same watch.
+func _test_the_watches_of_other_days() -> void:
+    var usual: Array = Watch.WATCHES["short"]
+    for name: String in ["raccoons", "groundhogs", "both"]:
+        var waves: Array = Watch.WATCHES[name]
+        _check("%s — as many waves" % name, waves.size(), usual.size())
+        for i in mini(3, waves.size()):
+            _check("%s — wave %d is the usual one" % [name, i + 1], waves[i], usual[i])
+        for i in waves.size():
+            _check("%s — wave %d comes as quickly" % [name, i + 1], waves[i].all(func(g: Array) -> bool: return g[2] == usual[i][0][2]), true)
+        var w := _play_short(_maze_plan(), 1, name)
+        print("[night_watch_test] %s: wave %d, %d sheaves" % [name, w.wave, w.sheaves])
+        _check("%s — a plain maze wins" % name, w.state, Watch.State.WON)
     _done()
 
 

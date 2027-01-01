@@ -23,7 +23,7 @@ import os
 import numpy as np
 from PIL import Image, ImageOps
 
-from nightpack import CLIENT, DENSITY, LARGEST, PAINTINGS, WIDTH, place
+from nightpack import CLIENT, DENSITY, LARGEST, PAINTINGS, WIDTH, place, twice
 
 SHEET = "assets/night-watch/more-animals.webp"
 TABLE = "scripts/night_watch_more_cells.gd"
@@ -76,11 +76,12 @@ CAST = {
     "groundhog": {
         **animal("groundhog", 96, 80),
         "dig": every_way(steps("groundhog-digs", [0, 1, 0, 1, 1, 2, 3], [350, 200, 150, 200, 200, 350, 450])),
-        "up": every_way(steps("groundhog-digs", [4, 5, 6, 7], [300, 250, 1000, 250])),
-        "brush": every_way(steps("groundhog-digs", [8], 600)),
+        "up": every_way(steps("groundhog-digs", [4, 5, 6, 7, 8], [200, 200, 800, 200, 500])),
     },
+    "heap": {"lies": {"south": steps("groundhog-digs", ["4 heap"], 1000)}},
     # What is left of the smoke pot
-    "pot_tipped": {"lies": {"south": steps("pot-tipped", [0], 1000)}},
+    "pot_tipped": {"lies": {way: steps("pot-tipped", [0], 1000) for way in ("south", "east")}},
+    "apples_gone": {"empty": {"south": steps("basket", [0], 1000)}},
 }
 
 HEADER = '''class_name NightWatchMoreCells
@@ -118,6 +119,24 @@ def squares(name):
     return out
 
 
+def basket():
+    """The basket beside the boy when somebody has taken his apples: the cider mill's, empty.
+    It stands where yard.py's apples() has the full one."""
+    im = Image.open(os.path.join(CLIENT, "assets", "structures", "cider-basket.png")).convert("RGBA").crop((0, 0, 30, 30))
+    a = np.array(im)
+    a[a[..., 3] <= 200] = 0                                  # its shadow is drawn by the game
+    return twice(Image.fromarray(a, "RGBA")), 15, 24
+
+
+def no_crumbs(im):
+    """Only the largest thing in the picture: the heap without what flies over it."""
+    a = np.array(im)
+    rows = (a[..., 3] > 60).sum(1)
+    top = max(y for y in range(len(rows)) if rows[y] < 0.3 * rows.max() and rows[y:].argmax() > 0) + 1
+    a[:top - 3] = 0
+    return Image.fromarray(a, "RGBA")
+
+
 def cut(im, mid, ground):
     """Without its empty edges, in whole px of the drawings."""
     x0, y0, x1, y1 = im.getbbox()
@@ -127,14 +146,17 @@ def cut(im, mid, ground):
 
 def pack():
     sheets = {name: squares(name) for name in SHEETS}
+    sheets["basket"] = [basket()]
+    im, mid, ground = sheets["groundhog-digs"][4]
+    heap = (no_crumbs(im), mid, ground)
     pictures, cells, index, frames = {}, [], {}, {}
     for who, moves in CAST.items():
         for move, facings in moves.items():
             for facing, got in facings.items():
                 row = []
                 for sheet, square, ms in got:
-                    mirrored = isinstance(square, str)
-                    im, mid, ground = sheets[sheet][int(square[:-1]) if mirrored else square]
+                    mirrored = isinstance(square, str) and square.endswith("m")
+                    im, mid, ground = heap if square == "4 heap" else sheets[sheet][int(square[:-1]) if mirrored else square]
                     im, left, top = cut(ImageOps.mirror(im) if mirrored else im, mid, ground)
                     key = (im.tobytes(), (im.width // DENSITY, im.height // DENSITY))
                     pictures[key] = im

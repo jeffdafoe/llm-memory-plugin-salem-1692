@@ -66,6 +66,20 @@ const SIT_TIME := 3.0
 const SIT_NEAREST := 3
 const SIT_FARTHEST := 8
 
+## The raccoon plays one trick and the groundhog digs once (night_watch_art.gd has the
+## movements, and they take as long). Both stand still for it, so others can aim at them.
+const STEAL_TIME := 1.7
+const PUSH_TIME := 1.5
+const PROUD_TIME := 0.8  # afterwards it looks as if nothing had happened
+const DIG_TIME := 1.9  # into the ground, and as long to come out of it
+const UNDER_SPEED := 2.0  # cells a second
+## A boy whose apples are gone has to fetch new ones for so long.
+const ROBBED_TIME := 8.0
+## The groundhog goes under walls of so many pieces at the most, and only where that saves
+## it so much of the way: on its map a tunnel costs that much more than the cells it crosses.
+const DIG_UNDER := 2
+const DIG_SAVES := 6 * STRAIGHT
+
 const VERSION := 3
 const MOST := 1e9  # no number of a saved watch is larger; far larger ones do not fit an int
 
@@ -74,6 +88,9 @@ enum State { ON, WON, LOST }
 ## Why a piece cannot go somewhere, or be made better.
 enum Why { OK, OVER, UNKNOWN, GROUND, TAKEN, ACORNS, ANIMAL, CLOSES, BEST, SHUTS_IN }
 enum Run { REST, OUT, GO_SIT, SIT, BACK }
+## What a raccoon or a groundhog is at, when it is not walking. UNDER the ground nothing
+## reaches it.
+enum Trick { NONE, STEAL, PUSH, PROUD, DIG, UNDER, UP }
 
 ## The grounds. "#" is woods, corn or a tree: nobody walks or builds there.
 ## "w" is where the animals come out of the woods, "c" where they reach the corn.
@@ -93,11 +110,15 @@ const FIELDS := {
     ],
 }
 
-## speed is cells a second, pays is acorns, size is what the duck goes by.
+## speed is cells a second, pays is acorns, size is what the duck goes by. robs: on its way it
+## takes the apples of the first boy it comes past, or pushes over the first smoke pot. digs:
+## once it goes under a wall that would make it walk a long way round.
 const ANIMALS := {
-    "rabbit": {"wish": 10.0, "speed": 2.0, "size": 1, "pays": 1, "flies": false, "jumps": false},
-    "crow": {"wish": 9.0, "speed": 1.7, "size": 1, "pays": 2, "flies": true, "jumps": false},
-    "deer": {"wish": 32.0, "speed": 1.3, "size": 3, "pays": 4, "flies": false, "jumps": true},
+    "rabbit": {"wish": 10.0, "speed": 2.0, "size": 1, "pays": 1, "flies": false, "jumps": false, "robs": false, "digs": false},
+    "crow": {"wish": 9.0, "speed": 1.7, "size": 1, "pays": 2, "flies": true, "jumps": false, "robs": false, "digs": false},
+    "deer": {"wish": 32.0, "speed": 1.3, "size": 3, "pays": 4, "flies": false, "jumps": true, "robs": false, "digs": false},
+    "raccoon": {"wish": 20.0, "speed": 1.6, "size": 2, "pays": 3, "flies": false, "jumps": false, "robs": true, "digs": false},
+    "groundhog": {"wish": 34.0, "speed": 1.1, "size": 2, "pays": 4, "flies": false, "jumps": false, "robs": false, "digs": true},
 }
 
 ## The pieces, with one row for each level. A thrower costs much more than a fence and
@@ -171,6 +192,61 @@ const WATCHES := {
         [["deer", 10, 0.64]],
         [["deer", 6, 0.6], ["rabbit", 15, 0.6], ["crow", 8, 0.6]],
     ],
+    # The same watch on other days: from the fourth wave on, raccoons or groundhogs or both
+    # are there in place of some of the rabbits and deer. Each should be about as hard as the
+    # usual one. Measure that with whole games and a slow builder, and with a WISH_GROWTH of
+    # 1.16: at 1.12 a good plan holds them all, and one sees no difference.
+    "raccoons": [
+        [["rabbit", 5, 1.2]],
+        [["rabbit", 9, 1.16]],
+        [["crow", 5, 1.11]],
+        [["raccoon", 3, 1.07]],
+        [["rabbit", 14, 1.03]],
+        [["raccoon", 2, 0.99], ["deer", 3, 0.99]],
+        [["crow", 9, 0.94]],
+        [["rabbit", 10, 0.9], ["raccoon", 4, 0.9]],
+        [["deer", 4, 0.86], ["raccoon", 4, 0.86]],
+        [["raccoon", 3, 0.81], ["rabbit", 16, 0.81]],
+        [["crow", 14, 0.77]],
+        [["deer", 4, 0.73], ["raccoon", 4, 0.73], ["crow", 5, 0.73]],
+        [["raccoon", 4, 0.69], ["rabbit", 20, 0.69]],
+        [["deer", 6, 0.64], ["raccoon", 6, 0.64]],
+        [["raccoon", 5, 0.6], ["deer", 4, 0.6], ["rabbit", 11, 0.6], ["crow", 8, 0.6]],
+    ],
+    "groundhogs": [
+        [["rabbit", 5, 1.2]],
+        [["rabbit", 9, 1.16]],
+        [["crow", 5, 1.11]],
+        [["groundhog", 2, 1.07]],
+        [["rabbit", 14, 1.03]],
+        [["groundhog", 2, 0.99], ["deer", 3, 0.99]],
+        [["crow", 9, 0.94]],
+        [["groundhog", 3, 0.9], ["rabbit", 12, 0.9]],
+        [["deer", 4, 0.86], ["groundhog", 3, 0.86]],
+        [["groundhog", 2, 0.81], ["rabbit", 16, 0.81]],
+        [["crow", 14, 0.77]],
+        [["groundhog", 4, 0.73], ["deer", 3, 0.73], ["crow", 5, 0.73]],
+        [["groundhog", 3, 0.69], ["rabbit", 20, 0.69]],
+        [["deer", 6, 0.64], ["groundhog", 4, 0.64]],
+        [["groundhog", 4, 0.6], ["deer", 3, 0.6], ["rabbit", 13, 0.6], ["crow", 8, 0.6]],
+    ],
+    "both": [
+        [["rabbit", 5, 1.2]],
+        [["rabbit", 9, 1.16]],
+        [["crow", 5, 1.11]],
+        [["raccoon", 3, 1.07]],
+        [["rabbit", 14, 1.03]],
+        [["groundhog", 2, 0.99], ["deer", 3, 0.99]],
+        [["crow", 9, 0.94]],
+        [["rabbit", 10, 0.9], ["raccoon", 4, 0.9]],
+        [["deer", 4, 0.86], ["groundhog", 3, 0.86]],
+        [["raccoon", 3, 0.81], ["rabbit", 16, 0.81]],
+        [["crow", 14, 0.77]],
+        [["groundhog", 3, 0.73], ["raccoon", 4, 0.73], ["crow", 5, 0.73]],
+        [["raccoon", 4, 0.69], ["rabbit", 20, 0.69]],
+        [["deer", 5, 0.64], ["groundhog", 4, 0.64]],
+        [["raccoon", 4, 0.6], ["groundhog", 3, 0.6], ["rabbit", 12, 0.6], ["crow", 8, 0.6]],
+    ],
 }
 
 ## Straight neighbours first: of two ways of the same length an animal takes the
@@ -200,6 +276,12 @@ class Animal:
     var coming := 0.0  # what the apples in the air for it will take away
     var gone := false  # out of the game: sent home, or it has eaten
     var fed := false  # it got to the corn
+    var robs := false
+    var digs := false
+    var trick := Trick.NONE
+    var trick_left := 0.0  # seconds of this part of it
+    var prey: Piece = null  # whose apples, or which pot
+    var loot := false  # it walks on with an apple
 
 
 class Piece:
@@ -211,6 +293,8 @@ class Piece:
     var level := 0  # 0 is the first
     var wait := 0.0
     var runners: Array[Runner] = []
+    var robbed := 0.0  # seconds until a boy has apples again
+    var tipped := false  # a smoke pot on its side
 
 
 ## A dog or a duck. The dog runs through the maze like everybody who walks, the duck
@@ -340,7 +424,8 @@ func waves_total() -> int:
 
 
 ## Everything that happened since the last call, in order: dictionaries with "what"
-## ("wave", "throw", "land", "home", "ate", "jump", "chase", "sit", "pay", "over") and "pos".
+## ("wave", "throw", "land", "home", "ate", "jump", "chase", "sit", "pay", "over", "steal",
+## "stolen", "push", "tipped", "dig", "under", "up") and "pos".
 func take_events() -> Array[Dictionary]:
     var out := _events
     _events = []
@@ -423,6 +508,15 @@ func sell(p: Piece) -> bool:
     return true
 
 
+## Sets a smoke pot up again that a raccoon has pushed over. It costs nothing. False when
+## it stands.
+func right(p: Piece) -> bool:
+    if state != State.ON or not pieces.has(p) or not p.tipped:
+        return false
+    p.tipped = false
+    return true
+
+
 ## Whether the next wave can be called: the last one is out of the woods, and there
 ## is another.
 func may_send() -> bool:
@@ -464,6 +558,7 @@ func step() -> void:
         a.scare_left = maxf(0.0, a.scare_left - STEP)
         a.scare_again = maxf(0.0, a.scare_again - STEP)
     for p in pieces:
+        p.robbed = maxf(0.0, p.robbed - STEP)
         match p.kind:
             "fence":
                 pass
@@ -480,6 +575,8 @@ func step() -> void:
             continue
         if a.flies:
             _fly(a)
+        elif a.trick != Trick.NONE:
+            _play_trick(a)
         else:
             _walk(a)
     _clear_gone()
@@ -506,8 +603,11 @@ func _tell(what: String, pos: Vector2, more := {}) -> void:
 # --- Waves -------------------------------------------------------------------
 
 
-## Once for each wave.
+## Once for each wave. Whatever the raccoons did is put right as well.
 func _pay() -> void:
+    for p in pieces:
+        p.tipped = false
+        p.robbed = 0.0
     if _owed == 0:
         return
     acorns += _owed
@@ -555,6 +655,8 @@ func _come_out(kind: String) -> Animal:
     a.wish = a.full_wish
     a.flies = about["flies"]
     a.jumps = about["jumps"]
+    a.robs = about["robs"]
+    a.digs = about["digs"]
     a.cell = woods[_rng.randi_range(0, woods.size() - 1)]
     a.pos = middle(a.cell)
     a.land = middle(corn[_rng.randi_range(0, corn.size() - 1)])
@@ -577,8 +679,9 @@ func _clear_gone() -> void:
 
 ## The steps out of a cell as [cell, cost, cell, cost, …]. A step across a corner needs
 ## both cells beside it free, so a slanting row of pieces is a wall. A jump goes straight
-## over one piece into a free cell; trees and the sitting duck are not jumped.
-func _steps_from(cell: int, jumps: bool) -> PackedInt32Array:
+## over one piece into a free cell; trees and the sitting duck are not jumped. A tunnel
+## goes straight under one piece or more, but not into the corn.
+func _steps_from(cell: int, jumps: bool, digs := false) -> PackedInt32Array:
     var out := PackedInt32Array()
     var x := cell % cols
     @warning_ignore("integer_division")
@@ -590,6 +693,15 @@ func _steps_from(cell: int, jumps: bool) -> PackedInt32Array:
             if jumps and k < 4 and _is(nx, ny, Ground.PIECE) and _is(nx + DX[k], ny + DY[k], Ground.OPEN):
                 out.append((ny + DY[k]) * cols + nx + DX[k])
                 out.append(JUMP)
+            if digs and k < 4:
+                var thick := 0
+                while thick < DIG_UNDER and _is(nx + DX[k] * thick, ny + DY[k] * thick, Ground.PIECE):
+                    thick += 1
+                var to := (ny + DY[k] * thick) * cols + nx + DX[k] * thick
+                # The maps are made from the corn outward, so this holds for both ends.
+                if thick > 0 and _is(nx + DX[k] * thick, ny + DY[k] * thick, Ground.OPEN) and not corn.has(to) and not corn.has(cell):
+                    out.append(to)
+                    out.append(DIG_SAVES + (thick + 1) * STRAIGHT)
             continue
         if k < 4:
             out.append(ny * cols + nx)
@@ -605,15 +717,15 @@ func _is(x: int, y: int, what: Ground) -> bool:
 
 
 ## How far every cell is from the nearest of `goals`; FAR where there is no way.
-## Dijkstra with a ring of buckets: a step costs JUMP at the most, so what is found
-## at distance d always lands in another bucket than the one being read.
+## Dijkstra with a ring of buckets: a step costs JUMP, or the longest tunnel, at the most, so
+## what is found at distance d always lands in another bucket than the one being read.
 ## No way leads through a cell of `shun`.
-func _distances(goals: Array[int], jumps: bool, shun: Array[int] = []) -> PackedInt32Array:
+func _distances(goals: Array[int], jumps: bool, shun: Array[int] = [], digs := false) -> PackedInt32Array:
     var dist := PackedInt32Array()
     dist.resize(ground.size())
     dist.fill(FAR)
     var ring: Array[Array] = []
-    for i in JUMP + 1:
+    for i in (DIG_SAVES + (DIG_UNDER + 1) * STRAIGHT if digs else JUMP) + 1:
         ring.append([])
     var waiting := 0
     for c in goals:
@@ -627,7 +739,7 @@ func _distances(goals: Array[int], jumps: bool, shun: Array[int] = []) -> Packed
             waiting -= 1
             if dist[c] != d:
                 continue  # a shorter way was found since
-            var steps := _steps_from(c, jumps)
+            var steps := _steps_from(c, jumps, digs)
             for i in range(0, steps.size(), 2):
                 var to := steps[i]
                 var far := d + steps[i + 1]
@@ -654,9 +766,16 @@ func _map(to_woods: bool, jumps: bool) -> PackedInt32Array:
     return _maps[i]
 
 
+## How far each cell is from the corn for a groundhog that has not dug yet.
+func _dig_map() -> PackedInt32Array:
+    if _maps[4].is_empty():
+        _maps[4] = _distances(corn, false, [], true)
+    return _maps[4]
+
+
 ## The ground has changed: the maps are made anew.
 func _forget_maps() -> void:
-    _maps = [PackedInt32Array(), PackedInt32Array(), PackedInt32Array(), PackedInt32Array()]
+    _maps = [PackedInt32Array(), PackedInt32Array(), PackedInt32Array(), PackedInt32Array(), PackedInt32Array()]
     _ways_to = {}
 
 
@@ -731,11 +850,12 @@ func _is_closed(walk: PackedInt32Array) -> bool:
     for a in animals:
         if a.flies or a.gone:
             continue
-        # Where it goes, and where it comes from: a fright sends it back there.
+        # Where it goes, and where it comes from: a fright sends it back there. Not from a jump,
+        # nor from under the ground.
         var needs: Array[int] = []
         if a.next >= 0:
             needs.append(a.next)
-        if not a.jumping:
+        if not a.jumping and a.trick != Trick.UNDER:
             needs.append(a.cell)
         for at in needs:
             if walk[at] < FAR:
@@ -780,7 +900,7 @@ func way_left(a: Animal) -> float:
     if a.flies:
         return a.pos.distance_to(a.land)
     var at := a.cell
-    if a.next >= 0:
+    if a.next >= 0 and a.trick != Trick.DIG:
         at = a.next
     return _map(false, a.jumps)[at] / float(STRAIGHT) + a.pos.distance_to(middle(at))
 
@@ -796,8 +916,10 @@ func _walk(a: Animal) -> void:
     var go := speed * STEP
     while go > 0.0:
         if a.next < 0:
+            if _begin_trick(a):
+                return
             _choose_step(a)
-            if a.next < 0:
+            if a.next < 0 or a.trick != Trick.NONE:
                 return
         var to := middle(a.next)
         var rest := a.pos.distance_to(to)
@@ -818,20 +940,108 @@ func _walk(a: Animal) -> void:
 
 ## The next cell on the way to the corn, or back to the woods while it is chased.
 ## Chased to the edge of the woods it stands there, and also where no way leads back.
+## A groundhog looks for the best place for its tunnel from the start, and digs when it is there.
 func _choose_step(a: Animal) -> void:
-    var map := _map(a.scare_left > 0.0, a.jumps)
+    var digs := a.digs and a.scare_left <= 0.0
+    var map := _dig_map() if digs else _map(a.scare_left > 0.0, a.jumps)
     if map[a.cell] == 0:
         return
-    var steps := _steps_from(a.cell, a.jumps)
+    var steps := _steps_from(a.cell, a.jumps, digs)
     var best := FAR
+    var cost := 0
     for i in range(0, steps.size(), 2):
         var far := map[steps[i]] + steps[i + 1]
         if far < best:
             best = far
             a.next = steps[i]
-            a.jumping = steps[i + 1] == JUMP
+            cost = steps[i + 1]
+    a.jumping = cost == JUMP
+    if cost > DIG_SAVES:
+        # Nothing is built at the other end from now on, and it has a way to the corn.
+        a.digs = false
+        a.trick = Trick.DIG
+        a.trick_left = DIG_TIME
+        _tell("dig", a.pos, {"id": a.id})
     if a.jumping:
         _tell("jump", a.pos, {"id": a.id})
+
+
+## In the middle of a cell: is there something for a raccoon to do? It does it once, and not
+## while it is chased.
+func _begin_trick(a: Animal) -> bool:
+    if a.scare_left > 0.0:
+        return false
+    if a.robs:
+        var p := _tempts(a)
+        if p == null:
+            return false
+        a.robs = false
+        a.prey = p
+        a.trick = Trick.STEAL if p.kind == "apples" else Trick.PUSH
+        a.trick_left = STEAL_TIME if p.kind == "apples" else PUSH_TIME
+        _tell("steal" if p.kind == "apples" else "push", p.pos, {"id": a.id})
+        return true
+    return false
+
+
+## A boy with apples or a pot that stands, right beside it, and nobody is at it yet.
+func _tempts(a: Animal) -> Piece:
+    var x := a.cell % cols
+    @warning_ignore("integer_division")
+    var y := a.cell / cols
+    for k in 4:
+        if not _is(x + DX[k], y + DY[k], Ground.PIECE):
+            continue
+        var p := piece_at((y + DY[k]) * cols + x + DX[k])
+        if not (p.kind == "apples" and p.robbed <= 0.0) and not (p.kind == "smoke" and not p.tipped):
+            continue
+        if not animals.any(func(b: Animal) -> bool: return b.trick != Trick.NONE and b.prey == p):
+            return p
+    return null
+
+
+func _play_trick(a: Animal) -> void:
+    a.trick_left -= STEP
+    if a.trick == Trick.UNDER:
+        a.pos = a.pos.move_toward(middle(a.next), UNDER_SPEED * STEP)
+    if a.trick_left > 0.0:
+        return
+    match a.trick:
+        Trick.STEAL:
+            # He may have been sold in the meantime.
+            if pieces.has(a.prey):
+                a.prey.robbed = ROBBED_TIME
+                a.loot = true
+                _tell("stolen", a.prey.pos, {"id": a.id})
+            _stop_trick(a)
+        Trick.PUSH:
+            if pieces.has(a.prey):
+                a.prey.tipped = true
+                _tell("tipped", a.prey.pos, {"id": a.id, "from": a.pos})
+            a.trick = Trick.PROUD
+            a.trick_left = PROUD_TIME
+        Trick.DIG:
+            a.trick = Trick.UNDER
+            a.trick_left = a.pos.distance_to(middle(a.next)) / UNDER_SPEED
+            _tell("under", a.pos, {"id": a.id})
+        Trick.UNDER:
+            a.pos = middle(a.next)
+            a.cell = a.next
+            a.next = -1
+            a.trick = Trick.UP
+            a.trick_left = DIG_TIME
+            _tell("up", a.pos, {"id": a.id})
+        Trick.PROUD, Trick.UP:
+            _stop_trick(a)
+
+
+func _stop_trick(a: Animal) -> void:
+    # Not yet under the ground: it stays on this side.
+    if a.trick == Trick.DIG:
+        a.next = -1
+    a.trick = Trick.NONE
+    a.trick_left = 0.0
+    a.prey = null
 
 
 func _fly(a: Animal) -> void:
@@ -865,10 +1075,15 @@ func _change_mind(a: Animal, takes: float) -> bool:
 
 ## A dog or a duck is after it: it turns round and runs back the way it came. In a jump
 ## nothing stops or turns it; it only wishes for less. When that was the last of its wish
-## it runs home from there, even if it was about to land in the corn.
+## it runs home from there, even if it was about to land in the corn. A trick that is not
+## finished comes to nothing, and there is no second one. An apple that it carried is lost.
 func _startle(a: Animal, takes: float) -> void:
+    if a.trick == Trick.UNDER:
+        return
     if _change_mind(a, takes) or a.jumping or a.scare_again > 0.0:
         return
+    _stop_trick(a)
+    a.loot = false
     a.scare_left = SCARE_TIME
     a.scare_again = SCARE_AGAIN
     a.eat_left = 0.0
@@ -894,13 +1109,13 @@ func _walk_home() -> void:
 ## else a tight maze, where many throwers reach the same animal, is worse than a row.
 func _throw_apples(p: Piece) -> void:
     p.wait = maxf(0.0, p.wait - STEP)
-    if p.wait > 0.0:
+    if p.wait > 0.0 or p.robbed > 0.0:
         return
     var s := stats(p)
     var best: Animal = null
     var best_left := 0.0
     for a in animals:
-        if a.gone or a.coming >= a.wish or p.pos.distance_to(a.pos) > s["reach"]:
+        if a.gone or a.trick == Trick.UNDER or a.coming >= a.wish or p.pos.distance_to(a.pos) > s["reach"]:
             continue
         var left := way_left(a)
         if best == null or left < best_left:
@@ -921,22 +1136,23 @@ func _throw_apples(p: Piece) -> void:
 
 
 ## An apple goes where its animal goes. If the animal has left meanwhile, it lands
-## where that was, and nothing happens.
+## where that was, and nothing happens. The same when it has gone under the ground.
 func _fly_apples() -> void:
     if apples.is_empty():
         return
     for apple in apples:
         apple.t += STEP
-        if not apple.target.gone:
+        if not apple.target.gone and apple.target.trick != Trick.UNDER:
             apple.to = apple.target.pos
         if apple.t < apple.time:
             continue
         _tell("land", apple.to)
         var a := apple.target
         a.coming -= apple.takes
-        if a.gone:
+        if a.gone or a.trick == Trick.UNDER:
             continue
-        if _change_mind(a, apple.takes) or a.jumping or a.scare_left > 0.0:
+        # Whoever is busy does not stop for it either.
+        if _change_mind(a, apple.takes) or a.jumping or a.scare_left > 0.0 or a.trick != Trick.NONE:
             continue
         if a.eat_again <= 0.0:
             a.eat_left = EAT_TIME
@@ -946,6 +1162,8 @@ func _fly_apples() -> void:
 
 ## Two pots on one place are no slower than the better one.
 func _blow_smoke(p: Piece) -> void:
+    if p.tipped:
+        return
     var s := stats(p)
     for a in animals:
         if not a.flies and p.pos.distance_to(a.pos) <= s["reach"]:
@@ -963,7 +1181,7 @@ func _run(p: Piece, r: Runner) -> void:
         Run.OUT:
             r.left -= STEP
             r.bite = maxf(0.0, r.bite - STEP)
-            if r.left <= 0.0 or r.target.gone:
+            if r.left <= 0.0 or r.target.gone or r.target.trick == Trick.UNDER:
                 _turn_back(r)
                 return
             if p.kind == "dog":
@@ -1004,7 +1222,8 @@ func _run(p: Piece, r: Runner) -> void:
 ## The cell of an animal for a dog that is after it: the nearer one of the two that it is
 ## between. Both are open ground, which the cell under it need not be when it cuts a corner.
 func _where_is(a: Animal) -> int:
-    if a.next < 0:
+    # Who digs is still on this side of the wall.
+    if a.next < 0 or a.trick == Trick.DIG:
         return a.cell
     if a.jumping or a.pos.distance_to(middle(a.next)) < a.pos.distance_to(middle(a.cell)):
         return a.next
@@ -1082,7 +1301,7 @@ func _whom(p: Piece, r: Runner) -> Animal:
     var best: Animal = null
     var best_rank := 0.0
     for a in animals:
-        if a.flies or a.gone or (reach > 0.0 and p.pos.distance_to(a.pos) > reach):
+        if a.flies or a.gone or a.trick == Trick.UNDER or (reach > 0.0 and p.pos.distance_to(a.pos) > reach):
             continue
         var rank := -way_left(a)
         if p.kind == "duck":
@@ -1115,7 +1334,7 @@ func _spot_in_front(p: Piece, r: Runner) -> int:
     var s := stats(p)
     var near: Animal = null
     for a in animals:
-        if a.flies or a.gone or a.jumping or a.scare_left > 0.0 or p.pos.distance_to(a.pos) > s["reach"]:
+        if a.flies or a.gone or a.jumping or a.trick != Trick.NONE or a.scare_left > 0.0 or p.pos.distance_to(a.pos) > s["reach"]:
             continue
         if near == null or r.pos.distance_to(a.pos) < r.pos.distance_to(near.pos):
             near = a
