@@ -559,12 +559,35 @@ func _taken() -> Dictionary:
     return taken
 
 
-## A fence in that cell, joined to whatever is beside it.
-func fence_look(cell: int) -> Art.Look:
-    return _fence_look(cell, _taken())
+## The pictures of a fence in that cell, joined to whatever is beside it. The farthest first.
+func fence_looks(cell: int) -> Array[Art.Look]:
+    return _fence_looks(cell, _taken())
 
 
-func _fence_look(cell: int, taken: Dictionary) -> Art.Look:
+## Two fences that touch at a corner are a wall too, so each has rails to that corner. Not
+## where a piece stands between them: they are joined by way of that one.
+func _fence_looks(cell: int, taken: Dictionary) -> Array[Art.Look]:
+    var who := "fence_snow" if snowy else "fence"
+    var x := cell % watch.cols
+    var out: Array[Art.Look] = []
+    for toward in ["nw", "ne", "sw", "se"]:
+        var side := 1 if toward[1] == "e" else -1
+        var down := watch.cols if toward[0] == "s" else -watch.cols
+        if x + side < 0 or x + side >= watch.cols or taken.has(cell + side) or taken.has(cell + down):
+            continue
+        if taken.get(cell + down + side, "") == "fence":
+            out.append(Art.look(who, toward, "south", 0.0))
+    var ways := _ways(cell, taken)
+    if ways > 0 or out.is_empty():
+        # Before the rails that come toward the viewer, and behind none of the others.
+        var at := 0
+        while at < out.size() and out[at].move[0] == "n":
+            at += 1
+        out.insert(at, Art.look(who, str(ways), "south", 0.0))
+    return out
+
+
+func _ways(cell: int, taken: Dictionary) -> int:
     var ways := 0
     var x := cell % watch.cols
     # To the north only to another fence: its rails would lie over a boy's feet.
@@ -576,7 +599,7 @@ func _fence_look(cell: int, taken: Dictionary) -> Art.Look:
         ways += 4
     if x > 0 and taken.has(cell - 1):
         ways += 8
-    return Art.look("fence_snow" if snowy else "fence", str(ways), "south", 0.0)
+    return ways
 
 
 func _add_pieces(out: Array[Picture]) -> void:
@@ -591,7 +614,9 @@ func _add_pieces(out: Array[Picture]) -> void:
             _add(out, Art.look("stars", STARS[mini(level, STARS.size() - 1)], "south", 0.0), foot + Vector2(0, 7), foot.y + 7.0)
         match p.kind:
             "fence":
-                _add(out, _fence_look(p.cell, taken), foot, foot.y)
+                var looks := _fence_looks(p.cell, taken)
+                for i in looks.size():
+                    _add(out, looks[i], foot, foot.y + i * 0.01)
             "apples":
                 _add_boy(out, p, foot)
             "smoke":
