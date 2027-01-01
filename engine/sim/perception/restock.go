@@ -519,7 +519,7 @@ func buildRestocking(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.Act
 		}
 		// What the ox cart is still to bring counts as here (LLM-1578): it is paid for.
 		coming := loads.OnOrder(actorID, e.Item)
-		if !sim.RestockDue(actorSnap.RestockPolicy, e, actorSnap.Owned().Count, coming, pct, floors[e.Item]) {
+		if !sim.RestockDue(actorSnap.RestockPolicy, e, actorSnap.Owned().Count, actorSnap.ProductionItem, coming, pct, floors[e.Item]) {
 			continue
 		}
 		// Coins-bound the buy plan (ZBBS-HOME-459). -1 (no price on record)
