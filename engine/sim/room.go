@@ -132,7 +132,7 @@ func commonRoomForStructure(w *World, structureID StructureID) RoomID {
 //   - private: require an unexpired Active RoomAccess row on actor
 //   - staff: require actor.WorkStructureID == room.StructureID
 //   - hall: the structure's keeper, or a lodger there (LLM-801)
-//   - store: a player on the list, while a villager is in it (LLM-1702)
+//   - store: a player on the list, while a villager and no other player is in it (LLM-1702)
 //   - unknown: fail closed
 //
 // MUST be called from inside a Command.Fn. Unexported by design.
@@ -169,7 +169,7 @@ func canEnterRoom(w *World, actor *Actor, roomID RoomID, now time.Time) bool {
 	case RoomKindHall:
 		return actor.WorkStructureID == room.StructureID || actorIsLodgerAt(w, actor, room.StructureID, now)
 	case RoomKindStore:
-		return mayEnterStore(w, actor, room)
+		return mayEnterStore(w, actor, room) && playerInStore(w, actor, room, now) == nil
 	default:
 		return false
 	}
@@ -189,6 +189,34 @@ func mayEnterStore(w *World, actor *Actor, room *Room) bool {
 		}
 	}
 	return false
+}
+
+// playerInStore is the other player who is in a store room, nil for none: one at a time may be
+// in there. Somebody who has closed the game keeps nobody out (clearStoreOfGhosts).
+func playerInStore(w *World, actor *Actor, room *Room, now time.Time) *Actor {
+	for _, a := range w.Actors {
+		if a != nil && a != actor && a.Kind == KindPC && storeRoomOf(w, a) == room.ID && !PCPresenceStale(a.LastPCSeenAt, now, PCPresenceStaleAfter(w)) {
+			return a
+		}
+	}
+	return nil
+}
+
+// clearStoreOfGhosts: actor has gone into a store room. Any other player in it has closed the game
+// (playerInStore), and is found in the common room when they come back.
+func clearStoreOfGhosts(w *World, actor *Actor, now time.Time) {
+	room := storeRoomOf(w, actor)
+	if room == 0 {
+		return
+	}
+	for _, a := range w.Actors {
+		if a != actor && a != nil && a.Kind == KindPC && storeRoomOf(w, a) == room {
+			if a.CurrentHuddleID != "" {
+				leaveCurrentHuddle(w, a, now)
+			}
+			setActorRoom(w, a, 0)
+		}
+	}
 }
 
 // IsActiveLedgerGrant reports whether ra is an active, unexpired *ledger*

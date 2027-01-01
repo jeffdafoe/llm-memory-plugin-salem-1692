@@ -94,3 +94,43 @@ func TestNobodyIsPutAtTheBlanket(t *testing.T) {
 		taken[s] = true
 	}
 }
+
+// One player at a time: the next one is told so, and may go in when the first has gone out, or has
+// closed the game. That one is then in the Tavern.
+func TestOnePlayerAtATimeInTheStore(t *testing.T) {
+	now := time.Date(2027, 1, 2, 1, 0, 0, 0, time.UTC)
+	w := guestWorld(t, now)
+	w.Settings.TestGames = "tray:*"
+	if _, err := goRoom(t, w, "ann", "store", now); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := goRoom(t, w, "ben", "store", now); refusedLine(err) != roomRefusedTaken {
+		t.Errorf("while ann is in there: %v, want %q", err, roomRefusedTaken)
+	}
+	if _, err := goRoom(t, w, "ann", "common", now); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := goRoom(t, w, "ben", "store", now); err != nil {
+		t.Errorf("when ann has gone out: %v", err)
+	}
+
+	later := now.Add(PCPresenceStaleAfter(w) + time.Minute)
+	w.Actors["ann"].LastPCSeenAt = &later
+	if _, err := goRoom(t, w, "ann", "store", later); err != nil {
+		t.Errorf("ben has closed the game: %v", err)
+	}
+	ann, ben, guest := w.Actors["ann"], w.Actors["ben"], w.Actors[StoreGuestID]
+	if storeRoomOf(w, ben) != 0 || ben.InsideStructureID != upTavern || ben.CurrentHuddleID != "" {
+		t.Errorf("ben is in room %d of %q, in the talk %q; want the Tavern's common room", ben.InsideRoomID, ben.InsideStructureID, ben.CurrentHuddleID)
+	}
+	if ann.CurrentHuddleID == "" || ann.CurrentHuddleID != guest.CurrentHuddleID || len(w.Huddles[ann.CurrentHuddleID].Members) != 2 {
+		t.Errorf("ann talks in %q, the guest in %q; want the two alone", ann.CurrentHuddleID, guest.CurrentHuddleID)
+	}
+
+	// With the guest gone it is a shut store again, whoever is in it.
+	setActorRoom(w, guest, 0)
+	ben.LastPCSeenAt = &later
+	if _, err := goRoom(t, w, "ben", "store", later); refusedLine(err) != roomRefusedStore {
+		t.Errorf("without the guest: %v, want %q", err, roomRefusedStore)
+	}
+}

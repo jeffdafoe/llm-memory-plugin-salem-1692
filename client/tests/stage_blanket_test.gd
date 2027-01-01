@@ -163,6 +163,11 @@ func _test_a_player_goes_in() -> void:
         _panel._walk_then(_panel.HALL_DOOR_SWING + 0.01)
         _check("may %s, lit %s: asked once" % [c[0], c[1]], went, ["store"])
         _panel._shut_doors(5.0)
+    _somebody("other", "store", Vector2i(6, 4)).set_meta("actor_kind", "pc")
+    went.clear()
+    _panel.refresh()
+    _panel._walk_there_then(BLANKET, "store")
+    _check("another player is in there: asked, and not drawn aside", [went, _panel._blanket._aside], [["store"], false])
     _panel.room_tapped.disconnect(on_way)
     _panel.close()
 
