@@ -15,8 +15,8 @@ extends RefCounted
 
 const GLOWS := {
     "res://assets/structures/meeting_house.png": {
-        "glow": preload("res://assets/structures/meeting_house-glow.png"), "glow_at": Vector2(-217, -76),
-        "door": preload("res://assets/structures/meeting_house-door-glow.png"), "door_at": Vector2(-134, -38),
+        "glow": preload("res://assets/structures/meeting_house-glow.png"), "glow_at": Vector2(-232, -93),
+        "door": preload("res://assets/structures/meeting_house-door-glow.png"), "door_at": Vector2(-144, -32),
     },
     "res://assets/structures/tavern.png": {
         "glow": preload("res://assets/structures/tavern-glow.png"), "glow_at": Vector2(-247, -163),

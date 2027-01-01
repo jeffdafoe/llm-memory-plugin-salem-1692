@@ -14,7 +14,7 @@ const COLOR := Color("#FFB872")
 ## Frame size and anchor (world px), and the round light before: radius, offset,
 ## pair offset (asset_state_light, 2026-12-15).
 const BUILDINGS := {
-    "meeting_house": [Vector2(416, 512), Vector2(197, 407), 150, Vector2(-21, 0), 60],
+    "meeting_house": [Vector2(484, 570), Vector2(226, 488), 150, Vector2(-27, 0), 74],
     "tavern": [Vector2(464, 392), Vector2(220, 329), 160, Vector2(50, -24), 72],
     "inn": [Vector2(376, 336), Vector2(170, 272), 150, Vector2(0, -6), 56],
     "workshop": [Vector2(304, 256), Vector2(142, 180), 150, Vector2(-26, -18), 40],

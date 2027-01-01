@@ -93,10 +93,10 @@ def of_house(m):
 
 
 def of_meeting_house(m):
-    panes = [("front",) + m.LOWER[k] + (m.LOW_H[1], 1.0) for k in (1, 2)]
-    return dict(walls=[box(m.front(0), 0, m.UW, 0, m.E - m.OV), box(m.side(m.UW), 0, m.VD, 0, m.E - m.OV)],
-                windows=panes + [("east",) + m.END_LOWER[0] + (m.LOW_H[1], 0.6)],
-                door="front", lantern=(m.DOOR[1] + 5.0, m.DOOR[2] - 5.0))
+    # The two lower windows by the door and the one in the east end.
+    return dict(walls=[box(m.front(0), 0, m.UW, 0, m.E), box(m.side(m.UW), 0, m.VD, 0, m.E)],
+                windows=[("front", m.along(186), m.along(222), 40.0, 1.0), ("front", m.along(445), m.along(482), 40.0, 0.85), ("east", 18.0, 37.0, 40.0, 0.6)],
+                door="front", lantern=(m.along(406), 30.0))
 
 
 def of_inn(m):
