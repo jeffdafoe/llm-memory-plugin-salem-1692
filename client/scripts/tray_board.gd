@@ -24,12 +24,14 @@ const NO_FOR := 0.9
 const COLOR_LINE := Color(0.03, 0.02, 0.01, 0.75)
 const COLOR_EDGE := Color(1.0, 0.9, 0.7, 0.09)
 const COLOR_FITS := Color(1.0, 0.95, 0.82, 0.62)
+const COLOR_TAKE := Color(1.0, 0.95, 0.82)
+const COLOR_TAKE_UNDER := Color(0.1, 0.06, 0.04, 0.92)
 const COLOR_NO := Color(1.0, 0.42, 0.24)
 
 signal pressed(cell: int)
 
 var tray: Tray = null
-## Mark every square where the next tile fits.
+## Mark every square where the next tile fits, and for a skull every tile that it can take.
 var hints := true
 
 ## Loaded when the game opens, not with the village: the art is a file of its own.
@@ -164,8 +166,8 @@ func _draw() -> void:
         if tray.tiles[cell] != Tray.NONE:
             var high: float = landing.get(cell, 0.0)
             _draw_tile(tray.tiles[cell], place_of(cell), 1.0 + 0.3 * high, 1.0 - 0.5 * high)
-        elif hints and tray.next != Tray.SKULL and tray.why(cell) == Tray.Why.OK:
-            draw_circle(place_of(cell).get_center(), s * 0.13, COLOR_FITS)
+        if hints and tray.why(cell) == Tray.Why.OK:
+            _draw_mark(place_of(cell))
     for m in _moments:
         var at := place_of(m["cell"])
         if m["kind"] == "go":
@@ -173,6 +175,18 @@ func _draw() -> void:
             _draw_tile(m["tile"], at, 0.4 + 0.6 * left, left)
         elif m["kind"] == "no":
             draw_rect(at.grow(-s * 0.03), Color(COLOR_NO, minf(1.0, m["left"] / NO_FOR * 2.0)), false, maxf(2.0, s * 0.06))
+
+
+## A dot on an empty square. For a skull a cross in the corner of a tile: its sign stays clear.
+func _draw_mark(at: Rect2) -> void:
+    var s := at.size.x
+    if tray.next != Tray.SKULL:
+        draw_circle(at.get_center(), s * 0.13, COLOR_FITS)
+        return
+    var middle := at.position + Vector2(0.81, 0.19) * s
+    draw_circle(middle, s * 0.17, COLOR_TAKE_UNDER, true, -1.0, true)
+    for arm: Vector2 in [Vector2(1, 1), Vector2(1, -1)]:
+        draw_line(middle - arm * s * 0.07, middle + arm * s * 0.07, COLOR_TAKE, maxf(2.0, s * 0.045), true)
 
 
 ## The oak round the plate, from the painting of the whole tray: its corners as they are, its
