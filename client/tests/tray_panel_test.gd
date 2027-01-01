@@ -15,6 +15,7 @@ const TESTS := [
     "_test_the_page_comes_first_and_once",
     "_test_a_tile_is_laid_where_the_press_is",
     "_test_a_press_that_does_not_fit",
+    "_test_the_skull",
     "_test_the_crucible_by_its_button",
     "_test_a_line_goes",
     "_test_won_and_on_to_the_next",
@@ -181,6 +182,21 @@ func _test_a_press_that_does_not_fit() -> void:
     await _press_cell(42)
     _check("a clash", [_tray().used, _panel.say_label.text], [0, _panel.WHY[Tray.Why.CLASH]])
     _check("the tile that is wrong is marked", _panel.board._moments.filter(func(m: Dictionary) -> bool: return m["kind"] == "no").map(func(m: Dictionary) -> int: return m["cell"]), [41])
+    _done()
+
+
+func _test_the_skull() -> void:
+    await _start()
+    _tray().tiles[41] = 0
+    _tray().bright[41] = 1
+    _tray().next = Tray.SKULL
+    _panel._show_all()
+    _check("it says what to do", _panel.say_label.text, _panel.SAY_SKULL)
+    _check("the tiles are where it can go", _tray().places(), [Tray.MIDDLE, 41] as Array[int])
+    await _press_cell(42)
+    _check("not on an empty square", [_tray().used, _panel.say_label.text], [0, _panel.WHY[Tray.Why.EMPTY]])
+    await _press_cell(41)
+    _check("the tile is gone, its square stays bright", [_tray().used, _tray().tiles[41], _tray().bright[41]], [1, Tray.NONE, 1])
     _done()
 
 

@@ -66,13 +66,13 @@ const SIT_TIME := 3.0
 const SIT_NEAREST := 3
 const SIT_FARTHEST := 8
 
-const VERSION := 2
+const VERSION := 3
 const MOST := 1e9  # no number of a saved watch is larger; far larger ones do not fit an int
 
 enum Ground { OPEN, WILD, PIECE, DUCK }
 enum State { ON, WON, LOST }
 ## Why a piece cannot go somewhere, or be made better.
-enum Why { OK, OVER, UNKNOWN, GROUND, TAKEN, ACORNS, ANIMAL, CLOSES, BEST }
+enum Why { OK, OVER, UNKNOWN, GROUND, TAKEN, ACORNS, ANIMAL, CLOSES, BEST, SHUTS_IN }
 enum Run { REST, OUT, GO_SIT, SIT, BACK }
 
 ## The grounds. "#" is woods, corn or a tree: nobody walks or builds there.
@@ -111,7 +111,9 @@ const ANIMALS := {
 ## runs is how many seconds one chase lasts, runners is how many dogs or ducks live there,
 ## and around (duck) is how many cells from the chased animal the others take fright too.
 ## The dog has no reach: it goes anywhere on the field, and has the time for it. Only its
-## way there and back makes a difference, so it matters where its kennel stands.
+## way there and back makes a difference, so it matters where its kennel stands. It goes
+## round every piece, and its short rest makes up for that: with a longer one a maze with
+## a dog was clearly harder to hold than when the dog ran over the fences (LLM-1704).
 const PIECES := {
     "fence": [
         {"cost": 1, "reach": 0.0},
@@ -127,8 +129,8 @@ const PIECES := {
         {"cost": 25, "reach": 3.2, "slows": 0.25},
     ],
     "dog": [
-        {"cost": 20, "reach": 0.0, "every": 1.5, "takes": 14.0, "speed": 7.0, "runs": 60.0, "runners": 1},
-        {"cost": 25, "reach": 0.0, "every": 1.2, "takes": 28.0, "speed": 8.0, "runs": 60.0, "runners": 1},
+        {"cost": 20, "reach": 0.0, "every": 1.0, "takes": 14.0, "speed": 7.0, "runs": 60.0, "runners": 1},
+        {"cost": 25, "reach": 0.0, "every": 1.0, "takes": 28.0, "speed": 8.0, "runs": 60.0, "runners": 1},
         {"cost": 45, "reach": 0.0, "every": 1.0, "takes": 55.0, "speed": 9.0, "runs": 60.0, "runners": 1},
     ],
     "duck": [
@@ -203,10 +205,12 @@ class Piece:
     var runners: Array[Runner] = []
 
 
-## A dog or a duck. It runs straight, over whatever is in between.
+## A dog or a duck. The dog runs through the maze like everybody who walks, the duck
+## straight, over whatever is in between.
 class Runner:
     extends RefCounted
     var pos := Vector2.ZERO
+    var cell := 0  # (dog) the cell it is in: its kennel's, or open ground
     var run := Run.REST
     var wait := 0.0
     var left := 0.0  # seconds until it gives up, or stands up again
@@ -259,6 +263,8 @@ var _owed := 0  # what Moses pays when the field is empty, or the next wave begi
 var _events: Array[Dictionary] = []
 ## The maps of ways that have been asked for since the ground last changed, see _map().
 var _maps: Array[PackedInt32Array] = []
+## The same for the dogs: how far every cell is from one cell, by that cell, see _way_to().
+var _ways_to := {}
 
 
 ## A new watch, or null when there is no such field or watch.
@@ -348,7 +354,7 @@ func may_place(kind: String, cell: int) -> Why:
         return Why.OVER
     if not PIECES.has(kind):
         return Why.UNKNOWN
-    var why := _may_stand(cell, Ground.PIECE)
+    var why := _may_stand(cell, Ground.PIECE, kind == "dog")
     if why != Why.OK:
         return why
     if acorns < int(PIECES[kind][0]["cost"]):
@@ -643,11 +649,32 @@ func _map(to_woods: bool, jumps: bool) -> PackedInt32Array:
 ## The ground has changed: the maps are made anew.
 func _forget_maps() -> void:
     _maps = [PackedInt32Array(), PackedInt32Array(), PackedInt32Array(), PackedInt32Array()]
+    _ways_to = {}
+
+
+## How far every cell is from this one, for one who walks. It may be a kennel: the way
+## then ends, or begins, at a piece. Kept until the ground changes, because several dogs
+## run over the same few cells again and again.
+func _way_to(goal: int) -> PackedInt32Array:
+    if not _ways_to.has(goal):
+        _ways_to[goal] = _distances([goal] as Array[int], false)
+    return _ways_to[goal]
+
+
+## Whether a step leads out of this cell to where the corn can be reached. The dogs run
+## on that ground and nowhere else, so one that has such a step gets everywhere on it: the
+## corn is open ground in one piece (night_watch_test checks it), and joins what reaches it.
+func _has_way_out(cell: int, walk: PackedInt32Array) -> bool:
+    var steps := _steps_from(cell, false)
+    for i in range(0, steps.size(), 2):
+        if walk[steps[i]] < FAR:
+            return true
+    return false
 
 
 ## Whether a piece, or the duck, may stand in this cell: open ground, nobody there, and
-## it closes no way.
-func _may_stand(cell: int, what: Ground) -> Why:
+## it closes no way. A kennel needs a way out for its dog as well.
+func _may_stand(cell: int, what: Ground, is_kennel := false) -> Why:
     if cell < 0 or cell >= ground.size() or ground[cell] == Ground.WILD:
         return Why.GROUND
     if woods.has(cell) or corn.has(cell):
@@ -657,19 +684,38 @@ func _may_stand(cell: int, what: Ground) -> Why:
     for a in animals:
         if not a.flies and not a.gone and (a.cell == cell or a.next == cell):
             return Why.ANIMAL
+    for p in pieces:
+        if p.kind == "dog" and p.runners.any(func(r: Runner) -> bool: return r.cell == cell):
+            return Why.ANIMAL
     # It stands there for the length of the question.
     ground[cell] = what
-    var closed := _is_closed()
+    var walk := _distances(corn, false)
+    var why := Why.OK
+    if _is_closed(walk):
+        why = Why.CLOSES
+    elif _shuts_in_a_dog(walk) or (is_kennel and not _has_way_out(cell, walk)):
+        why = Why.SHUTS_IN
     ground[cell] = Ground.OPEN
-    if closed:
-        return Why.CLOSES
-    return Why.OK
+    return why
+
+
+## Whether the ground as it is keeps a dog from leaving its kennel or from getting back.
+func _shuts_in_a_dog(walk: PackedInt32Array) -> bool:
+    for p in pieces:
+        if p.kind != "dog":
+            continue
+        if not _has_way_out(p.cell, walk):
+            return true
+        for r in p.runners:
+            if r.cell != p.cell and walk[r.cell] >= FAR:
+                return true
+    return false
 
 
 ## Whether the ground as it is leaves the woods, or anybody who is out, without a way to
-## the corn. Reads no map that was made before.
-func _is_closed() -> bool:
-    var walk := _distances(corn, false)
+## the corn. `walk` is the map to the corn for this ground, made for the question: those
+## that were made before do not know it.
+func _is_closed(walk: PackedInt32Array) -> bool:
     for c in woods:
         if walk[c] >= FAR:
             return true
@@ -714,6 +760,7 @@ func _house_runners(p: Piece) -> void:
     while p.runners.size() < int(stats(p).get("runners", 0)):
         var r := Runner.new()
         r.pos = p.pos
+        r.cell = p.cell
         p.runners.append(r)
 
 
@@ -911,7 +958,15 @@ func _run(p: Piece, r: Runner) -> void:
             if r.left <= 0.0 or r.target.gone:
                 _turn_back(r)
                 return
-            r.pos = r.pos.move_toward(r.target.pos, s["speed"] * STEP)
+            if p.kind == "dog":
+                var goal := _where_is(r.target)
+                # In a jump it may be over a piece. The dog waits for it where it lands.
+                var to := middle(goal) if r.target.jumping else r.target.pos
+                if not _run_round(r, goal, to, s["speed"] * STEP):
+                    _turn_back(r)
+                    return
+            else:
+                r.pos = r.pos.move_toward(r.target.pos, s["speed"] * STEP)
             if r.bite <= 0.0 and r.pos.distance_to(r.target.pos) <= TOUCH:
                 _reach(p, r)
         Run.GO_SIT:
@@ -929,10 +984,61 @@ func _run(p: Piece, r: Runner) -> void:
                 else:
                     _chase(p, r, who)
         Run.BACK:
-            r.pos = r.pos.move_toward(p.pos, s["speed"] * STEP)
+            if p.kind == "dog":
+                _run_round(r, p.cell, p.pos, s["speed"] * STEP)
+            else:
+                r.pos = r.pos.move_toward(p.pos, s["speed"] * STEP)
             if r.pos.is_equal_approx(p.pos):
                 r.run = Run.REST
                 r.wait = s["every"]
+
+
+## The cell of an animal for a dog that is after it: the nearer one of the two that it is
+## between. Both are open ground, which the cell under it need not be when it cuts a corner.
+func _where_is(a: Animal) -> int:
+    if a.next < 0:
+        return a.cell
+    if a.jumping or a.pos.distance_to(middle(a.next)) < a.pos.distance_to(middle(a.cell)):
+        return a.next
+    return a.cell
+
+
+## The dog runs this far on the shortest way to `to`, a place in the cell `goal`, from the
+## middle of one cell to the next. False when there is no way.
+func _run_round(r: Runner, goal: int, to: Vector2, far: float) -> bool:
+    while far > 0.0:
+        var next := _next_on_way(r.cell, goal)
+        if next < 0:
+            return false
+        var at := to if next == goal else middle(next)
+        var rest := r.pos.distance_to(at)
+        r.pos = r.pos.move_toward(at, far)
+        far -= rest
+        # Not the cell of a piece whose corner it just touches.
+        var under := cell_at(r.pos)
+        if under == next or ground[under] == Ground.OPEN:
+            r.cell = under
+        if next == goal:
+            return true
+    return true
+
+
+## The cell after this one on the shortest way to `goal`, or -1. From the goal, and from
+## beside it, that is the goal itself.
+func _next_on_way(cell: int, goal: int) -> int:
+    var way := _way_to(goal)
+    # A kennel is no open ground, so no step leads into it; but one step away is beside it.
+    if way[cell] <= DIAGONAL:
+        return goal
+    var steps := _steps_from(cell, false)
+    var best := FAR
+    var next := -1
+    for i in range(0, steps.size(), 2):
+        var far := way[steps[i]] + steps[i + 1]
+        if far < best:
+            best = far
+            next = steps[i]
+    return next
 
 
 func _turn_back(r: Runner) -> void:
@@ -960,7 +1066,8 @@ func _chase(p: Piece, r: Runner, who: Animal) -> void:
     _tell("chase", r.pos, {"by": p.kind, "id": who.id})
 
 
-## The dog takes the one nearest to the corn, wherever that is. The duck takes no orders:
+## The dog takes the one nearest to the corn, wherever that is, but for a deer in a place
+## that only a jump leads to. The duck takes no orders:
 ## it goes for the largest within its reach.
 func _whom(p: Piece, r: Runner) -> Animal:
     var reach: float = stats(p)["reach"]
@@ -973,7 +1080,7 @@ func _whom(p: Piece, r: Runner) -> Animal:
         if p.kind == "duck":
             # Of two of a size, the nearer one. No way on a field is 1000 cells long.
             rank = ANIMALS[a.kind]["size"] * 1000.0 - r.pos.distance_to(a.pos)
-        elif a.scare_again > 0.0:
+        elif a.scare_again > 0.0 or _map(false, false)[_where_is(a)] >= FAR:
             continue
         if best == null or rank > best_rank:
             best = a

@@ -15,10 +15,24 @@ const TESTS := [
     "_test_a_name_wins",
     "_test_the_editor_shows_the_asset",
     "_test_a_forest_tree_says_its_logs",
+    "_test_corn_says_how_it_stands",
+    "_test_corn_in_the_tooltip",
 ]
+## The states of a live corn plant that is a shock in autumn, and of one that is not.
+const CORN_STATES := [
+    {"state": "shoots", "tags": ["month-4", "month-5"]},
+    {"state": "half-grown", "tags": ["month-6"]},
+    {"state": "tall", "tags": ["month-7", "month-8"]},
+    {"state": "stubble", "tags": ["month-12", "month-1", "month-2", "month-3"]},
+]
+const SHOCK := {"state": "autumn", "tags": ["month-9", "month-10", "month-11", "harvest-24"]}
+const NO_SHOCK := {"state": "autumn", "tags": ["month-9", "month-10", "month-11"]}
 const ASSETS := {
     "stake": {"name": "Survey Stake 2", "category": "survey"},
     "tree": {"name": "Birch Tree 2", "category": "tree"},
+    "corn": {"name": "Corn 2", "category": "crops", "states": CORN_STATES + [SHOCK]},
+    "corn4": {"name": "Corn 4", "category": "crops", "states": CORN_STATES + [NO_SHOCK]},
+    "wheat": {"name": "Wheat", "category": "crops", "states": [{"state": "growth-6", "tags": ["growth-6"]}]},
 }
 
 var _failures := 0
@@ -29,6 +43,14 @@ var _current := ""
 
 class FakeEditor extends CanvasLayer:
     var active := true
+
+
+class FakeWorld extends Node2D:
+    var village_season := "winter"
+    var placed_npcs := {}
+
+    func get_owner_display_name(_owner: String) -> String:
+        return "Moses James"
 
 
 func _initialize() -> void:
@@ -107,4 +129,61 @@ func _test_a_name_wins() -> void:
 
 func _test_the_editor_shows_the_asset() -> void:
     _check("a stake in the editor", _label("stake", "", true), "Survey Stake 2")
+    _done()
+
+
+## Corn through the year (LLM-1705).
+func _test_corn_says_how_it_stands() -> void:
+    var corn = load("res://scripts/corn_plant.gd")
+    var catalog: Node = root.get_node("Catalog")
+    for c in [
+        ["corn", "shoots", "spring", "Just sprouting"],
+        ["corn", "half-grown", "summer", "Knee-high"],
+        ["corn", "tall", "summer", "Tall, the ears filling"],
+        ["corn", "autumn", "autumn", "Cut and drying in a shock"],
+        ["corn4", "autumn", "autumn", "Cut"],
+        ["corn", "stubble", "autumn", "Cut"], # husked
+        ["corn", "stubble", "winter", "Stubble until spring"],
+        ["corn", "no such look", "winter", ""],
+        ["wheat", "growth-6", "summer", ""],
+        ["tree", "autumn", "autumn", ""],
+    ]:
+        _check("%s, %s in %s" % [c[0], c[1], c[2]], corn.status(catalog.assets[c[0]], c[1], c[2]), c[3])
+    _done()
+
+
+## The whole panel: one name for all kinds, the owner and the status, also after the
+## server said that there is nothing to gather. The next thing does not keep the line.
+func _test_corn_in_the_tooltip() -> void:
+    var tip = load("res://scripts/object_tooltip.gd").new()
+    root.add_child(tip)
+    var world := FakeWorld.new()
+    tip.world = world
+    var node := Node2D.new()
+    node.set_meta("asset_id", "corn4")
+    node.set_meta("current_state", "stubble")
+    tip._show_tooltip(node)
+    _check("corn nobody owns is shown", tip._tooltip_panel.visible, true)
+    node.set_meta("owner", "moses")
+    tip._show_tooltip(node)
+    _check("corn's name", tip._name_label.text, "Corn")
+    _check("corn's owner", tip._owner_label.text, "Owner: Moses James")
+    node.set_meta("object_id", "plant")
+    tip._hovered_node = node
+    tip._on_count_loaded(HTTPRequest.RESULT_SUCCESS, 200, PackedStringArray(),
+        "{\"gatherable\": false}".to_utf8_buffer(), HTTPRequest.new(), "plant")
+    _check("corn's status", tip._berry_label.text if tip._berry_label.visible else "", "Stubble until spring")
+    node.remove_meta("object_id")
+    var editor := FakeEditor.new()
+    tip.editor = editor
+    tip._show_tooltip(node)
+    _check("the editor tells the kinds apart", tip._name_label.text, "Corn 4")
+    tip.editor = null
+    node.set_meta("asset_id", "wheat")
+    tip._show_tooltip(node)
+    _check("the status is gone over wheat", tip._berry_label.visible, false)
+    editor.free()
+    node.free()
+    world.free()
+    tip.free()
     _done()
