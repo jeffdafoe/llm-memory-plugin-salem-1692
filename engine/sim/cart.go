@@ -152,9 +152,9 @@ type Cart struct {
 	Home   *CartStand
 	SetOut time.Time
 	Out    bool
-	// Upto is the last order that lies on it on this round, by number: a packhorse takes the
-	// oldest few. 0: all that were ready at SetOut.
-	Upto OrderID
+	// Aboard names the orders that a packhorse has taken on this round: not all that were ready
+	// hang on it. REPLACED whole. Nil for an ox cart, which takes them all.
+	Aboard []OrderID
 	// TownWood is how many bundles of firewood on it are the town's (town_wood.go). They
 	// stay on it until it stands at the Meeting House, also over a night in the yard.
 	TownWood int
@@ -389,7 +389,7 @@ func PlaceCart(c Cart, now time.Time) Command {
 			if c.Home == nil {
 				c.Home = was.Home
 			}
-			c.SetOut, c.Out, c.Upto, c.TownWood, c.ShareWood, c.HouseWood = was.SetOut, was.Out, was.Upto, was.TownWood, was.ShareWood, was.HouseWood
+			c.SetOut, c.Out, c.Aboard, c.TownWood, c.ShareWood, c.HouseWood = was.SetOut, was.Out, was.Aboard, was.TownWood, was.ShareWood, was.HouseWood
 		}
 		build := cartBuilds[c.Kind]
 		switch {

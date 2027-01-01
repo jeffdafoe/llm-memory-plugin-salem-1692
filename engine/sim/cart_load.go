@@ -174,7 +174,8 @@ func (l Loads) Armful(kind ItemKind) (units int, ok bool) {
 func (l Loads) HasCarrier(seller ActorID, kind ItemKind) bool {
 	at := l.worksAt(seller)
 	for _, c := range l.carts {
-		if c.Kind == CarrierOf(kind).Kind && c.Owner != "" && (c.Owner == seller || at != "" && l.worksAt(c.Owner) == at) {
+		// A packhorse without a place of its own goes on no round (yardCarts).
+		if c.Kind == CarrierOf(kind).Kind && (c.Kind != CartKindPack || c.Home != nil) && c.Owner != "" && (c.Owner == seller || at != "" && l.worksAt(c.Owner) == at) {
 			return true
 		}
 	}
@@ -517,14 +518,25 @@ func quoteLoadRefusal(w *World, sellerID, target ActorID, lines []QuoteLine, con
 	}
 	loads := loadsOfWorld(w)
 	for _, line := range lines {
+		if target != "" && AlwaysBrought(line.ItemKind) && loads.Reaches(target, sellerID, line.ItemKind) {
+			// The very terms of the purchase (saleCartFee).
+			by := CarrierOf(line.ItemKind)
+			switch loads.Judge(target, sellerID, line.ItemKind, line.Qty, false) {
+			case LoadTooMuch:
+				return fmt.Errorf("%s is the most that they can have at once — offer that or less.", countGood(w.ItemKinds, line.ItemKind, packhorseKegs))
+			case LoadOnOrder:
+				return fmt.Errorf("the %s is already to bring %s one they have paid for — offer another when it is there.", by.Name, actorDisplayName(w, target))
+			}
+			if why := cartOrderRefusal(by, len(lines), target, consumerIDs, amount); why != "" {
+				return fmt.Errorf("%s goes by the %s: %s", loadWord(by), by.Name, why)
+			}
+			continue
+		}
 		armful, limited := loads.Armful(line.ItemKind)
 		if !limited || line.Qty <= armful || loads.somebodyTakes(w, sellerID, target, consumerIDs, line.ItemKind, line.Qty) {
 			continue
 		}
 		most, by := countGood(w.ItemKinds, line.ItemKind, armful), CarrierOf(line.ItemKind)
-		if by.Kind == CartKindPack && target != "" && line.Qty <= packhorseKegs && loads.Reaches(target, sellerID, line.ItemKind) && loads.OnOrder(target, line.ItemKind) == 0 {
-			most = countGood(w.ItemKinds, line.ItemKind, packhorseKegs)
-		}
 		switch {
 		case !loads.HasCarrier(sellerID, line.ItemKind):
 			return fmt.Errorf("nobody can carry off more than %s at a time — offer that or less.", most)

@@ -8879,7 +8879,7 @@ func TestWaresWorthCueOnlyInCompanyWithOwnTrade(t *testing.T) {
 			sc.name == "smith_with_every_shovel_owed" || // LLM-1421: same forge, his only shovel owed
 			sc.name == "cider_keeper_with_a_customer" || // LLM-1561: the cider maker with a customer
 			sc.name == "cider_keeper_views_the_trader" || // LLM-1561: the same with the out-of-town trader
-			sc.name == "cider_keeper_has_a_keg_ordered" || sc.name == "tavernkeeper_orders_a_keg" || sc.name == "tavernkeeper_has_a_keg_coming" || // LLM-1713: the same with the tavernkeeper, and from his side
+			sc.name == "cider_keeper_has_a_keg_ordered" || sc.name == "keeper_of_both_a_packhorse_and_an_ox_cart" || sc.name == "tavernkeeper_orders_a_keg" || sc.name == "tavernkeeper_has_a_keg_coming" || // LLM-1713: the same with the tavernkeeper, and from his side
 			sc.name == "ironmaster_offered_old_rate_iron_short" || // LLM-1486: the ironmaster weighing the shop's offer
 			strings.HasPrefix(sc.name, "innkeeper_orders_") || // LLM-1686: the same innkeeper in her own shop, the sawyer with her
 			strings.HasPrefix(sc.name, "innkeeper_wants_a_load") || sc.name == "innkeeper_has_her_arms_full" || sc.name == "innkeeper_has_her_hands_full_and_a_store" || // LLM-1578: the innkeeper at the sawmill, firewood on her own policy
@@ -9344,7 +9344,7 @@ func TestProducerPitchNoteOnlyForCoPresentMaker(t *testing.T) {
 		sc := sc
 		got := renderScenario(sc)
 		// LLM-1713: the tavernkeeper draws his own mugs, so the cider maker sells him none.
-		want := sc.name == "keeper_not_pitching_makers_own_ware" || sc.name == "cider_keeper_has_a_keg_ordered"
+		want := sc.name == "keeper_not_pitching_makers_own_ware" || sc.name == "cider_keeper_has_a_keg_ordered" || sc.name == "keeper_of_both_a_packhorse_and_an_ox_cart"
 		if has := strings.Contains(got, marker); has != want {
 			t.Errorf("scenario %q: producer-pitch note present=%v, want %v", sc.name, has, want)
 		}
@@ -9967,9 +9967,10 @@ func TestVendorOperatingCueOnlyDuringOperatingHours(t *testing.T) {
 		"cider_keeper_views_the_trader":          true,
 		"innkeeper_restocks_cider_from_the_mill": true,
 		// LLM-1713: the same mill and the Tavern, each keeper at his post.
-		"cider_keeper_has_a_keg_ordered": true,
-		"tavernkeeper_low_on_cider":      true,
-		"tavernkeeper_has_a_keg_to_tap":  true,
+		"cider_keeper_has_a_keg_ordered":            true,
+		"keeper_of_both_a_packhorse_and_an_ox_cart": true,
+		"tavernkeeper_low_on_cider":                 true,
+		"tavernkeeper_has_a_keg_to_tap":             true,
 		// LLM-1528: the sawyer at his post.
 		"sawyer_chooses_his_work":                 true,
 		"sawyer_short_of_logs_son_in_the_mill":    true,
@@ -10140,9 +10141,10 @@ func TestVendorConcessionLineOnlyWhenTradeSlow(t *testing.T) {
 		"cider_keeper_views_the_trader":          true,
 		"innkeeper_restocks_cider_from_the_mill": true,
 		// LLM-1713: the same mill and the Tavern, each keeper at his post.
-		"cider_keeper_has_a_keg_ordered": true,
-		"tavernkeeper_low_on_cider":      true,
-		"tavernkeeper_has_a_keg_to_tap":  true,
+		"cider_keeper_has_a_keg_ordered":            true,
+		"keeper_of_both_a_packhorse_and_an_ox_cart": true,
+		"tavernkeeper_low_on_cider":                 true,
+		"tavernkeeper_has_a_keg_to_tap":             true,
 		// LLM-1528: the sawyer at his post.
 		"sawyer_chooses_his_work":                 true,
 		"sawyer_short_of_logs_son_in_the_mill":    true,

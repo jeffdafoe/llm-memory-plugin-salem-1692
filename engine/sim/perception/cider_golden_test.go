@@ -91,6 +91,15 @@ func init() {
 		s.Huddles = nil
 	})
 	scene("cider_keeper_has_a_keg_ordered", "LLM-1713: Reuben has sold John a keg. He reads that the packhorse takes it, with nothing to hand over.", ciderKeeperID, ordered)
+	scene("keeper_of_both_a_packhorse_and_an_ox_cart", "LLM-1713: one yard with both. Each load is named with what brings it.", ciderKeeperID, func(s *sim.Snapshot) {
+		ordered(s)
+		s.Environment.Carts["ox-cart"] = &sim.Cart{ID: "ox-cart", Kind: sim.CartKindOx, Owner: ciderKeeperID, Facing: "west"}
+		s.ItemKinds["firewood"] = &sim.ItemKindDef{Name: "firewood", DisplayLabel: "Firewood", DisplayLabelSingular: "bundle of firewood", DisplayLabelPlural: "bundles of firewood", Category: sim.ItemCategoryMaterial, Capabilities: []string{"portable"}, CarryMax: 5}
+		s.Actors[ciderKeeperID].Goods.Set("firewood", 20)
+		wood := *s.Orders[42]
+		wood.ID, wood.LedgerID, wood.Item, wood.Qty, wood.Amount = 43, 43, "firewood", 10, 8
+		s.Orders[43] = &wood
+	})
 	scene("cider_keepers_daughter_leads_the_packhorse", "LLM-1713: Jerusha has set down the Tavern's keg. She reads what comes next, of a horse and cider and not of a cart and wood.", "jerusha", func(s *sim.Snapshot) {
 		s.Actors["jerusha"].CartRound = &sim.CartRoundView{Pack: true, Brought: "1 keg of cider at the Tavern", Next: []string{"the Inn"}}
 	})
@@ -101,7 +110,7 @@ func init() {
 func kegSnapshot() *sim.Snapshot {
 	s := ciderSnapshot(map[sim.ItemKind]int{"cider": 14, "cider_keg": 28, "apples": 12}, true)
 	s.LocalDateUTC = time.Date(2026, 12, 28, 0, 0, 0, 0, time.UTC)
-	s.Environment.Carts = map[sim.CartID]*sim.Cart{"packhorse": {ID: "packhorse", Kind: sim.CartKindPack, Owner: ciderKeeperID, Facing: "west"}}
+	s.Environment.Carts = map[sim.CartID]*sim.Cart{"packhorse": {ID: "packhorse", Kind: sim.CartKindPack, Owner: ciderKeeperID, Facing: "west", Home: &sim.CartStand{Facing: "west"}}}
 	s.ItemKinds[sim.CiderKeg].CarryMax = 1
 	john := s.Actors["lewis"]
 	delete(s.Actors, "lewis")
@@ -125,6 +134,7 @@ func TestGoldensKegs(t *testing.T) {
 		"tavernkeeper_has_a_keg_coming":              {[]string{"the packhorse brings it to the Tavern"}, []string{"## Restocking", "ox cart", "at 4 in the afternoon"}},
 		"tavernkeeper_has_a_keg_to_tap":              {[]string{"## Your trade"}, []string{"## Restocking"}},
 		"cider_keeper_has_a_keg_ordered":             {[]string{"## The packhorse", "1 keg of cider for John Ellis, paid for: the packhorse takes it to the Tavern"}, []string{"ox cart", "## Orders to deliver"}},
+		"keeper_of_both_a_packhorse_and_an_ox_cart":  {[]string{"## The ox cart\n- 10 bundles of firewood for John Ellis, paid for: the cart takes it", "- 1 keg of cider for John Ellis, paid for: the packhorse takes it"}, nil},
 		"cider_keepers_daughter_leads_the_packhorse": {[]string{"## Your round with the packhorse", "You have just set down 1 keg of cider at the Tavern. The rest is for the Inn, and then you bring the horse home."}, []string{"oxen", "cart", "wood"}},
 	} {
 		i := slices.IndexFunc(perceptionScenarios, func(sc perceptionScenario) bool { return sc.name == name })

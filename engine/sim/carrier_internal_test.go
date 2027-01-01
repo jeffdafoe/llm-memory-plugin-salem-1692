@@ -72,7 +72,13 @@ func TestKegIsBroughtToABusiness(t *testing.T) {
 		{"a player takes one away", "wendy", 1, nil, LoadCarried},
 		{"and no second", "wendy", 2, nil, LoadTooMuch},
 		{"a trader with a cart of his own", "trader", 1, nil, LoadCarried},
+		{"and as many as he likes", "trader", 5, nil, LoadCarried},
 		{"one is on order", "john", 1, func() { orderKeg(w, 9, "john", tenOClock) }, LoadOnOrder},
+		{"a packhorse that goes on no round", "hannah", 1, func() {
+			c := *w.Environment.Carts[pack]
+			c.Home = nil
+			w.Environment.Carts[pack] = &c
+		}, LoadCarried},
 		{"no packhorse in the village", "hannah", 1, func() { delete(w.Environment.Carts, pack) }, LoadCarried},
 	} {
 		if tc.change != nil {
@@ -127,7 +133,7 @@ func TestPackhorseRound(t *testing.T) {
 		t.Errorf("orders %s, %s, %s: want the first two brought", first.State, second.State, third.State)
 	}
 	c := w.Environment.Carts[pack]
-	if !c.atHome() || c.Out || c.Upto != 0 || w.cartRounds[pack] != nil {
+	if !c.atHome() || c.Out || c.Aboard != nil || w.cartRounds[pack] != nil {
 		t.Errorf("after the round it is %+v", c)
 	}
 	if john, jerusha, reuben := w.Actors["john"], w.Actors["jerusha"], w.Actors["reuben"]; john.Goods.Count(CiderKeg) != 1 || jerusha.Coins != 1+2*CartLoadFee || reuben.Coins != 5+2*40 {
@@ -219,5 +225,63 @@ func TestCarterBringsNoKegs(t *testing.T) {
 	}
 	if !slices.Equal(wants, []ItemKind{"flour"}) {
 		t.Errorf("John wants %v of a carter, want flour alone", wants)
+	}
+}
+
+// A lot offered to a business stands on the terms on which it could be bought.
+func TestKegLotForABusiness(t *testing.T) {
+	w := ciderStreet(t)
+	keg := QuoteLine{ItemKind: CiderKeg, Qty: 1}
+	for _, tc := range []struct {
+		name   string
+		lines  []QuoteLine
+		amount int
+		ok     bool
+	}{
+		{"one", []QuoteLine{keg}, 42, true},
+		{"two", []QuoteLine{{ItemKind: CiderKeg, Qty: 2}}, 84, true},
+		{"three", []QuoteLine{{ItemKind: CiderKeg, Qty: 3}}, 120, false},
+		{"with mugs beside it", []QuoteLine{keg, {ItemKind: CiderItemKind, Qty: 2}}, 46, false},
+		{"for less than the way costs", []QuoteLine{keg}, 2, false},
+	} {
+		if err := quoteLoadRefusal(w, "reuben", "john", tc.lines, false, nil, tc.amount); (err == nil) != tc.ok {
+			t.Errorf("%s: %v", tc.name, err)
+		}
+	}
+	orderKeg(w, 9, "john", tenOClock)
+	if quoteLoadRefusal(w, "reuben", "john", []QuoteLine{keg}, false, nil, 42) == nil {
+		t.Error("a second keg is offered while one is on its way")
+	}
+}
+
+// Stopped after the first door and taken up again, the horse brings the other keg that hung on
+// it once, and none that did not, though that one is older and can be brought by now.
+func TestPackhorseRound_TakenUpAgain(t *testing.T) {
+	w := ciderStreet(t)
+	w.Actors["josiah"] = carter("josiah", 30, 2)
+	josiah := w.Actors["josiah"]
+	josiah.RestockPolicy, josiah.RecentActions = tapsKegs(), NewRingBuffer[Action](4) // he works nowhere yet
+	old := orderKeg(w, 1, "josiah", tenOClock.Add(-3*time.Hour))
+	orderKeg(w, 2, "john", tenOClock.Add(-2*time.Hour))
+	orderKeg(w, 3, "hannah", tenOClock.Add(-time.Hour))
+	now := tenOClock
+	for w.Orders[2].State == OrderStateReady && w.Orders[3].State == OrderStateReady && now.Before(tenOClock.Add(8*time.Minute)) {
+		now = liveOn(t, w, now, time.Second, nil)
+	}
+	if c := w.Environment.Carts[pack]; !slices.Equal(c.Aboard, []OrderID{2, 3}) || !c.Out {
+		t.Fatalf("at the first door it is %+v", c)
+	}
+	w.cartRounds = nil // what a restart forgets
+	josiah.WorkStructureID = "inn"
+	now = liveOn(t, w, now, 8*time.Minute, nil)
+	if w.Orders[2].State != OrderStateDelivered || w.Orders[3].State != OrderStateDelivered || old.State != OrderStateReady {
+		t.Errorf("orders %s, %s and the old one %s", w.Orders[2].State, w.Orders[3].State, old.State)
+	}
+	if n, m := w.Actors["john"].Goods.Count(CiderKeg), w.Actors["hannah"].Goods.Count(CiderKeg); n != 1 || m != 1 || w.Actors["reuben"].Coins != 5+2*40 || w.Actors["reuben"].Goods.Count(CiderKeg) != 8 {
+		t.Errorf("John has %d, Hannah %d, Reuben %d coins and %d kegs", n, m, w.Actors["reuben"].Coins, w.Actors["reuben"].Goods.Count(CiderKeg))
+	}
+	liveOn(t, w, now.Add(packhorseRests), 8*time.Minute, nil)
+	if old.State != OrderStateDelivered {
+		t.Errorf("the next round leaves the old one %s", old.State)
 	}
 }

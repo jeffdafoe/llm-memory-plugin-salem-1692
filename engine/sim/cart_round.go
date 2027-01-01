@@ -202,7 +202,7 @@ func cartLoads(w *World, c *Cart, onRound bool) []*Order {
 		if place, _ := loads.BoundFor(o); buyer == nil || w.VillageObjects[VillageObjectID(place)] == nil {
 			continue
 		}
-		if onRound && (o.GoodsReadyAt.After(c.SetOut) || c.Upto != 0 && o.ID > c.Upto) {
+		if onRound && (o.GoodsReadyAt.After(c.SetOut) || c.Kind == CartKindPack && !slices.Contains(c.Aboard, o.ID)) {
 			continue
 		}
 		out = append(out, o)
@@ -447,10 +447,12 @@ func tendCartRound(w *World, id CartID, now time.Time) {
 			endCartRound(w, id, now)
 			return
 		}
-		laden.Upto = 0
+		laden.Aboard = nil
 		if c.Kind == CartKindPack {
 			loads = loads[:packhorseTakes(loads)]
-			laden.Upto = loads[len(loads)-1].ID
+			for _, o := range loads {
+				laden.Aboard = append(laden.Aboard, o.ID)
+			}
 		}
 		r.loaded, r.looked, r.until = true, true, now.Add(cartRoundLoads)
 		laden.SetOut, laden.Out, laden.Load = now, true, loadShown(loads, laden.TownsWood())
@@ -497,7 +499,7 @@ func beginCartRound(w *World, c *Cart, now time.Time) *cartRound {
 func endCartRound(w *World, id CartID, now time.Time) {
 	delete(w.cartRounds, id)
 	c := *w.Environment.Carts[id]
-	c.Load, c.Out, c.Upto = nil, false, 0
+	c.Load, c.Out, c.Aboard = nil, false, nil
 	if n := c.TownsWood(); n > 0 {
 		c.Load = loadShown(nil, n)
 	}

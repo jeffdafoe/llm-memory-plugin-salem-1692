@@ -2,6 +2,7 @@ package perception
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 
@@ -214,10 +215,10 @@ func buildLoadsToHouse(snap *sim.Snapshot, subject sim.ActorID, verdicts map[sim
 // CartLoadsView is what the one who sells from the yard knows of the ox cart: what it is
 // for, said while there is somebody to sell to, and the loads that wait for it.
 type CartLoadsView struct {
-	Explain []string // the goods with a limit that they sell, each as "5 firewood"
+	Explain []string // the goods with a limit that the ox cart brings, each as "5 firewood"
+	Kegs    bool     // they sell kegs, which their packhorse brings (LLM-1713)
 	Houses  bool     // houses have their firewood brought too (LLM-1581)
 	Loads   []CartLoadView
-	By      sim.Carrier
 }
 
 // CartLoadView is one paid load that waits for the cart.
@@ -226,6 +227,7 @@ type CartLoadView struct {
 	Buyer string
 	To    string // the buyer's business or house, "the Inn"
 	Short int    // how many of them are still to be made
+	By    sim.Carrier
 }
 
 // buildCartLoads returns nil for everybody but the seller of a yard with an ox cart, or of
@@ -235,13 +237,16 @@ func buildCartLoads(snap *sim.Snapshot, subject sim.ActorID, subjectSnap *sim.Ac
 		return nil
 	}
 	loads := sim.LoadsOfSnapshot(snap)
-	v := &CartLoadsView{Houses: snap.HomeWood.On, By: sim.CarrierOf("")}
+	v := &CartLoadsView{Houses: snap.HomeWood.On}
 	// A load that is paid for is listed also when he has no cart any more: it is still
 	// owed, and its goods are set aside.
 	if inCompany && subjectSnap.RestockPolicy != nil {
 		for _, e := range subjectSnap.RestockPolicy.ProduceEntries() {
 			if armful, limited := loads.Armful(e.Item); limited && loads.HasCarrier(subject, e.Item) {
-				v.By = sim.CarrierOf(e.Item)
+				if sim.AlwaysBrought(e.Item) {
+					v.Kegs = true
+					continue
+				}
 				v.Explain = append(v.Explain, fmt.Sprintf("%d %s", armful, orderCountNoun(snap, e.Item, armful)))
 			}
 		}
@@ -254,17 +259,17 @@ func buildCartLoads(snap *sim.Snapshot, subject sim.ActorID, subjectSnap *sim.Ac
 	}
 	sort.Slice(orders, func(i, j int) bool { return orders[i].ID < orders[j].ID })
 	for _, o := range orders {
-		v.By = sim.CarrierOf(o.Item)
 		buyer := string(o.BuyerID)
 		if a := snap.Actors[o.BuyerID]; a != nil && a.DisplayName != "" {
 			buyer = a.DisplayName
 		}
 		v.Loads = append(v.Loads, CartLoadView{
+			By:    sim.CarrierOf(o.Item),
 			Goods: fmt.Sprintf("%d %s", o.Qty, orderCountNoun(snap, o.Item, o.Qty)), Buyer: buyer, To: loadPlaceLabel(snap, o.BuyerID, o.Item),
 			Short: max(o.Qty-sim.StockFreeForOrder(snap.Orders, o, subjectSnap.Goods.Count(o.Item)), 0),
 		})
 	}
-	if len(v.Explain) == 0 && len(v.Loads) == 0 {
+	if len(v.Explain) == 0 && !v.Kegs && len(v.Loads) == 0 {
 		return nil
 	}
 	return v
@@ -274,25 +279,33 @@ func renderCartLoads(b *strings.Builder, v *CartLoadsView) {
 	if v == nil {
 		return
 	}
-	fmt.Fprintf(b, "## The %s\n", v.By.Name)
-	if len(v.Explain) > 0 && v.By.Kind == sim.CartKindPack {
-		fmt.Fprintf(b, "A business that buys a keg does not carry it off: your packhorse takes it there by daylight. %s of the price are for the packhorse, so ask that much more.\n", coinsPhrase(sim.CartLoadFee))
-	} else if len(v.Explain) > 0 {
-		who := "A business that wants more has it"
-		if v.Houses {
-			who = "A business that wants more, or a house that lays in firewood for the winter, has it"
+	for _, by := range []sim.Carrier{sim.CarrierOf(""), sim.CarrierOf(sim.CiderKeg)} {
+		pack := by.Kind == sim.CartKindPack
+		mine := slices.DeleteFunc(slices.Clone(v.Loads), func(l CartLoadView) bool { return l.By != by })
+		if len(mine) == 0 && (pack && !v.Kegs || !pack && len(v.Explain) == 0) {
+			continue
 		}
-		fmt.Fprintf(b, "Nobody carries off more than %s at a time. %s brought by your ox cart, which goes out at 4 in the afternoon: %s of the price are for the cart, so ask that much more.\n",
-			strings.Join(v.Explain, " or "), who, coinsPhrase(sim.CartLoadFee))
-	}
-	for _, l := range v.Loads {
-		fmt.Fprintf(b, "- %s for %s, paid for: the %s takes it to %s, and then you have your coins for it", sanitizeInline(l.Goods), sanitizeInline(l.Buyer), v.By.Short, l.To)
-		if l.Short > 0 {
-			fmt.Fprintf(b, " — you have %d of it still to make", l.Short)
+		fmt.Fprintf(b, "## The %s\n", by.Name)
+		if pack && v.Kegs {
+			fmt.Fprintf(b, "A business that buys a keg does not carry it off: your packhorse takes it there by daylight. %s of the price are for the packhorse, so ask that much more.\n", coinsPhrase(sim.CartLoadFee))
+		}
+		if !pack && len(v.Explain) > 0 {
+			who := "A business that wants more has it"
+			if v.Houses {
+				who = "A business that wants more, or a house that lays in firewood for the winter, has it"
+			}
+			fmt.Fprintf(b, "Nobody carries off more than %s at a time. %s brought by your ox cart, which goes out at 4 in the afternoon: %s of the price are for the cart, so ask that much more.\n",
+				strings.Join(v.Explain, " or "), who, coinsPhrase(sim.CartLoadFee))
+		}
+		for _, l := range mine {
+			fmt.Fprintf(b, "- %s for %s, paid for: the %s takes it to %s, and then you have your coins for it", sanitizeInline(l.Goods), sanitizeInline(l.Buyer), by.Short, l.To)
+			if l.Short > 0 {
+				fmt.Fprintf(b, " — you have %d of it still to make", l.Short)
+			}
+			b.WriteString("\n")
 		}
 		b.WriteString("\n")
 	}
-	b.WriteString("\n")
 }
 
 // renderCartRound writes the round for the man who drives it. The engine sends him, so
