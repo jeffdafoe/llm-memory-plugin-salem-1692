@@ -1783,6 +1783,8 @@ func _apply_activity_animation(container: Node2D) -> void:
             _step_work_sprite(sprite, Vector2.ZERO)
             return
     if work == SERVICE_ANIMATION:
+        if container.has_meta("walking"):
+            return      # the walk in is still drawn; npc_arrived comes through here again
         # Drawn side-on only.
         facing = "west" if facing == "west" else "east"
         if sprite.sprite_frames.has_animation(facing + "_" + work):

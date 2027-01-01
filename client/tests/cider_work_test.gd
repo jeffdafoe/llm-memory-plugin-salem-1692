@@ -434,10 +434,24 @@ func _test_more_people_than_chores() -> void:
                 taken[hands[id]["chore"]] = true
     _run_for(40.0, apart)
     _check("four are at chores", hands.values().filter(func(h): return h.has("chore")).size(), CiderWork.CHORES.size())
-    people[0].get_meta("sprite_data")["making"] = "cider_keg"
+    # A batch comes on while one sweeps by the grinder.
+    var sweeper: Node2D = null
+    for i in 60 * 30:
+        _run_for(0.04)
+        for id in hands:
+            if hands[id].get("chore", -1) == CiderWork.BY_THE_GRINDER and hands[id]["step"] == "work":
+                sweeper = _world.placed_npcs[id]
+        if sweeper != null:
+            break
+    _check("one sweeps by the grinder", sweeper != null, true)
+    var presser: Node2D = people[0] if people[0] != sweeper else people[1]
+    presser.get_meta("sprite_data")["making"] = "cider_keg"
+    _run_for(12.0)
+    _check("he has left it (%s)" % sweeper.position, sweeper.position.x < 2440.0, true)
+    _check("nobody waits on top of another", people.all(func(a): return people.all(func(b): return a == b or _pose_kind(a) == "walk" or _pose_kind(b) == "walk" or a.position.distance_to(b.position) > 20.0)), true)
     _run_for(30.0, func() -> void:
         apart.call()
-        _check("none by the grinder", hands.values().any(func(h): return h["job"] == "chores" and h.get("chore", -1) == CiderWork.BY_THE_GRINDER), false))
+        _check("none by the grinder while it goes", _work._in_use(CiderWork.GRINDER) and hands.values().any(func(h): return h["job"] == "chores" and h.get("chore", -1) == CiderWork.BY_THE_GRINDER), false))
 
 
 ## In any other open building the world has him hammer where he stands.
@@ -453,6 +467,15 @@ func _test_the_wright_elsewhere() -> void:
     _world.play_npc_animation(wright, "east", "walk")
     _service(wright, false)
     _check("a walk that has begun goes on", _anim(wright), "east_walk")
+    # The job begins while the client still draws the walk in.
+    wright.set_meta("walking", true)
+    wright.set_meta("facing", "east")
+    _world.play_npc_animation(wright, "east", "walk")
+    _service(wright, true, "stall")
+    _check("the walk in goes on", _anim(wright), "east_walk")
+    wright.remove_meta("walking")
+    _world._apply_activity_animation(wright)
+    _check("there: he hammers", _anim(wright), "east_smith")
     # Straight from the job to one that has its own way out of the pose (milking).
     _service(wright, true, "stall")
     _world.apply_npc_source_activity_changed({"id": "lewis", "kind": "milk", "object_id": "stall"})

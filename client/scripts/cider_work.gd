@@ -471,7 +471,7 @@ func _chores(id, npc: Node2D, h: Dictionary, delta: float) -> void:
     if not h.has("chore") or not _chore_free(id, h["chore"]):
         _next_chore(id, h, int(h.get("chore", -1)) + 1)
     if not h.has("chore"):
-        _pose(npc, "south", "idle")     # all of them are taken: they stand until one is free
+        _call(id, npc, h, delta)        # all of them are taken: they wait where callers do
         return
     var chore: Array = CHORES[h["chore"]]
     match h["step"]:
@@ -498,9 +498,10 @@ func _next_chore(id, h: Dictionary, from: int) -> void:
     for i in CHORES.size():
         if _chore_free(id, (from + i) % CHORES.size()):
             h["chore"] = (from + i) % CHORES.size()
-            break
-    h["step"] = "go"
-    h["to"] = []
+            h["step"] = "go"
+            h["to"] = []
+            h.erase("place")
+            return
 
 
 func _chore_free(id, chore: int) -> bool:
@@ -514,13 +515,13 @@ func _chore_free(id, chore: int) -> bool:
     return true
 
 
-## Each caller keeps their place for as long as they stay. A player stands at the bay.
+## A place to wait. Each caller keeps theirs for as long as they stay. A player stands at the bay.
 func _call(id, npc: Node2D, h: Dictionary, delta: float) -> void:
     var players: bool = world.placed_npcs.values().any(func(n): return is_instance_valid(n) and _is_player(n) and _inside(n))
     if not h.has("place") or (h["place"] == 0 and players):
         var taken := [0] if players else []
         for other in _hands:
-            if other != id and _hands[other]["job"] == "call" and _hands[other].has("place"):
+            if other != id and _hands[other].has("place"):
                 taken.append(_hands[other]["place"])
         h["place"] = 0
         while taken.has(h["place"]):
