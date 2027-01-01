@@ -56,6 +56,11 @@ func (h *watchHut) do(act func(sim.ActorID, sim.VillageObjectID, time.Time) sim.
 	}
 }
 
+// overNoGame ends a watch without the game, which brings nothing.
+func overNoGame(who sim.ActorID, hut sim.VillageObjectID, now time.Time) sim.Command {
+	return sim.EndWatchInHut(who, hut, nil, now)
+}
+
 func (h *watchHut) fall(at time.Time) {
 	h.t.Helper()
 	if _, err := sim.FallOutOfWatchHut("hut", "ann", at, h.now).Fn(h.w); err != nil {
@@ -77,7 +82,7 @@ func TestWatchHut_OneAtATime(t *testing.T) {
 	h.moved("ann up")
 	h.do(sim.PlayInWatchHut, "ben", sim.ErrWatchHutInUse)
 	h.do(sim.LeaveWatchHut, "ben", nil)
-	h.do(sim.EndWatchInHut, "ben", nil)
+	h.do(overNoGame, "ben", nil)
 	h.moved()
 	// Hours later she still plays, and nothing has put her out.
 	h.after(5 * time.Hour)
@@ -93,10 +98,10 @@ func TestWatchHut_OneAtATime(t *testing.T) {
 func TestWatchHut_FallsOutAfterTheWatch(t *testing.T) {
 	h := newWatchHut(t)
 	h.do(sim.PlayInWatchHut, "ann", nil)
-	h.do(sim.EndWatchInHut, "ann", nil)
+	h.do(overNoGame, "ann", nil)
 	falls := h.now.Add(sim.WatchHutLinger)
 	h.after(time.Second)
-	h.do(sim.EndWatchInHut, "ann", nil) // said twice: the first counts
+	h.do(overNoGame, "ann", nil) // said twice: the first counts
 	if len(*h.delays) != 1 {
 		t.Fatalf("falls waiting: %v, want one", *h.delays)
 	}
@@ -113,7 +118,7 @@ func TestWatchHut_FallsOutAfterTheWatch(t *testing.T) {
 func TestWatchHut_AnotherWatch(t *testing.T) {
 	h := newWatchHut(t)
 	h.do(sim.PlayInWatchHut, "ann", nil)
-	h.do(sim.EndWatchInHut, "ann", nil)
+	h.do(overNoGame, "ann", nil)
 	falls := h.now.Add(sim.WatchHutLinger)
 	h.after(time.Second)
 	h.do(sim.PlayInWatchHut, "ann", nil)
@@ -133,7 +138,7 @@ func TestWatchHut_WhoIsGoneHoldsNothing(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			h := newWatchHut(t)
 			h.do(sim.PlayInWatchHut, "ann", nil)
-			h.do(sim.EndWatchInHut, "ann", nil)
+			h.do(overNoGame, "ann", nil)
 			falls := h.now.Add(sim.WatchHutLinger)
 			gone(h)
 			h.do(sim.PlayInWatchHut, "ben", nil)
@@ -159,7 +164,7 @@ func TestWatchHut_WhoIsGoneHoldsNothing(t *testing.T) {
 	// She is let go without a fall.
 	h := newWatchHut(t)
 	h.do(sim.PlayInWatchHut, "ann", nil)
-	h.do(sim.EndWatchInHut, "ann", nil)
+	h.do(overNoGame, "ann", nil)
 	h.w.Actors["ann"].Pos.X = 40
 	h.fall(h.now.Add(sim.WatchHutLinger))
 	h.moved("ann up", "ann down")

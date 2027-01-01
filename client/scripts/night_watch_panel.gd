@@ -77,8 +77,8 @@ const NO_LINE := Color(0.90, 0.30, 0.20, 0.9)
 
 signal opened()
 signal closed()
-## The watch is over, and the player asks for another.
-signal ended()
+## The watch is over, with this many sheaves left, and the player asks for another.
+signal ended(sheaves: int)
 signal again()
 
 ## Its village_season and snowy_ground() are those of the watch. Set by main.gd.
@@ -664,7 +664,16 @@ func _on_over(won: bool) -> void:
     end_text.text = "\n".join(lines)
     _show_end(true)
     _sync()
-    ended.emit()
+    ended.emit(w.sheaves)
+
+
+## What the watch has brought, from the engine, which answers a moment after the end
+## (LLM-1623). False when the player does not look at the end of a watch any more.
+func tell_outcome(words: String) -> bool:
+    if not _open or not end_card.visible:
+        return false
+    end_text.text += "\n" + words
+    return true
 
 
 func _on_again() -> void:

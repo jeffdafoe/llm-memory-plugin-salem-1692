@@ -34,6 +34,8 @@ func TestHandlePCWatchHut(t *testing.T) {
 		{`{"object_id":"hut","moment":"play","x":1}`, http.StatusBadRequest, ""},
 		{`{"object_id":"barrel","moment":"play"}`, http.StatusUnprocessableEntity, ""},
 		{`{"object_id":"hut","moment":"play"}`, http.StatusOK, "pc-tester"},
+		{`{"object_id":"hut","moment":"over","sheaves":21}`, http.StatusBadRequest, "pc-tester"},
+		{`{"object_id":"hut","moment":"over","sheaves":-1}`, http.StatusBadRequest, "pc-tester"},
 		{`{"object_id":"hut","moment":"over"}`, http.StatusOK, "pc-tester"},
 		{`{"object_id":"hut","moment":"play"}`, http.StatusOK, "pc-tester"},
 		{`{"object_id":"hut","moment":"down"}`, http.StatusOK, ""},
@@ -52,6 +54,29 @@ func TestHandlePCWatchHut(t *testing.T) {
 	}
 	if rec := post(t, srv, route, `{"object_id":"hut","moment":"play"}`); rec.Code != http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), "Somebody is up there already") {
 		t.Errorf("in use: %d %s", rec.Code, rec.Body)
+	}
+}
+
+// The end of a watch is answered with what it brought.
+func TestHandlePCWatchHut_Pay(t *testing.T) {
+	w := seededWorld(t)
+	seedPC(t, w, "pc-tester", "tester", 10, 10)
+	seedOuthouse(t, w, "hut", 11, 10, false)
+	inWorld(t, w, func(w *sim.World) {
+		w.VillageObjects["hut"].Tags = []string{sim.TagWatchHut}
+		w.VillageObjects["hut"].OwnerActorID = ""
+		w.Environment.TownChest = 500
+	})
+	srv := NewServer(w, okAuth{})
+	for _, tc := range [][2]string{
+		{`{"object_id":"hut","moment":"play"}`, `{}`},
+		{`{"object_id":"hut","moment":"over","sheaves":10}`, `{"coins":6,"words":"The town pays you 6 coins."}`},
+		{`{"object_id":"hut","moment":"over","sheaves":10}`, `{"coins":6,"words":"The town pays you 6 coins."}`},
+		{`{"object_id":"hut","moment":"down"}`, `{}`},
+	} {
+		if rec := post(t, srv, "/api/village/pc/watch-hut", tc[0]); rec.Code != http.StatusOK || strings.TrimSpace(rec.Body.String()) != tc[1] {
+			t.Errorf("%s: %d %s, want %s", tc[0], rec.Code, rec.Body, tc[1])
+		}
 	}
 }
 

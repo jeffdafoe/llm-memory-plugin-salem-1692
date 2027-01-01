@@ -16,7 +16,8 @@ const MILL_AT := Vector2(-848, -496)
 const DOOR := Vector2(-912, -432)
 const LAYERS := [["body", {"skin": 2}], ["breeches", {"c3": 3}], ["shirt", {"c4": 26}], ["shoes", {"c4": 37}], ["hair", {"hair": 2}]]
 const TESTS := ["_test_the_round_of_a_cut", "_test_the_log_is_sawn_past_the_blade", "_test_the_log_comes_back_sawn", "_test_nobody_works_without_a_batch",
-    "_test_the_sawyer_stands_by_the_saw", "_test_the_blade_goes_into_the_log", "_test_dust_flies_while_it_cuts", "_test_the_lever_is_in_his_hands", "_test_a_walk_wins", "_test_each_has_a_place", "_test_everybody_works_while_it_saws", "_test_the_heap_grows_and_is_swept", "_test_the_helper_goes_with_the_log", "_test_the_mills_own_man_saws", "_test_customers_and_players", "_test_a_crowd", "_test_it_lets_everybody_go", "_test_the_places_are_seen", "_test_it_stays_on_top", "_test_the_sheets_fit"]
+    "_test_the_sawyer_stands_by_the_saw", "_test_the_blade_goes_into_the_log", "_test_dust_flies_while_it_cuts", "_test_the_lever_is_in_his_hands", "_test_a_walk_wins", "_test_each_has_a_place", "_test_everybody_works_while_it_saws", "_test_the_heap_grows_and_is_swept", "_test_the_helper_goes_with_the_log", "_test_the_mills_own_man_saws", "_test_customers_and_players", "_test_a_crowd", "_test_it_lets_everybody_go", "_test_the_places_are_seen", "_test_it_stays_on_top", "_test_the_sheets_fit",
+    "_test_the_wright_is_at_the_wheel"]
 
 var _failures := 0
 var _checks := 0
@@ -524,3 +525,31 @@ func _test_the_sheets_fit() -> void:
     _check("log", SawWork.LOG_SHEET.get_size(), SawWork.LOG_FRAME * Vector2(1, 2))
     _check("sash", SawWork.SASH_SHEET.get_size(), SawWork.SASH_FRAME * Vector2(2, 1))
     _check("lever", SawWork.LEVER_SHEET.get_size(), SawWork.LEVER_FRAME * Vector2(4, 1))
+
+
+## The wright at his equipment job (LLM-1718) is at the wheel with one tool after another,
+## clear of those who saw.
+func _test_the_wright_is_at_the_wheel() -> void:
+    var people := _crew("board")
+    var wright := _person("lewis")
+    _world.apply_npc_source_activity_changed({"id": "lewis", "kind": "service", "object_id": MILL_ID})
+    _run_for(8.0)
+    var spot := MILL_AT + SawWork.WRIGHT - SawWork.ANCHOR
+    var seen := {}
+    for i in 30 * 25:
+        _work._process(1.0 / 30.0)
+        seen[_pose_of(wright)] = true
+        for npc in people:
+            _check("out of their way", npc.position.distance_to(wright.position) > 24.0, true)
+    _check("by the wheel", wright.position, spot)
+    _check("with each of his tools", seen.keys().all(func(a): return a in ["east_smith", "east_tongs", "east_wipe"]) and seen.size() == 3, true)
+    _world.apply_npc_source_activity_changed({"id": "lewis", "kind": "", "object_id": ""})
+    _run_for(12.0)
+    _check("the job is done: at the steps", _pose_of(wright).ends_with("_idle") and wright.position.distance_to(DOOR) < 60.0, true)
+    # The mill goes in the middle of a job: he hammers on where the engine has him.
+    _world.apply_npc_source_activity_changed({"id": "lewis", "kind": "service", "object_id": MILL_ID})
+    _run_for(12.0)
+    _check("at the wheel again", wright.position, spot)
+    _mill.remove_child(_work)
+    _work.free()
+    _check("the mill is gone: on his tile, still at the job", [wright.position, _pose_of(wright).ends_with("_smith")], [DOOR, true])
