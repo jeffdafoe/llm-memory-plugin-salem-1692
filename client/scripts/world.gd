@@ -51,6 +51,7 @@ const VillageCartsScript = preload("res://scripts/village_carts.gd")
 const WindowLightScript = preload("res://scripts/window_light.gd")
 const TreelineFigureScript = preload("res://scripts/treeline_figure.gd")
 const ForestTree = preload("res://scripts/forest_tree.gd")
+const FelledTree = preload("res://scripts/felled_tree.gd")
 const FrameRateScript = preload("res://scripts/frame_rate.gd")
 const TerrainSaverScript = preload("res://scripts/terrain_saver.gd")
 const SeenGroundScript := preload("res://scripts/seen_ground.gd")
@@ -1755,7 +1756,8 @@ func _apply_activity_animation(container: Node2D) -> void:
     # The tooltip's "Eating" / "Drinking" reads this, for every sprite.
     container.set_meta("source_activity_need", _worked_refresh(container, "attribute"))
     # Read before the sync below drops it: a drinker done at a well walks back.
-    var was_at_well := container.has_meta("well_drink_at")
+    # So does he who has cut up a tree: he can be far along the trunk.
+    var was_at_well := container.has_meta("well_drink_at") or container.has_meta("at_felled_tree")
     # The well's bucket comes up for any drinker, whatever their sprite.
     _sync_well_drink(container)
     var sprite := _npc_sprite(container)
@@ -1766,6 +1768,13 @@ func _apply_activity_animation(container: Node2D) -> void:
     var served := _shows_service(container, sprite)
     container.remove_meta("servicing")
     var work := _work_animation(container)
+    var lying := _felled_tree_of(container)
+    if lying != null and sprite.sprite_frames.has_animation("east_chop"):
+        _pose_at_felled_tree(container, sprite, lying)
+        return
+    if container.has_meta("at_felled_tree"):
+        container.remove_meta("at_felled_tree")
+        sprite.z_index = 0
     if work == "sit" and sprite.animation.ends_with("_walk"):
         # A walk owns the sprite; a rest flag that has not caught up never sits a walker.
         return
@@ -1924,7 +1933,9 @@ func _work_aim(container: Node2D, sprite: AnimatedSprite2D,
     var wood := object_map_wood(target)
     if ForestTree.stage(str(target.get_meta("current_state", ""))) > 0 \
             and _worked_refresh(container, "gather_item") == ForestTree.YIELD:
-        # A tree is cut at the trunk, not at the nearest leaf.
+        # A tree is cut at the trunk, not at the nearest leaf, and from the side that it
+        # will not fall to.
+        facings = ["east" if FelledTree.side_of(self, target) > 0 else "west"]
         rect = Rect2(target.position + ForestTree.TRUNK.position, ForestTree.TRUNK.size)
         wood = PackedVector2Array()
     return WorkAim.aim(container.position, rect, sprite.scale.x, WORK_MAX_STEP_TILES * VillageApi.tile_size, points, facings, wood)
@@ -2091,13 +2102,18 @@ func _on_work_frame(container: Node2D, sprite: AnimatedSprite2D) -> void:
     if sprite.has_meta("work_base"):
         step = sprite.position - (sprite.get_meta("work_base") as Vector2)
     var at := WorkAim.strike_point(Vector2.ZERO, step, facing, sprite.scale.x, WorkAim.strike_points(sprite))
-    if not _blow_lands(target, container.position + at):
+    var forest := _worked_refresh(container, "gather_item") == ForestTree.YIELD
+    if not forest and not _blow_lands(target, container.position + at):
         return
     var chips := WorkChipsScript.new()
     chips.position = at
     chips.z_index = 1
     container.add_child(chips)
     chips.burst(WorkChipsScript.palette(_work_target_name(target)), -WorkAim.FACING_DIR.get(facing, Vector2.DOWN))
+    if forest:
+        play_sound_at("axe_chop", target.global_position)
+        if not target.has_node(FELLED_TREE):
+            _shudder(target)
     # Driving a tent peg (LLM-798) knocks.
     if str(container.get_meta("source_activity_kind", "")) == "pitch":
         Sound.play("hammer_miss")
@@ -3596,6 +3612,7 @@ func _place_object(data: Dictionary) -> void:
     # door_note_changed (apply_door_note_changed).
     container.set_meta("has_note", bool(data.get("has_note", false)))
     refresh_door_note(container)
+    sync_felled_tree(container)
     _reaim_work_on(obj_id)
     # A business's debris overlay arriving moves its worker's aim onto it.
     if attached_to != null and str(attached_to) != "":
@@ -3971,6 +3988,79 @@ func sync_saw_work(container) -> void:
     work.world = self
     work.mill = container
     container.add_child(work)
+
+## The name of a tree's FelledTree node.
+const FELLED_TREE := "FelledTree"
+
+## The picture of a tree that a change of its state fells, or {} for any other change.
+func standing_tree(container: Node2D, old_state: String, new_state: String) -> Dictionary:
+    if ForestTree.stage(old_state) != ForestTree.FULL or not ForestTree.is_felled(new_state):
+        return {}
+    return FelledTree.picture_of(Catalog, container, old_state)
+
+## A felled tree lies beside its stump until it is cut up (felled_tree.gd, LLM-1722).
+## With standing, the picture it had a moment ago, it falls now.
+func sync_felled_tree(container: Node2D, standing: Dictionary = {}) -> void:
+    var lying: Node2D = container.get_node_or_null(FELLED_TREE)
+    var state := str(container.get_meta("current_state", ""))
+    if not ForestTree.is_felled(state):
+        if lying != null:
+            container.remove_child(lying)
+            lying.queue_free()
+        return
+    var picture := standing if not standing.is_empty() \
+        else FelledTree.standing_picture(Catalog, str(container.get_meta("asset_id", "")), state)
+    if picture.is_empty():
+        return
+    if lying != null:
+        lying.dress(picture)
+    else:
+        lying = FelledTree.new()
+        lying.name = FELLED_TREE
+        container.add_child(lying)
+        lying.setup(self, container, picture, not standing.is_empty())
+        _reaim_work_on(str(container.get_meta("object_id", "")))
+    # Under the stump's picture, which the trunk tips off.
+    container.move_child(lying, 0)
+
+## The felled tree that the container cuts up, or null.
+func _felled_tree_of(container: Node2D) -> Node2D:
+    if str(container.get_meta("source_activity_kind", "")) != "harvest":
+        return null
+    var target: Node2D = placed_objects.get(str(container.get_meta("source_activity_object_id", "")), null)
+    return target.get_node_or_null(FELLED_TREE) if target != null and is_instance_valid(target) else null
+
+## Put the man who fells a tree, or cuts it up, where the tree says (FelledTree.pose).
+## He walks there, and is drawn before the trunk.
+func _pose_at_felled_tree(container: Node2D, sprite: AnimatedSprite2D, lying: Node2D) -> void:
+    container.set_meta("at_felled_tree", true)
+    sprite.z_index = 1
+    var at: Dictionary = lying.pose(container, WorkAim.strike_points(sprite))
+    if at["step"] is Vector2 and _walk_to_well(container, sprite, at["step"]):
+        return
+    container.set_meta("facing", at["facing"])
+    play_npc_animation(container, at["facing"], at["motion"])
+    if at["step"] is Vector2:
+        _step_work_sprite(sprite, at["step"])
+    if at["motion"] == "chop":
+        _watch_work_strikes(container, sprite)
+
+## The pace of a walk, for what is drawn off the engine's tiles.
+func walk_speed() -> float:
+    return VillageApi.walk_speed_px_per_s()
+
+## A tree shudders under the axe: its picture rocks on its foot.
+func _shudder(tree: Node2D) -> void:
+    for child in tree.get_children():
+        if (child is Sprite2D or child is AnimatedSprite2D) and not child.is_queued_for_deletion():
+            var place: Vector2 = child.get_meta("still", child.position)
+            child.set_meta("still", place)
+            var tween: Tween = child.create_tween()
+            for turn: float in [0.007, -0.005, 0.003, 0.0]:
+                tween.tween_method(func(a: float) -> void:
+                    child.rotation = a
+                    child.position = place.rotated(a), child.rotation, turn, 0.06)
+            return
 
 const CIDER_WORK := "CiderWork"
 const SAW_WORK := "SawWork"

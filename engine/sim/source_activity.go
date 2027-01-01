@@ -127,6 +127,10 @@ type SourceActivity struct {
 	// against this order (landWrightJob), and the checkpoint saves a window that
 	// carries it, so a restart pauses the job rather than losing it.
 	OrderID OrderID
+	// CuttingUp: the second window of a tree's harvest, in which the felled tree is cut
+	// up (felling.go, LLM-1722). Set at the start, because a second man may have felled
+	// the tree by the time that this window ends.
+	CuttingUp bool
 	// TownWood: this stoke feeds the town's fire off the town's pile, which gives the wood
 	// when the window ends (town_wood.go, LLM-1580).
 	TownWood bool
@@ -481,8 +485,9 @@ func StartHarvest(actorID ActorID, qty int) Command {
 				Kind:      SourceActivityHarvest,
 				ObjectID:  objID,
 				StartedAt: now,
-				Until:     now.Add(harvestDuration(yield)),
+				Until:     now.Add(harvestDuration(obj, yield)),
 				Qty:       requested,
+				CuttingUp: yield == LogItemKind && obj.Felled(),
 			}
 			w.emit(&SourceActivityStarted{
 				ActorID:  actorID,
@@ -837,6 +842,32 @@ func applyCompletedSourceActivity(w *World, actorID ActorID, actor *Actor, act *
 			})
 			noticeOmen(w, OmenWitheredBush, actor, actorID, now)
 			return true
+		}
+		// A tree takes two windows (felling.go): at the end of the first it falls, and he
+		// goes on to cut it up. The client hears no end between the two, as between two
+		// drinks at a well.
+		if kind == LogItemKind && !act.CuttingUp && row.IsFinite() && *row.AvailableQuantity > 0 {
+			if obj.Felled() {
+				return false // somebody else has felled it under his axe
+			}
+			if fellTree(w, obj, now) {
+				actor.SourceActivity = &SourceActivity{
+					Kind:      SourceActivityHarvest,
+					ObjectID:  objID,
+					StartedAt: now,
+					Until:     now.Add(CuttingUpDuration),
+					Qty:       act.Qty,
+					CuttingUp: true,
+				}
+				w.emit(&SourceActivityStarted{
+					ActorID:  actorID,
+					ObjectID: objID,
+					Kind:     SourceActivityHarvest,
+					Until:    actor.SourceActivity.Until,
+					At:       now,
+				})
+				return true
+			}
 		}
 		// Stock may have drained during the window: ErrGatherableDepleted is a
 		// benign nothing-harvested completion (clamped to empty), so swallow it

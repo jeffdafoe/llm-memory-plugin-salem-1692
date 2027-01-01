@@ -289,7 +289,9 @@ func (o *VillageObject) ForageStock(item ItemKind) (int, bool) {
 
 // NearestWildForageSource returns the nearest named UNOWNED object with ripe
 // forage-to-sell stock of item, measured from `from` in integer squared tile
-// distance, with its stock and that distance. Ties break by more stock, then the
+// distance, with its stock and that distance. A tree that lies felled comes before
+// every other source, so it is cut up before the next one is felled (LLM-1722).
+// Ties break by more stock, then the
 // lowest id, for determinism over map iteration. ok is false when no unowned
 // source has stock. This is the selection behind the LLM-253 ranged cue
 // ("## Free sources you can gather from") AND the ranged forage warrant, so a
@@ -306,6 +308,12 @@ func NearestWildForageSource(objects map[VillageObjectID]*VillageObject, from Ti
 		t := obj.Pos.Tile()
 		dx, dy := t.X-from.X, t.Y-from.Y
 		d2 := dx*dx + dy*dy
+		if best != nil && obj.Felled() != best.Felled() {
+			if obj.Felled() {
+				best, stock, dist2 = obj, s, d2
+			}
+			continue
+		}
 		if best == nil || d2 < dist2 ||
 			(d2 == dist2 && s > stock) ||
 			(d2 == dist2 && s == stock && obj.ID < best.ID) {

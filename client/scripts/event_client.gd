@@ -784,6 +784,8 @@ func _on_object_state_changed(data: Dictionary) -> void:
     var new_state: String = data.get("state", "")
     var asset_id: String = node.get_meta("asset_id", "")
     var old_state := str(node.get_meta("current_state", ""))
+    # A full-grown tree is felled: it falls from the picture that it shows now.
+    var standing: Dictionary = world.standing_tree(node, old_state, new_state)
     # The state the server says, kept even when it cannot be drawn below.
     node.set_meta("current_state", new_state)
     object_state_changed.emit(str(obj_id))
@@ -793,6 +795,7 @@ func _on_object_state_changed(data: Dictionary) -> void:
         # loaded at login.
         Catalog.reload_rooms()
     _redraw_object(node)
+    world.sync_felled_tree(node, standing)
 
 ## A business crossed into another condition of wear, or was mended: draw it so.
 func _on_object_condition_changed(data: Dictionary) -> void:

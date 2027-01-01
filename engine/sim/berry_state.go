@@ -100,6 +100,10 @@ func lookNow(w *World, obj *VillageObject, now time.Time) string {
 
 	target := ""
 	switch {
+	case hasStock && obj.Felled() && asset.StateForTag(StateFelled) != nil:
+		// A felled tree lies there until its logs are taken (felling.go). Only its look
+		// follows the year.
+		target = seasonState(asset, StateFelled, looks)
 	case len(growthStates(asset)) > 0:
 		target = cropStageState(asset, row, hasStock, now, regrowPct(w, row, now), looks)
 	case FollowsTheYear(asset):

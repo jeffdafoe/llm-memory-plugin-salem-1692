@@ -22,7 +22,7 @@ const forestPeriodHours = 672
 func forestStates(looks map[string][]string) []sim.AssetState {
 	var out []sim.AssetState
 	id := 1
-	for _, stage := range []string{"growth-4", "growth-1", "growth-2", "growth-3"} {
+	for _, stage := range []string{"growth-4", "growth-1", "growth-2", "growth-3", "felled"} {
 		out = append(out, sim.AssetState{ID: sim.AssetStateID(id), State: stage, Tags: []string{stage}})
 		id++
 		for _, look := range looks[stage] {
@@ -37,10 +37,10 @@ var (
 	leafyLooks = []string{"autumn-clean", "autumn-leaves", "autumn-bare", "winter-clean", "winter-leaves", "winter-snowy-top", "winter-snowy"}
 	stumpLooks = []string{"autumn", "winter", "winter-snowy"}
 	forestOak  = &sim.Asset{ID: "forest-oak", Name: "Red Oak", DefaultState: "growth-4", States: forestStates(map[string][]string{
-		"growth-1": stumpLooks, "growth-2": leafyLooks, "growth-3": leafyLooks, "growth-4": leafyLooks,
+		"growth-1": stumpLooks, "felled": stumpLooks, "growth-2": leafyLooks, "growth-3": leafyLooks, "growth-4": leafyLooks,
 	})}
 	forestPine = &sim.Asset{ID: "forest-pine", Name: "White Pine", DefaultState: "growth-4", States: forestStates(map[string][]string{
-		"growth-1": stumpLooks, "growth-2": {"winter-snowy"}, "growth-3": {"winter-snowy"}, "growth-4": {"winter-snowy"},
+		"growth-1": stumpLooks, "felled": stumpLooks, "growth-2": {"winter-snowy"}, "growth-3": {"winter-snowy"}, "growth-4": {"winter-snowy"},
 	})}
 )
 
@@ -120,7 +120,16 @@ func TestFelling_WholeTreeAndOneManOnly(t *testing.T) {
 		}
 	}
 	mustSend(t, w, func(world *sim.World) {
-		sim.CompleteDueSourceActivities(world, time.Now().UTC().Add(2*sim.FellingDuration))
+		// The tree falls once: one man goes on to cut it up, and the other is done there.
+		down := time.Now().UTC().Add(sim.FellingDuration + time.Second)
+		sim.CompleteDueSourceActivities(world, down)
+		if busy, other := world.Actors["woodsman"].SourceActivity, world.Actors["smith"].SourceActivity; (busy == nil) == (other == nil) {
+			t.Errorf("after the fall both or neither are at work: %v and %v", busy, other)
+		}
+		if n := world.Actors["woodsman"].Goods.Count("log") + world.Actors["smith"].Goods.Count("log"); n != 0 {
+			t.Errorf("%d logs are taken before the tree is cut up", n)
+		}
+		sim.CompleteDueSourceActivities(world, down.Add(sim.CuttingUpDuration))
 		a, b := world.Actors["woodsman"].Goods.Count("log"), world.Actors["smith"].Goods.Count("log")
 		if a+b != 6 || a*b != 0 {
 			t.Errorf("two men at one tree got %d and %d logs, want 6 for one of them", a, b)
@@ -131,8 +140,8 @@ func TestFelling_WholeTreeAndOneManOnly(t *testing.T) {
 	})
 }
 
-// TestFelling_TreeFallsAndGrowsBack drives the real path: a minute of felling,
-// six logs, a stump, then a sapling and a half-grown tree that cannot be felled,
+// TestFelling_TreeFallsAndGrowsBack drives the real path: he fells the tree, it lies
+// there, he cuts it up for six logs, and there is a stump, then a sapling and a half-grown tree that cannot be felled,
 // and a full tree after 28 days.
 func TestFelling_TreeFallsAndGrowsBack(t *testing.T) {
 	w := buildForestWorld(t)
@@ -156,10 +165,18 @@ func TestFelling_TreeFallsAndGrowsBack(t *testing.T) {
 		t.Errorf("felling takes %s, want %s", took, sim.FellingDuration)
 	}
 
-	cut := until.Add(time.Second)
+	fell := until.Add(time.Second)
+	cut := fell.Add(sim.CuttingUpDuration)
 	state := ""
 	logs := 0
 	mustSend(t, w, func(world *sim.World) {
+		sim.CompleteDueSourceActivities(world, fell)
+		if oak, act := world.VillageObjects["oak"], world.Actors["woodsman"].SourceActivity; oak.CurrentState != "felled" || *oak.Refreshes[0].AvailableQuantity != 6 || act == nil || !act.Until.Equal(cut) {
+			t.Errorf("after the fall: oak = %q with %d logs, his work %+v; want it felled with 6, and him at it until %s", oak.CurrentState, *oak.Refreshes[0].AvailableQuantity, act, cut)
+		}
+		if done != nil {
+			t.Errorf("he is told %+v before the tree is cut up", done)
+		}
 		sim.CompleteDueSourceActivities(world, cut)
 		state = world.VillageObjects["oak"].CurrentState
 		logs = world.Actors["woodsman"].Goods.Count("log")
@@ -196,6 +213,46 @@ func TestFelling_TreeFallsAndGrowsBack(t *testing.T) {
 	if state != "growth-4" {
 		t.Errorf("after 28 days: oak = %q, want growth-4", state)
 	}
+}
+
+// TestFelling_LeftLying: a man who walks off leaves the tree as it lies. It stays so, in
+// the season's look, and is the tree that a woodsman is sent to, however near another
+// one stands. Cut up later, it takes only the cutting up.
+func TestFelling_LeftLying(t *testing.T) {
+	w := buildForestWorld(t)
+	placeAtObjectPin(t, w, "woodsman", "oak")
+	if _, err := w.Send(sim.StartHarvest("woodsman", 0)); err != nil {
+		t.Fatalf("StartHarvest: %v", err)
+	}
+	mustSend(t, w, func(world *sim.World) {
+		world.Settings.VillageMonthOverride = 7
+		sim.CompleteDueSourceActivities(world, time.Now().UTC().Add(sim.FellingDuration+time.Second))
+		world.Actors["woodsman"].SourceActivity = nil // as a walk does
+		world.Settings.VillageMonthOverride = 1
+		sim.RegenObjectRefresh(world, time.Now().UTC().Add(time.Hour))
+		if oak := world.VillageObjects["oak"]; oak.CurrentState != "winter-felled" || !oak.Felled() {
+			t.Errorf("an hour later in January: oak = %q, want winter-felled", oak.CurrentState)
+		}
+		pine := world.VillageObjects["pine"]
+		if best, _, _, _ := sim.NearestWildForageSource(world.VillageObjects, pine.Pos.Tile(), "log"); best == nil || best.ID != "oak" {
+			t.Errorf("beside the pine he is sent to %v, want the oak that lies felled", best)
+		}
+	})
+	started := time.Now().UTC()
+	res, err := w.Send(sim.StartHarvest("woodsman", 0))
+	if err != nil {
+		t.Fatalf("StartHarvest at the felled tree: %v", err)
+	}
+	until := res.(sim.SourceActivityStartResult).Until
+	if took := until.Sub(started); took < sim.CuttingUpDuration || took > sim.CuttingUpDuration+5*time.Second {
+		t.Errorf("cutting up takes %s, want %s", took, sim.CuttingUpDuration)
+	}
+	mustSend(t, w, func(world *sim.World) {
+		sim.CompleteDueSourceActivities(world, until.Add(time.Second))
+		if n, state := world.Actors["woodsman"].Goods.Count("log"), world.VillageObjects["oak"].CurrentState; n != 6 || state != "winter-growth-1" {
+			t.Errorf("after cutting up: %d logs, oak = %q; want 6 and the stump", n, state)
+		}
+	})
 }
 
 // TestForestTree_StageAndSeasonTogether: every stage follows the month and the
