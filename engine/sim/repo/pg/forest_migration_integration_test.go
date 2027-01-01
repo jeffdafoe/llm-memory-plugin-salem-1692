@@ -392,6 +392,24 @@ func TestIntegration_ForestOutlivesACheckpoint(t *testing.T) {
 	if n := buryingCount(t, f, `SELECT count(*) FROM object_refresh WHERE gather_item = 'log' AND available_quantity = 6`); n != 25+43 {
 		t.Errorf("after two saves: %d full trees, want 68", n)
 	}
+
+	// A tree that a man felled and left lies there over a restart, with its logs (LLM-1722).
+	dir, err := findMigrationsDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	up, err := os.ReadFile(filepath.Join(dir, "LLM-1722-felled-trees_up.sql"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	apply(string(up)) // the forest's own rerun above took its states out
+	apply(`UPDATE village_object SET current_state = 'felled' WHERE id = '019e5f00-c401-7a10-9e00-000015271053'`)
+	loadAndSave()
+	loadAndSave()
+	if n := buryingCount(t, f, `SELECT count(*) FROM village_object o JOIN object_refresh r ON r.object_id = o.id
+		WHERE o.id = '019e5f00-c401-7a10-9e00-000015271053' AND o.current_state LIKE '%felled' AND r.available_quantity = 6`); n != 1 {
+		t.Errorf("after two restarts the felled tree does not lie there with six logs")
+	}
 }
 
 // TestIntegration_FelledTrees: every forest tree has a felled look for each look of its

@@ -215,6 +215,36 @@ func TestFelling_TreeFallsAndGrowsBack(t *testing.T) {
 	}
 }
 
+// TestFelling_SecondManStops: a man who began to chop later stops when the tree falls,
+// though his own time is not up, and the first goes on to cut it up.
+func TestFelling_SecondManStops(t *testing.T) {
+	w := buildForestWorld(t)
+	mustSend(t, w, func(world *sim.World) { world.Actors["smith"].RestockPolicy = world.Actors["woodsman"].RestockPolicy })
+	for _, id := range []sim.ActorID{"woodsman", "smith"} {
+		placeAtObjectPin(t, w, id, "oak")
+		if _, err := w.Send(sim.StartHarvest(id, 0)); err != nil {
+			t.Fatalf("StartHarvest %s: %v", id, err)
+		}
+	}
+	mustSend(t, w, func(world *sim.World) {
+		stopped := 0
+		world.Subscribe(sim.SubscriberFunc(func(_ *sim.World, evt sim.Event) {
+			if e, ok := evt.(*sim.SourceActivityCancelled); ok && e.ActorID == "smith" {
+				stopped++
+			}
+		}))
+		smith := world.Actors["smith"].SourceActivity
+		smith.Until = smith.Until.Add(20 * time.Second)
+		sim.CompleteDueSourceActivities(world, smith.Until.Add(-10*time.Second))
+		if first := world.Actors["woodsman"].SourceActivity; first == nil || !first.CuttingUp {
+			t.Errorf("the first man's work after the fall: %+v, want cutting up", first)
+		}
+		if world.Actors["smith"].SourceActivity != nil || stopped != 1 {
+			t.Errorf("the second still chops (%+v), and his end was told %d times, want once", world.Actors["smith"].SourceActivity, stopped)
+		}
+	})
+}
+
 // TestFelling_LeftLying: a man who walks off leaves the tree as it lies. It stays so, in
 // the season's look, and is the tree that a woodsman is sent to, however near another
 // one stands. Cut up later, it takes only the cutting up.
@@ -239,7 +269,7 @@ func TestFelling_LeftLying(t *testing.T) {
 		}
 	})
 	started := time.Now().UTC()
-	res, err := w.Send(sim.StartHarvest("woodsman", 0))
+	res, err := w.Send(sim.StartHarvest("woodsman", 1)) // one log asked for is the whole tree
 	if err != nil {
 		t.Fatalf("StartHarvest at the felled tree: %v", err)
 	}

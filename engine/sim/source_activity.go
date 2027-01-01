@@ -851,6 +851,17 @@ func applyCompletedSourceActivity(w *World, actorID ActorID, actor *Actor, act *
 				return false // somebody else has felled it under his axe
 			}
 			if fellTree(w, obj, now) {
+				// Whoever else was chopping at it is done: there is no trunk to chop. So the
+				// client sees one man at a tree that falls, the one who cuts it up.
+				var others []*Actor // first all of them: an end is told to subscribers, who may touch w.Actors
+				for _, other := range w.Actors {
+					if act := other.SourceActivity; act != nil && act.Kind == SourceActivityHarvest && act.ObjectID == objID {
+						others = append(others, other)
+					}
+				}
+				for _, other := range others {
+					abandonSourceActivity(w, other, now)
+				}
 				actor.SourceActivity = &SourceActivity{
 					Kind:      SourceActivityHarvest,
 					ObjectID:  objID,
