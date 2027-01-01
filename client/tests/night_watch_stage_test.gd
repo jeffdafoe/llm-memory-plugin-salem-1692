@@ -441,6 +441,8 @@ func _test_the_end() -> void:
     for i in 60:
         s.advance(1.0 / 30.0)
     w.sheaves = 1
+    for a in w.animals:
+        a.wish = 1000.0  # more than the dog can take away
     for i in 1500:
         s.advance(1.0 / 30.0)
         if w.state != Watch.State.ON:
