@@ -79,12 +79,13 @@ const LIT_TINT := Color(1.12, 1.0, 0.82)
 const WAITING := [[Vector2(232, 228), "west"], [Vector2(146, 207), "east"], [Vector2(196, 218), "south"]]
 ## Beside the first at the steps, who keeps the door tile: from that tile.
 const AT_THE_STEPS := [Vector2.ZERO, Vector2(-28, 6), Vector2(-14, 24), Vector2(-44, 22)]
+const MORE_AT_THE_STEPS := Vector2(-58, 10)     # each further four stand this far on
 ## The helper's way beside the log: he takes hold at the first place, goes with it at its
 ## own pace, and lets go at the last.
 const GUIDE_FROM := Vector2(123, 201)
 const GUIDE_LENGTH := 28.0
 const SWEEPER := Vector2(147, 206)
-const YARD := {"board": [Vector2(158, 271), "bend"], "firewood": [Vector2(150, 279), "chop"]}
+const YARD := {"board": [Vector2(167, 265), "bend"], "firewood": [Vector2(150, 279), "chop"]}
 ## In the yard he works in bouts.
 const BOUT_SECONDS := 5.0
 const BREATH_SECONDS := 2.0
@@ -113,6 +114,8 @@ var wheel_pace := WHEEL_DRIP
 ## The sawdust on the floor, 0 to 1, and whether the helper is at it with the broom.
 var heap := 0.0
 var sweeping := false
+## The broom is out: until the floor is clean, whoever the helper is.
+var _broom := false
 var _sawyer := ""
 ## Who has been given a place: id -> {node (instance id), home (where the engine has him),
 ## put (where this node put him), hold (how far he has gone with the log)}.
@@ -324,14 +327,17 @@ func _arrange(inside: Array, delta: float) -> void:
             var job: Array = YARD[making]
             _work(helpers[i], job[0], "east", job[1] if _bout < BOUT_SECONDS else "idle", delta)
         else:
-            var place: Array = WAITING[mini(waiting, WAITING.size() - 1)]
+            if waiting >= WAITING.size():
+                others.append(helpers[i])      # no room on the floor
+                continue
+            var place: Array = WAITING[waiting]
             _work(helpers[i], place[0], place[1], "idle", delta)
             waiting += 1
     for i in others.size():
         var npc: Node2D = world.placed_npcs[others[i]]
         if i > 0 and str(npc.get_meta("actor_kind", "")) != "pc":
             var home: Vector2 = _known(others[i])["home"]
-            _work(others[i], home + AT_THE_STEPS[mini(i, AT_THE_STEPS.size() - 1)] - mill.position + ANCHOR, "south", "idle", delta)
+            _work(others[i], home + AT_THE_STEPS[i % AT_THE_STEPS.size()] + MORE_AT_THE_STEPS * (i / AT_THE_STEPS.size()) - mill.position + ANCHOR, "south", "idle", delta)
         elif _crew.has(others[i]):
             _let_go(others[i])
     _settled = true
@@ -342,13 +348,13 @@ func _arrange(inside: Array, delta: float) -> void:
 func _help(id: String, working: bool, delta: float) -> void:
     var who: Dictionary = _known(id)
     if heap >= 1.0 or (heap > 0.0 and not (working and cutting(at))):
-        who["broom"] = true
-    if who["broom"]:
+        _broom = true
+    if _broom:
         who["hold"] = 0.0
         if _work(id, SWEEPER, "east", "sweep", delta):
-            sweeping = true
             heap = maxf(heap - delta / SWEEP_SECONDS, 0.0)
-            who["broom"] = heap > 0.0      # before the saw throws more
+            sweeping = heap > 0.0
+            _broom = sweeping      # before the saw throws more
         return
     var along: float = who["hold"]
     if _work(id, GUIDE_FROM + Vector2(along, along * SLOPE).round(), "east", "push" if cutting(at) else "idle", delta) and cutting(at):
@@ -380,7 +386,7 @@ func _pace(npc: Node2D, speed: float) -> void:
 func _known(id: String) -> Dictionary:
     var npc: Node2D = world.placed_npcs[id]
     if not _crew.has(id) or _crew[id]["node"] != npc.get_instance_id():
-        _crew[id] = {"node": npc.get_instance_id(), "home": npc.position, "put": npc.position, "hold": 0.0, "broom": false,
+        _crew[id] = {"node": npc.get_instance_id(), "home": npc.position, "put": npc.position, "hold": 0.0,
             "jump": not _settled or _crew.has(id)}
     elif npc.position != _crew[id]["put"]:
         _crew[id].merge({"home": npc.position, "put": npc.position, "jump": true}, true)       # the engine's word

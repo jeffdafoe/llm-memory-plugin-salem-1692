@@ -16,7 +16,7 @@ const MILL_AT := Vector2(-848, -496)
 const DOOR := Vector2(-912, -432)
 const LAYERS := [["body", {"skin": 2}], ["breeches", {"c3": 3}], ["shirt", {"c4": 26}], ["shoes", {"c4": 37}], ["hair", {"hair": 2}]]
 const TESTS := ["_test_the_round_of_a_cut", "_test_the_log_is_sawn_past_the_blade", "_test_the_log_comes_back_sawn", "_test_nobody_works_without_a_batch",
-    "_test_the_sawyer_stands_by_the_saw", "_test_the_blade_goes_into_the_log", "_test_dust_flies_while_it_cuts", "_test_the_lever_is_in_his_hands", "_test_a_walk_wins", "_test_each_has_a_place", "_test_everybody_works_while_it_saws", "_test_the_heap_grows_and_is_swept", "_test_the_helper_goes_with_the_log", "_test_the_mills_own_man_saws", "_test_customers_and_players", "_test_it_lets_everybody_go", "_test_the_places_are_seen", "_test_it_stays_on_top", "_test_the_sheets_fit"]
+    "_test_the_sawyer_stands_by_the_saw", "_test_the_blade_goes_into_the_log", "_test_dust_flies_while_it_cuts", "_test_the_lever_is_in_his_hands", "_test_a_walk_wins", "_test_each_has_a_place", "_test_everybody_works_while_it_saws", "_test_the_heap_grows_and_is_swept", "_test_the_helper_goes_with_the_log", "_test_the_mills_own_man_saws", "_test_customers_and_players", "_test_a_crowd", "_test_it_lets_everybody_go", "_test_the_places_are_seen", "_test_it_stays_on_top", "_test_the_sheets_fit"]
 
 var _failures := 0
 var _checks := 0
@@ -369,6 +369,7 @@ func _test_the_heap_grows_and_is_swept() -> void:
         full = full or _work.heap >= 1.0
         if before > 0.0 and _work.heap <= 0.0:
             cleared += 1
+            _check("a clean floor: the broom rests at once", _work.sweeping or not _work.swept().is_empty(), false)
         held_again = held_again or (cleared == 1 and SawWork.biting(_work.at) and _pose_of(people[1]) == "east_push")
         before = _work.heap
     _check("it grows to a full heap", full, true)
@@ -380,6 +381,22 @@ func _test_the_heap_grows_and_is_swept() -> void:
         (npc.get_meta("sprite_data") as Dictionary)["making"] = ""
     _run_for(12.0)
     _check("the saw stands: the floor is swept", _work.heap, 0.0)
+    # Another takes the broom over and clears the floor: the first does not sweep again.
+    _world.free()
+    _setup()
+    people = _crew("board")
+    _work.at = 10.0
+    _work.heap = 1.0
+    _run_for(2.0)
+    _check("the son sweeps", _pose_of(people[1]), "east_sweep")
+    people[1].set_meta("dormant", "resting")
+    _run_for(3.0)
+    _check("the hand takes the broom over", _pose_of(people[2]), "east_sweep")
+    people[1].remove_meta("dormant")
+    _work.heap = 0.3
+    _work._broom = false
+    _run_for(3.0)
+    _check("the son is back at the log", _pose_of(people[1]), "east_push")
     # Nobody to sweep: it grows no further than full.
     _world.free()
     _setup()
@@ -407,15 +424,18 @@ func _test_the_helper_goes_with_the_log() -> void:
         log_art.decompress()
     var hands: Array = SalemRig.POINTS["straight"]["east_push"][0]["hands"][0]
     var spots := []
-    while _work.heap < 0.9:
+    for i in int(SawWork.round_seconds() * 30.0):
+        if _work.heap >= 0.9:
+            break
         _work._process(1.0 / 30.0)
         if _pose_of(son) != "east_push" or son.position.x >= _on_floor(SawWork.GUIDE_FROM).x + SawWork.GUIDE_LENGTH - 1.0:
             continue
         var spot: Vector2 = son.position - MILL_AT + SawWork.ANCHOR + Vector2(hands[0], hands[1]) - SawWork.log_corner(_work.at)
         spots.append(spot.x)
         _check("his hands are on the log at %.1f s" % _work.at, log_art.get_pixel(int(spot.x), int(spot.y)).a > 0.5, true)
+    _check("the heap grew meanwhile", _work.heap >= 0.9, true)
     _check("he guides it for a while", spots.size() > 150, true)
-    _check("and goes at its pace", spots.max() - spots.min() <= 3.0, true)
+    _check("and goes at its pace", not spots.is_empty() and spots.max() - spots.min() <= 3.0, true)
 
 
 func _test_the_mills_own_man_saws() -> void:
@@ -444,6 +464,20 @@ func _test_customers_and_players() -> void:
     for npc in people + [player, buyer, second]:
         npc.remove_meta("inside_structure_id")
     _run_for(0.1)
+
+
+## More people than there are places: still nobody stands on another.
+func _test_a_crowd() -> void:
+    var people := []
+    for i in 6:
+        people.append(_person("worker%d" % i))
+        people[i].set_meta("work_structure_id", MILL_ID)
+    for i in 7:
+        people.append(_person("buyer%d" % i))
+    _run_for(0.1)
+    for i in people.size():
+        for j in i:
+            _check("%d and %d are not in one place" % [j, i], people[i].position.distance_to(people[j].position) > 12.0, true)
 
 
 ## The mill goes, or its work does: all are back on the engine's tile at their own pace.
