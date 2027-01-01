@@ -514,6 +514,8 @@ func _ask() -> void:
     aim_why = Watch.Why.OK
     if _aiming():
         aim_why = watch().may_place(chosen, aim_cell)
+    # The fences beside it reach over to it already, so one sees that they will join.
+    stage.joining = aim_cell if _aiming() and chosen == "fence" and aim_why == Watch.Why.OK else -1
     aim.queue_redraw()
 
 
@@ -735,10 +737,15 @@ func _draw_aim() -> void:
         aim.draw_rect(Rect2(here.position.x, 0.0, here.size.x, whole.y), band)
     _draw_reach(watch().middle(aim_cell), Watch.PIECES[chosen][0]["reach"], good)
     aim.draw_rect(here, line, false, 1.5)
-    var look := _look(chosen)
+    var look := _aim_look()
     var foot := watch().middle(aim_cell) * StageScript.CELL + Vector2(0, StageScript.FOOT)
     var tint := Color(1, 1, 1, 0.7) if good else Color(1.0, 0.55, 0.5, 0.6)
     aim.draw_texture_rect_region(_sheet_texture(), Rect2(foot + look.at.position, look.at.size), look.region, tint)
+
+
+## The piece that is aimed at: a fence already joined to what is beside it, where it may stand.
+func _aim_look() -> Art.Look:
+    return stage.fence_look(aim_cell) if stage.joining == aim_cell else _look(chosen)
 
 
 func _draw_reach(pos: Vector2, reach: float, good: bool) -> void:

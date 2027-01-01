@@ -22,6 +22,7 @@ const TESTS := [
     "_test_cards",
     "_test_a_press_can_be_moved",
     "_test_a_row_of_fences",
+    "_test_a_fence_shows_that_it_joins",
     "_test_a_press_that_is_lost",
     "_test_let_go_over_a_button",
     "_test_the_window_changes",
@@ -485,6 +486,71 @@ func _test_a_row_of_fences() -> void:
 
 ## Something comes between in the middle of a press: another tab, or another window of the
 ## game. The letting go comes late or never.
+func _test_a_fence_shows_that_it_joins() -> void:
+    for touch in [false, true]:
+        await _start(Vector2i(1280, 720), touch)
+        var with := "touch %s: " % touch
+        var stage: Node = _panel.stage
+        _tap(_at(9, 4))
+        # Under a finger nothing is aimed at before the press.
+        if touch:
+            _press(_at(10, 4), true)
+        else:
+            _move(_at(10, 4), false)
+        _check(with + "aimed at beside it", stage.joining, _cell(10, 4))
+        _check(with + "both join", [_fence_at(9, 4), _panel._aim_look().move], ["2", "8"])
+        _check(with + "and it is not built yet", _kind_at(10, 4), "")
+        if not touch:
+            _press(_at(10, 4), true)
+        _press(_at(10, 4), false)
+        _check(with + "built, it looks as it was shown", [_fence_at(9, 4), _fence_at(10, 4), stage.joining], ["2", "8", -1])
+        # Where it may not stand, nothing reaches over.
+        _panel.watch()._come_out("rabbit").cell = _cell(8, 4)
+        _press(_at(8, 4), true)
+        if not touch:
+            _move(_at(8, 4))
+        _check(with + "not where an animal is", [_panel.aim_why, stage.joining, _fence_at(9, 4), _panel._aim_look().move], [Why.ANIMAL, -1, "2", "0"])
+        _press(_at(8, 4), false)
+        # An animal comes and goes while the aim rests: no move of the mouse or the finger.
+        _press(_at(11, 4), true)
+        _check(with + "aimed at the other end", [stage.joining, _fence_at(10, 4)], [_cell(11, 4), "10"])
+        var rabbit: Watch.Animal = _panel.watch()._come_out("rabbit")
+        rabbit.cell = _cell(11, 4)
+        _panel._process(PanelScript.ASK_AGAIN + 0.01)
+        _check(with + "an animal came", [stage.joining, _fence_at(10, 4), _panel._aim_look().move], [-1, "8", "0"])
+        _panel.watch().animals.erase(rabbit)
+        _panel._process(PanelScript.ASK_AGAIN + 0.01)
+        _check(with + "and went", [stage.joining, _fence_at(10, 4), _panel._aim_look().move], [_cell(11, 4), "10", "8"])
+        # The press is lost: the window loses the focus, and nothing moves afterwards.
+        _panel.notification(Node.NOTIFICATION_APPLICATION_FOCUS_OUT)
+        _check(with + "a lost press", [stage.joining, _fence_at(10, 4)], [-1, "8"])
+    # Another piece is no fence, and a mouse that leaves aims at nothing.
+    await _start()
+    _tap(_at(9, 4))
+    _take("apples")
+    _move(_at(10, 4), false)
+    _check("not for a boy", [_panel._aiming(), _panel.stage.joining, _fence_at(9, 4)], [true, -1, "0"])
+    _take("fence")
+    _move(_at(10, 4), false)
+    _check("for a fence again", _fence_at(9, 4), "2")
+    _move(Vector2(2, 2), false)
+    _check("nobody aims", [_panel.stage.joining, _fence_at(9, 4)], [-1, "0"])
+    # It ends with the watch.
+    _move(_at(10, 4), false)
+    _check("somebody aims again", [_panel.stage.joining, _fence_at(9, 4)], [_cell(10, 4), "2"])
+    _panel.close()
+    _check("closed", [_panel.stage.joining, _fence_at(9, 4)], [-1, "0"])
+    _done()
+
+
+## Where the fence in that cell is drawn to: 1 north, 2 east, 4 south, 8 west. "" for none.
+func _fence_at(x: int, y: int) -> String:
+    for p in _panel.stage.pictures():
+        if p.who.begins_with("fence") and Vector2i((p.at.get_center() / 32.0).floor()) == Vector2i(x, y):
+            return p.move
+    return ""
+
+
 func _test_a_press_that_is_lost() -> void:
     for touch in [false, true]:
         for when in ["before the first wave", "playing", "paused"]:
