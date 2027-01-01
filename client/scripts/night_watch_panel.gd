@@ -52,6 +52,7 @@ const WHY := {
     Watch.Why.ANIMAL: "An animal is in the way.",
     Watch.Why.CLOSES: "That would close the last way to the corn. Leave one open.",
     Watch.Why.BEST: "It cannot get any better.",
+    Watch.Why.SHUTS_IN: "That would shut the dog in. Leave it a way out.",
 }
 
 ## The text of this panel grows less on a touch screen than that of others: the field

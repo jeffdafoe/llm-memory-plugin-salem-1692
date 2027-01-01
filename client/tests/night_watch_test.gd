@@ -38,6 +38,11 @@ const TESTS := [
     "_test_smoke_slows_and_does_not_add_up",
     "_test_dog_chases_it_back",
     "_test_dog_goes_anywhere",
+    "_test_dog_goes_round_the_pieces",
+    "_test_dog_leaves_a_shut_in_deer_alone",
+    "_test_dog_waits_where_the_deer_lands",
+    "_test_dog_is_not_shut_in",
+    "_test_dog_takes_another_way_when_one_is_closed",
     "_test_dogs_do_not_hold_an_animal_for_good",
     "_test_chased_to_the_woods_it_waits_there",
     "_test_chased_it_runs",
@@ -190,6 +195,15 @@ func _until(w: Watch, what: String, is_so: Callable, limit := 120.0) -> bool:
     return is_so.call()
 
 
+## How deep a dog or duck is in the cell of a piece that is not its own, in cells.
+func _depth_in_a_piece(w: Watch, p: Watch.Piece, r: Watch.Runner) -> float:
+    var c := w.cell_at(r.pos)
+    if c == p.cell or w.ground[c] == Ground.OPEN:
+        return 0.0
+    var off := (r.pos - w.middle(c)).abs()
+    return 0.5 - maxf(off.x, off.y)
+
+
 func _count(events: Array[Dictionary], what: String) -> int:
     var n := 0
     for e in events:
@@ -211,6 +225,14 @@ func _test_fields_and_tables_are_sound() -> void:
         _check("%s — has corn" % f, w.corn.is_empty(), false)
         for c in w.woods:
             _check("%s — a way from the woods" % f, w._map(false, false)[c] < Watch.FAR, true)
+        # The dogs depend on it: two places that reach the corn reach each other.
+        var open := w.ground.duplicate()
+        for c in w.ground.size():
+            if not w.corn.has(c):
+                w.ground[c] = Ground.WILD
+        var from_one: PackedInt32Array = w._distances([w.corn[0]] as Array[int], false)
+        _check("%s — the corn is in one piece" % f, w.corn.all(func(c: int) -> bool: return from_one[c] < Watch.FAR), true)
+        w.ground = open
     for name: String in Watch.WATCHES:
         for wave: Array in Watch.WATCHES[name]:
             _check("%s — a wave is not empty" % name, wave.is_empty(), false)
@@ -486,8 +508,9 @@ func _test_crows_do_not_mind_the_maze() -> void:
 ## Builds, sells and improves at random while waves come, and looks after each step
 ## whether everybody who is out still has a way.
 func _test_building_and_selling_at_random() -> void:
-    var bad := {"shut in": 0, "on a piece": 0, "way closed": 0, "maps old": 0, "stuck": 0}
+    var bad := {"shut in": 0, "on a piece": 0, "way closed": 0, "maps old": 0, "stuck": 0, "dog in a piece": 0, "dog shut in": 0}
     var ducks_sat := 0
+    var dog_maps := 0
     var refused := 0
     var jumps := 0
     for s in 6:
@@ -536,14 +559,29 @@ func _test_building_and_selling_at_random() -> void:
                 # Longer than an apple and a fright at the edge of the woods together.
                 if was[1] > 2.0:
                     bad["stuck"] += 1
+            for p in w.pieces:
+                if p.kind != "dog":
+                    continue
+                var dog: Watch.Runner = p.runners[0]
+                # A piece put up beside the corner it is just cutting may be touched.
+                if _depth_in_a_piece(w, p, dog) > 0.15:
+                    bad["dog in a piece"] += 1
+                if w._next_on_way(dog.cell, p.cell) < 0 or not w._has_way_out(p.cell, w._map(false, false)):
+                    bad["dog shut in"] += 1
             if i % 200 == 0 and w._map(false, false) != w._distances(w.corn, false):
                 bad["maps old"] += 1
+            if i % 50 == 0:
+                for goal: int in w._ways_to:
+                    dog_maps += 1
+                    if w._ways_to[goal] != w._distances([goal] as Array[int], false):
+                        bad["maps old"] += 1
         var events := w.take_events()
         ducks_sat += _count(events, "sit")
         jumps += _count(events, "jump")
     for what: String in bad:
         _check("at random — %s" % what, bad[what], 0)
     _check("at random — ducks did sit down", ducks_sat > 0, true)
+    _check("at random — dogs had maps to look at", dog_maps > 0, true)
     _check("at random — deer did jump", jumps > 0, true)
     _check("at random — ways were kept open", refused > 0, true)
     _done()
@@ -693,6 +731,151 @@ func _test_dog_goes_anywhere() -> void:
             w.step()
         times.append(w.clock)
     _check("where the kennel stands makes the difference", times[0] > times[1] + 1.0, true)
+    _done()
+
+
+func _test_dog_goes_round_the_pieces() -> void:
+    var times := []
+    for walls: bool in [false, true]:
+        var w := _watch()
+        w.place("dog", _cell(w, 6, 2))
+        if walls:
+            _check("the walls stand", [_wall(w, 9, [9]), _wall(w, 12, [1])], [0, 0])
+            _only_walls(w)
+        var dog: Watch.Runner = w.pieces[0].runners[0]
+        var a := _animal_at(w, "rabbit", 15, 7)
+        a.wish = 1000.0
+        a.eat_left = INF  # it stays where it is
+        var deepest := 0.0
+        var lowest := 0.0
+        var far := 0.0
+        while a.scare_left <= 0.0 and w.clock < 20.0:
+            var was := dog.pos
+            w.step()
+            deepest = maxf(deepest, _depth_in_a_piece(w, w.pieces[0], dog))
+            far = maxf(far, was.distance_to(dog.pos))
+            if dog.pos.x < 10.0:
+                lowest = maxf(lowest, dog.pos.y)
+        _check("it gets there, walls: %s" % walls, a.scare_left > 0.0, true)
+        times.append(w.clock)
+        a.gone = true
+        while dog.run != Run.REST and w.clock < 40.0:
+            w.step()
+            deepest = maxf(deepest, _depth_in_a_piece(w, w.pieces[0], dog))
+        _check("and home again, walls: %s" % walls, [dog.run, dog.pos, dog.cell], [Run.REST, w.pieces[0].pos, w.pieces[0].cell])
+        _check("never in a piece, walls: %s" % walls, deepest, 0.0)
+        _check("no faster than a dog runs", far <= Watch.PIECES["dog"][0]["speed"] * Watch.STEP + 0.001, true)
+        if walls:
+            _check("through the gap", lowest > 9.0, true)
+    _check("the walls cost it time", times[1] > times[0] + 1.0, true)
+    _done()
+
+
+## A place that only a jump leads to: no way for the dog.
+func _test_dog_leaves_a_shut_in_deer_alone() -> void:
+    var w := _watch()
+    w.place("dog", _cell(w, 6, 5))
+    var dog: Watch.Runner = w.pieces[0].runners[0]
+    var deer := _animal_at(w, "deer", 15, 1)
+    deer.wish = 1000.0
+    deer.eat_left = INF
+    for at: Array in [[14, 1], [14, 2], [15, 2], [16, 2], [16, 1]]:
+        _check("the wall stands at %s" % [at], w.place("fence", _cell(w, at[0], at[1])), Why.OK)
+    _step_for(w, 3.0)
+    _check("the dog stays at home", [dog.run, deer.scare_left], [Run.REST, 0.0])
+    var rabbit := _animal_at(w, "rabbit", 3, 8)
+    w.step()
+    _check("and goes after the next one", [dog.run, dog.target], [Run.OUT, rabbit])
+    _done()
+
+
+## Over a fence the deer is where the dog cannot be.
+func _test_dog_waits_where_the_deer_lands() -> void:
+    var w := _watch()
+    _wall(w, 10, [9])
+    _only_walls(w)
+    w.place("dog", _cell(w, 14, 3))
+    var dog: Watch.Runner = w.pieces[-1].runners[0]
+    var deer := _animal_at(w, "deer", 9, 2)
+    deer.wish = 1000.0
+    w._walk(deer)
+    _check("it jumps", [deer.jumping, deer.next], [true, _cell(w, 11, 2)])
+    var deepest := 0.0
+    while deer.wish == 1000.0 and w.clock < 5.0:
+        w.step()
+        deepest = maxf(deepest, _depth_in_a_piece(w, w.pieces[-1], dog))
+    _check("the dog reaches it", [deer.wish < 1000.0, dog.pos.distance_to(deer.pos) <= Watch.TOUCH], [true, true])
+    _check("and is not in the fence", deepest, 0.0)
+    _done()
+
+
+func _test_dog_is_not_shut_in() -> void:
+    var w := _watch()
+    w.place("dog", _cell(w, 8, 5))
+    var dog: Watch.Runner = w.pieces[0].runners[0]
+    for at: Array in [[7, 5], [8, 4], [8, 6]]:
+        _check("a piece beside the kennel at %s" % [at], w.place("fence", _cell(w, at[0], at[1])), Why.OK)
+    _check("its last way out stays open", w.place("fence", _cell(w, 9, 5)), Why.SHUTS_IN)
+    # A hole with no way out is no place for a kennel, but for anything else.
+    for at: Array in [[13, 1], [15, 1]]:
+        w.place("fence", _cell(w, at[0], at[1]))
+    w.place("fence", _cell(w, 14, 2))
+    _check("no kennel in a hole", w.place("dog", _cell(w, 14, 1)), Why.SHUTS_IN)
+    _check("but a boy", w.place("apples", _cell(w, 14, 1)), Why.OK)
+    # A dog that is out, in a lane with one end.
+    w = _watch()
+    w.place("dog", _cell(w, 4, 5))
+    dog = w.pieces[0].runners[0]
+    for x in range(12, 17):
+        w.place("fence", _cell(w, x, 2))
+    w.place("fence", _cell(w, 16, 1))
+    var a := _animal_at(w, "rabbit", 15, 1)
+    a.wish = 1000.0
+    a.eat_left = INF
+    _until(w, "the dog is in the lane", func() -> bool: return dog.cell == _cell(w, 14, 1))
+    _check("nobody builds on it", w.may_place("fence", dog.cell), Why.ANIMAL)
+    a.gone = true
+    w._clear_gone()
+    _check("nor behind it", w.may_place("fence", _cell(w, 12, 1)), Why.SHUTS_IN)
+    _until(w, "the dog is at home", func() -> bool: return dog.run == Run.REST)
+    _check("then it may be closed", w.may_place("fence", _cell(w, 12, 1)), Why.OK)
+    # A saved watch with a shut in kennel was not played.
+    var data: Dictionary = w.save()
+    _check("put away and taken up again", Watch.carry_on(data) != null, true)
+    for at: Array in [[3, 5], [5, 5], [4, 4], [4, 6]]:
+        data["pieces"].append({"kind": "fence", "cell": _cell(w, at[0], at[1]), "level": 0})
+    _check("not with the kennel walled in", Watch.carry_on(data), null)
+    _done()
+
+
+## The nearer gap is closed while the dog is on its way there, and opened again.
+func _test_dog_takes_another_way_when_one_is_closed() -> void:
+    var w := _watch()
+    w.place("dog", _cell(w, 6, 3))
+    _check("the wall stands", _wall(w, 10, [2, 9]), 0)
+    _only_walls(w)
+    var kennel: Watch.Piece = w.pieces[0]
+    var dog: Watch.Runner = kennel.runners[0]
+    var a := _animal_at(w, "rabbit", 14, 3)
+    a.wish = 1000.0
+    a.eat_left = INF
+    var goal := a.cell
+    _until(w, "the dog is before the gap", func() -> bool: return dog.cell == _cell(w, 9, 2), 3.0)
+    var short: int = w._way_to(goal)[dog.cell]
+    _check("its next cell is the gap", w._next_on_way(dog.cell, goal), _cell(w, 10, 2))
+    _check("the gap is closed", w.place("fence", _cell(w, 10, 2)), Why.OK)
+    _check("now the way is longer", w._way_to(goal)[dog.cell] > short, true)
+    var deepest := 0.0
+    var lowest := 0.0
+    while a.scare_left <= 0.0 and w.clock < 20.0:
+        w.step()
+        deepest = maxf(deepest, _depth_in_a_piece(w, kennel, dog))
+        lowest = maxf(lowest, dog.pos.y)
+    _check("it gets there by the other gap", [a.scare_left > 0.0, lowest > 9.0, deepest], [true, true, 0.0])
+    w.sell(w.piece_at(_cell(w, 10, 2)))
+    _check("the short way is there again", w._way_to(goal)[_cell(w, 9, 2)], short)
+    a.gone = true
+    _check("and it goes home", _until(w, "the dog is at home", func() -> bool: return dog.run == Run.REST, 10.0), true)
     _done()
 
 
