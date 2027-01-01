@@ -16,7 +16,7 @@ const MILL_AT := Vector2(-848, -496)
 const DOOR := Vector2(-912, -432)
 const LAYERS := [["body", {"skin": 2}], ["breeches", {"c3": 3}], ["shirt", {"c4": 26}], ["shoes", {"c4": 37}], ["hair", {"hair": 2}]]
 const TESTS := ["_test_the_round_of_a_cut", "_test_the_log_is_sawn_past_the_blade", "_test_the_log_comes_back_sawn", "_test_nobody_works_without_a_batch",
-    "_test_the_sawyer_stands_by_the_saw", "_test_the_blade_goes_into_the_log", "_test_dust_flies_while_it_cuts", "_test_the_lever_is_in_his_hands", "_test_a_walk_wins", "_test_it_stays_on_top", "_test_the_sheets_fit"]
+    "_test_the_sawyer_stands_by_the_saw", "_test_the_blade_goes_into_the_log", "_test_dust_flies_while_it_cuts", "_test_the_lever_is_in_his_hands", "_test_a_walk_wins", "_test_each_has_a_place", "_test_everybody_works_while_it_saws", "_test_the_heap_grows_and_is_swept", "_test_the_helper_goes_with_the_log", "_test_the_mills_own_man_saws", "_test_customers_and_players", "_test_the_places_are_seen", "_test_it_stays_on_top", "_test_the_sheets_fit"]
 
 var _failures := 0
 var _checks := 0
@@ -156,15 +156,18 @@ func _test_the_log_comes_back_sawn() -> void:
 
 func _test_nobody_works_without_a_batch() -> void:
     var npc := _person("jotham")
+    npc.set_meta("work_structure_id", MILL_ID)
     var at: float = _work.at
     _run_for(20.0)
     _check("nothing made: the log stands", _work.at, at)
     _check("nothing made: the wheel only drips", _work.wheel_pace, SawWork.WHEEL_DRIP)
-    _check("nothing made: he stands at the steps", npc.position, DOOR)
+    _check("nothing made: he waits by the saw", npc.position, _on_floor(SawWork.WAITING[0][0]))
+    _check("and stands still", String(_world._npc_sprite(npc).animation), "west_idle")
 
 
 func _test_the_sawyer_stands_by_the_saw() -> void:
     var npc := _person("jotham", "board")
+    npc.set_meta("work_structure_id", MILL_ID)
     _person("enos")
     _run_for(5.0)
     _check("he is on the mill's floor", npc.position, MILL_AT + SawWork.SAWYER - SawWork.ANCHOR)
@@ -178,7 +181,7 @@ func _test_the_sawyer_stands_by_the_saw() -> void:
     _check("he hauls the carriage back", hauled, true)
     (npc.get_meta("sprite_data") as Dictionary)["making"] = ""
     _run_for(10.0)
-    _check("done: back at the steps", npc.position, DOOR)
+    _check("done: he waits by the saw", npc.position, _on_floor(SawWork.WAITING[0][0]))
     _check("done: the wheel runs down", _work.wheel_pace, SawWork.WHEEL_DRIP)
 
 
@@ -284,9 +287,161 @@ func _test_a_walk_wins() -> void:
     npc.position = DOOR + Vector2(32, 0)
     _run_for(0.2)
     _check("put on his tile again: back to the saw", npc.position, SawWork.stand(MILL_AT))
-    (npc.get_meta("sprite_data") as Dictionary)["making"] = ""
+    npc.set_meta("dormant", "sleeping")
     _run_for(0.2)
     _check("and home to the tile the engine gave him last", npc.position, DOOR + Vector2(32, 0))
+
+
+func _on_floor(place: Vector2) -> Vector2:
+    return MILL_AT + place - SawWork.ANCHOR
+
+
+func _pose_of(npc: Node2D) -> String:
+    return String(_world._npc_sprite(npc).animation)
+
+
+## Jotham, who owns the mill, his son, and a hired hand, as on 2027-01-01.
+func _crew(making := "") -> Array:
+    _mill.set_meta("owner", "jotham")
+    var hand := _person("abraham", making)       # a hired hand has the batch on too
+    var father := _person("jotham", making)
+    var son := _person("enos")
+    for npc in [father, son]:
+        npc.set_meta("work_structure_id", MILL_ID)
+    return [father, son, hand]
+
+
+func _apart(people: Array, what: String) -> void:
+    for i in people.size():
+        for j in i:
+            _check("%s: %d and %d stand apart" % [what, j, i], people[i].position.distance_to(people[j].position) > 20.0, true)
+
+
+## Three people inside are three people on the screen.
+func _test_each_has_a_place() -> void:
+    var people := _crew()
+    _run_for(0.1)
+    _apart(people, "the saw stands")
+    _check("the hired hand, whom nothing marks as one now, keeps to the steps", people[2].position, DOOR)
+    for npc in people:
+        _check("nobody works", _pose_of(npc).ends_with("_idle") or _pose_of(npc) == "default", true)       # default: not touched
+    people[1].set_meta("walking", true)
+    people[1].position += Vector2(5, 0)
+    var at: Vector2 = people[1].position
+    _run_for(0.5)
+    _check("who sets off is let go", people[1].position, at)
+
+
+func _test_everybody_works_while_it_saws() -> void:
+    for making in ["board", "firewood"]:
+        if making == "firewood":
+            _world.free()
+            _setup()
+        var people := _crew(making)
+        var seen := [{}, {}, {}]
+        for i in int(SawWork.round_seconds() * 30.0):
+            _work._process(1.0 / 30.0)
+            for k in 3:
+                seen[k][_pose_of(people[k])] = true
+            if i == 300:
+                _apart(people, making)
+        _check(making + ": the father saws", seen[0].has("west_pull"), true)
+        _check(making + ": the son guides the log and sweeps", seen[1].has("east_push") and seen[1].has("east_sweep"), true)
+        _check(making + ": the hand has the yard work", seen[2].has("east_bend" if making == "board" else "east_chop"), true)
+        for npc in people:
+            (npc.get_meta("sprite_data") as Dictionary)["making"] = ""
+        _run_for(15.0)
+        for npc in people:
+            _check(making + ": it is over, all stand", _pose_of(npc).ends_with("_idle"), true)
+            _check(making + ": at their own pace again", _world._npc_sprite(npc).speed_scale, 1.0)
+
+
+func _test_the_heap_grows_and_is_swept() -> void:
+    var people := _crew("board")
+    var full := false
+    var cleared := 0
+    var before := 0.0
+    for i in int(SawWork.round_seconds() * 60.0):
+        _work._process(1.0 / 30.0)
+        if _work.sweeping:
+            _check("the broom only takes away", _work.heap < before + 0.01, true)
+        full = full or _work.heap >= 1.0
+        if before > 0.0 and _work.heap <= 0.0:
+            cleared += 1
+        before = _work.heap
+    _check("it grows to a full heap", full, true)
+    _check("and is swept off, more than once", cleared >= 2, true)
+    # He stops in the middle of it: the helper clears the floor before he rests.
+    _work.heap = 0.6
+    for npc in people:
+        (npc.get_meta("sprite_data") as Dictionary)["making"] = ""
+    _run_for(12.0)
+    _check("the saw stands: the floor is swept", _work.heap, 0.0)
+    # Nobody to sweep: it grows no further than full.
+    _world.free()
+    _setup()
+    _person("jotham", "board")
+    _run_for(40.0)
+    _check("alone: a full heap and no more", _work.heap, 1.0)
+    _check("alone: nobody sweeps", _work.sweeping or not _work.swept().is_empty(), false)
+    var last := 0
+    for step in SawWork.HEAP_STEPS:
+        var art: Image = SawWork.heap_image(step + 1)
+        var count := 0
+        for x in art.get_width():
+            for y in art.get_height():
+                count += 1 if art.get_pixel(x, y).a > 0.5 else 0
+        _check("step %d is larger than the one before" % step, count > last, true)
+        last = count
+
+
+## While he guides it, his hands stay at one spot of the log, and that is on the log.
+func _test_the_helper_goes_with_the_log() -> void:
+    var son: Node2D = _crew("board")[1]
+    _work.at = 1.0
+    var log_art := SawWork.LOG_SHEET.get_image()
+    if log_art.is_compressed():
+        log_art.decompress()
+    var hands: Array = SalemRig.POINTS["straight"]["east_push"][0]["hands"][0]
+    var spots := []
+    while _work.heap < 0.9:
+        _work._process(1.0 / 30.0)
+        if _pose_of(son) != "east_push" or son.position.x >= _on_floor(SawWork.GUIDE_FROM).x + SawWork.GUIDE_LENGTH - 1.0:
+            continue
+        var spot: Vector2 = son.position - MILL_AT + SawWork.ANCHOR + Vector2(hands[0], hands[1]) - SawWork.log_corner(_work.at)
+        spots.append(spot.x)
+        _check("his hands are on the log at %.1f s" % _work.at, log_art.get_pixel(int(spot.x), int(spot.y)).a > 0.5, true)
+    _check("he guides it for a while", spots.size() > 150, true)
+    _check("and goes at its pace", spots.max() - spots.min() <= 3.0, true)
+
+
+func _test_the_mills_own_man_saws() -> void:
+    _crew("board")
+    _run_for(0.1)
+    _check("the owner saws, not the hired hand", _work.sawyer(), "jotham")
+
+
+func _test_customers_and_players() -> void:
+    var people := _crew("board")
+    var player := _person("player")
+    player.set_meta("actor_kind", "pc")
+    var buyer := _person("buyer")
+    var second := _person("second")
+    _run_for(3.0)
+    _check("a player is where the engine has him", player.position, DOOR)
+    for npc in [buyer, second]:
+        _check("a customer does no work", _pose_of(npc), "south_idle")
+        _check("and stays by the steps", npc.position.distance_to(DOOR) < 60.0, true)
+    _apart([player, buyer, second] + people, "a full mill")
+
+
+## Who stands higher than the mill's anchor sorts behind its picture.
+func _test_the_places_are_seen() -> void:
+    var places := [SawWork.SAWYER, SawWork.GUIDE_FROM, SawWork.SWEEPER]
+    for place in SawWork.WAITING + SawWork.YARD.values():
+        places.append(place[0])
+    for place in places:
+        _check("%s is before the mill's picture" % place, place.y > SawWork.ANCHOR.y, true)
 
 
 ## At dusk the mill's picture is made anew, after this node.
