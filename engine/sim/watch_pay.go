@@ -22,7 +22,8 @@ import (
 const (
 	// WatchSheaves is how many sheaves a watch begins with: SHEAVES in client/scripts/night_watch.gd.
 	WatchSheaves = 20
-	// WatchPay is what the town pays for a watch with no sheaf lost (Jeff, 2027-01-01).
+	// WatchPay is what the town pays for a watch with no sheaf lost (Jeff, 2027-01-01). The
+	// client tells the player beforehand: TOWN_PAYS in client/scripts/night_watch_page.gd.
 	WatchPay = 12
 	// WatchCornPerDay is how many baskets of corn a village can lose in a day (Jeff, 2027-01-01).
 	WatchCornPerDay = 3

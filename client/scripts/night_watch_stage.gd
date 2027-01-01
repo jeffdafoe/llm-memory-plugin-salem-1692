@@ -82,8 +82,18 @@ const TREES := [
     ["paper-birch-1@s", 7.0, 0.8], ["white-pine-3@s", 8.3, 0.9], ["hemlock-3@s", 10.0, 0.9], ["sugar-maple-1@s", 11.8, 0.8],
     ["white-pine-1@s", 13.6, 0.9], ["hemlock-1@s", 15.4, 1.0], ["paper-birch-3@s", 17.1, 0.8], ["white-pine-2@s", 18.6, 0.9],
     ["hemlock-2@s", 20.4, 0.9], ["red-oak-3@s", 22.4, 0.8], ["white-pine-3@s", 23.8, 1.0],
-    ["white-pine-1@s", 0.1, 2.6], ["hemlock-3@s", 0.4, 3.9], ["hemlock-2@s", 0.1, 8.4], ["white-pine-3@s", 0.5, 9.6],
+    # Between the gaps only small ones too: a large one would hide the gap behind it.
+    ["sapling-hemlock-1", 0.1, 3.3], ["sapling-white-pine-1", 0.65, 3.4], ["sapling-hemlock-1", 1.1, 3.62], ["sapling-white-pine-1", 0.2, 3.75],
+    ["sapling-hemlock-1", 0.7, 3.95],
+    ["sapling-white-pine-1", 0.1, 7.3], ["sapling-hemlock-1", 0.65, 7.4], ["sapling-white-pine-1", 1.1, 7.62], ["sapling-hemlock-1", 0.2, 7.75],
+    ["sapling-white-pine-1", 0.7, 7.95],
 ]
+## Each gap in the woods is a dark opening, so far into the field, and the eyes of those who
+## come next shine in it (LLM-1720).
+const GAP_DEEP := 1.5
+const GAP_DARK := Color(0.03, 0.07, 0.07, 0.88)
+const GAP_DARK_ON_SNOW := Color(0.09, 0.13, 0.17, 0.8)
+const EYES_FADE := 0.5  # seconds until they are there, or gone
 const SMALL_TREES := ["sapling-hemlock-1", "sapling-white-pine-1"]
 
 
@@ -151,6 +161,7 @@ var _acorns: Array[Dictionary] = []
 var _heaps: Array[Dictionary] = []  # {"pos", "since"}
 var _pushed := {}  # piece id of a pot -> whether it was pushed over to the west
 var _shaken := -100.0  # when somebody was last at the crib
+var _eyes := PackedFloat32Array()  # for each gap in the woods, how much of the eyes one sees
 var _thinker := -1
 var _thought_at := -100.0
 var _came := {}  # animal id -> when it came
@@ -198,6 +209,9 @@ func open(new_watch: Watch, new_season: String, snow_lies: bool) -> void:
     for i in Watch.SHEAVES - watch.sheaves:
         _lose_sheaf(Vector2(watch.cols, watch.rows / 2.0), -100.0)
     _follow_apples()
+    _eyes.clear()
+    _eyes.resize(watch.gaps.size())
+    _look_out(INF)
     show_again()
 
 
@@ -241,6 +255,7 @@ func advance(delta: float) -> void:
     for e in watch.take_events():
         _on_event(e)
     _move_on(delta)
+    _look_out(delta)
     _follow_apples()
     _think()
     _acorns = _acorns.filter(func(c: Dictionary) -> bool: return clock - c["since"] < ACORN_TIME)
@@ -341,6 +356,13 @@ func _move_on(delta: float) -> void:
             _came.erase(id)
 
 
+## The eyes come up in the gaps of the next wave, and go out when it comes.
+func _look_out(delta: float) -> void:
+    var awaited := watch.awaited()
+    for gap in _eyes.size():
+        _eyes[gap] = move_toward(_eyes[gap], 1.0 if awaited.has(gap) else 0.0, delta / EYES_FADE)
+
+
 func _turn(actor: Actor, way: Vector2) -> void:
     if way.length_squared() > 0.000001:
         actor.facing = Art.facing(way)
@@ -418,6 +440,7 @@ func _lose_sheaf(pos: Vector2, when: float) -> void:
 ## All pictures of this moment, the farthest first.
 func pictures() -> Array[Picture]:
     var out: Array[Picture] = _woods.duplicate()
+    _add_eyes(out)
     _add_corn(out)
     _add_heaps(out)
     _add_pieces(out)
@@ -489,6 +512,16 @@ func _add_woods(out: Array[Picture]) -> void:
         _add_tree(out, t[0], t[1], t[2])
     for i in (watch.cols + MARGIN) * 5 / 4:
         _add_tree(out, SMALL_TREES[i % 2], 0.3 + i * 0.8, watch.rows - 0.12 + i * 7 % 5 * 0.04)
+
+
+## One pair in each cell of the gap, and not all of them blink at once.
+func _add_eyes(out: Array[Picture]) -> void:
+    for gap in _eyes.size():
+        if _eyes[gap] <= 0.0:
+            continue
+        for c in watch.gaps[gap]:
+            var foot := _ground(watch.middle(c)) + Vector2(c * 7 % 9, c * 5 % 7 - 3.0)
+            _add(out, Art.look("eyes", "look", "south", clock + c * 0.37), foot, foot.y, Color(1, 1, 1, _eyes[gap]))
 
 
 func _crib_place() -> Vector2:
@@ -875,6 +908,27 @@ func _draw_floor() -> void:
         var part := Vector2(minf(GRASS.size.x, whole.x - x), whole.y)
         _floor.draw_texture_rect_region(ground, Rect2(Vector2(x, 0), part), Rect2(GRASS.position, part))
         x += GRASS.size.x
+    for gap in watch.gaps:
+        var high := (gap.size() + 1.3) * CELL
+        var middle := (watch.middle(gap[0]).y + watch.middle(gap[-1]).y) / 2.0 * CELL
+        _floor.draw_texture_rect(_darkness(), Rect2(-GAP_DEEP * CELL, middle - high / 2.0, 2.0 * GAP_DEEP * CELL, high), false, GAP_DARK_ON_SNOW if snowy else GAP_DARK)
+
+
+## White in the middle and nothing at the rim; the field shows the right half of it.
+func _darkness() -> Texture2D:
+    if not _textures.has("darkness"):
+        var fade := Gradient.new()
+        fade.offsets = PackedFloat32Array([0.0, 0.6, 1.0])
+        fade.colors = PackedColorArray([Color.WHITE, Color(1, 1, 1, 0.9), Color(1, 1, 1, 0)])
+        var round_one := GradientTexture2D.new()
+        round_one.gradient = fade
+        round_one.width = 96
+        round_one.height = 96
+        round_one.fill = GradientTexture2D.FILL_RADIAL
+        round_one.fill_from = Vector2(0.5, 0.5)
+        round_one.fill_to = Vector2(1.0, 0.5)
+        _textures["darkness"] = round_one
+    return _textures["darkness"]
 
 
 func _draw() -> void:
