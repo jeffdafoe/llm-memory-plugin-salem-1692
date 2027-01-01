@@ -1762,6 +1762,9 @@ func _apply_activity_animation(container: Node2D) -> void:
     if sprite == null or sprite.sprite_frames == null:
         return
     var facing := str(container.get_meta("facing", "south"))
+    # Read and dropped before any of the returns below; the equipment job sets it again.
+    var served := _shows_service(container, sprite)
+    container.remove_meta("servicing")
     var work := _work_animation(container)
     if work == "sit" and sprite.animation.ends_with("_walk"):
         # A walk owns the sprite; a rest flag that has not caught up never sits a walker.
@@ -1868,8 +1871,6 @@ func _apply_activity_animation(container: Node2D) -> void:
     if _walk_back_from_well(container, sprite, was_at_well):
         return
     _step_work_sprite(sprite, Vector2.ZERO)
-    var served := _shows_service(container, sprite)
-    container.remove_meta("servicing")
     if served or _is_work_animation(sprite):
         if _at_counter(container):
             facing = COUNTER_FACING
@@ -1881,6 +1882,15 @@ func _apply_activity_animation(container: Node2D) -> void:
 func services(container: Node2D, structure_id: String) -> bool:
     return str(container.get_meta("source_activity_kind", "")) == "service" \
         and str(container.get_meta("source_activity_object_id", "")) == structure_id
+
+## The pose of somebody whom a mill's own node (cider_work.gd, saw_work.gd) lets go: they
+## stand, or hammer while the equipment job still goes on.
+func pose_let_go(container: Node2D) -> void:
+    if str(container.get_meta("source_activity_kind", "")) == "service":
+        _apply_activity_animation(container)
+        return
+    container.set_meta("facing", "south")
+    play_npc_animation(container, "south", "idle")
 
 ## Whether the sprite still shows the equipment job: a walk that has begun does not.
 func _shows_service(container: Node2D, sprite: AnimatedSprite2D) -> bool:

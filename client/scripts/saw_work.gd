@@ -437,8 +437,7 @@ func _let_go(id: String) -> void:
         return
     npc.position = who["home"]
     if _free(npc):
-        npc.set_meta("facing", "south")
-        world.play_npc_animation(npc, "south", "idle")
+        world.pose_let_go(npc)
 
 
 ## The lever's picture: 0 where it stands, 1 to 3 where his hands have it in the pose that

@@ -208,6 +208,8 @@ func _work(id, job: String, delta: float) -> void:
         h.merge({"home": npc.position, "at": npc.position, "step": "go", "to": [], "jump": true}, true)
     if h["job"] != job:
         _drop_basket(h)
+        for of_the_old in ["mending", "chore", "place"]:
+            h.erase(of_the_old)
         h["job"] = job
         h["step"] = "go"
         h["to"] = []
@@ -243,7 +245,7 @@ func _release(id) -> void:
     if not npc.has_meta("walking") and npc.position.is_equal_approx(h["at"]):
         npc.position = h["home"]
         if _free(npc):
-            world.play_npc_animation(npc, "south", "idle")
+            world.pose_let_go(npc)
 
 
 func _place(npc: Node2D, h: Dictionary, at: Vector2) -> void:
@@ -427,14 +429,10 @@ func _drop_basket(h: Dictionary) -> void:
 # ---- the wright, the mill's own people when they press nothing, and who calls here
 
 func _mend(npc: Node2D, h: Dictionary, delta: float) -> void:
-    if not h.has("mending") or _in_use(h["mending"][0]):
-        _mend_next(h, 0)
-    elif h["mending"] == MENDING_KEGS and not (_in_use(PRESS) and _in_use(GRINDER)):
+    if not h.has("mending") or (MENDING.any(_can_mend) if h["mending"] == MENDING_KEGS else not _can_mend(h["mending"])):
         _mend_next(h, 0)
     var spec: Array = h["mending"]
     var it := mill if spec[0] == MILL else thing(spec[0])
-    if it == null:
-        return
     if h["step"] == "go":
         if _go(npc, h, it.position + spec[1], delta):
             h["step"] = "work"
@@ -451,11 +449,16 @@ func _mend_next(h: Dictionary, from: int) -> void:
     h["mending"] = MENDING_KEGS
     for i in MENDING.size():
         var spec: Array = MENDING[(from + i) % MENDING.size()]
-        if not _in_use(spec[0]):
+        if _can_mend(spec):
             h["mending"] = spec
             break
     h["step"] = "go"
     h["to"] = []
+
+
+## Whether it stands in the yard and nobody works at it.
+func _can_mend(spec: Array) -> bool:
+    return thing(spec[0]) != null and not _in_use(spec[0])
 
 
 ## Whether somebody is pressing or grinding at it.
@@ -467,6 +470,9 @@ func _in_use(asset_id: String) -> bool:
 func _chores(id, npc: Node2D, h: Dictionary, delta: float) -> void:
     if not h.has("chore") or not _chore_free(id, h["chore"]):
         _next_chore(id, h, int(h.get("chore", -1)) + 1)
+    if not h.has("chore"):
+        _pose(npc, "south", "idle")     # all of them are taken: they stand until one is free
+        return
     var chore: Array = CHORES[h["chore"]]
     match h["step"]:
         "go":
@@ -486,9 +492,9 @@ func _chores(id, npc: Node2D, h: Dictionary, delta: float) -> void:
                 _next_chore(id, h, int(h["chore"]) + 1)
 
 
-## Their next chore, from that one on, that nobody is in the way of.
+## Their next chore, from that one on, that nobody is in the way of; none if all are taken.
 func _next_chore(id, h: Dictionary, from: int) -> void:
-    h["chore"] = from % CHORES.size()
+    h.erase("chore")
     for i in CHORES.size():
         if _chore_free(id, (from + i) % CHORES.size()):
             h["chore"] = (from + i) % CHORES.size()

@@ -18,7 +18,7 @@ const LAYERS := [["body", {"skin": 2}], ["breeches", {"c3": 3}], ["shirt", {"c4"
 const TESTS := ["_test_the_hands_hold_the_pole", "_test_the_hands_hold_the_bar", "_test_the_way_round", "_test_nobody_works_without_a_batch",
     "_test_one_alone_takes_turns", "_test_three_share_the_work", "_test_a_walk_wins", "_test_tapping_a_keg_is_no_yard_work", "_test_a_customer_does_not_work", "_test_the_appearance_event_starts_and_stops_it",
     "_test_the_mills_people_do_chores", "_test_callers_keep_their_places", "_test_the_wright_goes_round_with_his_tools", "_test_the_wright_keeps_clear_of_the_pressing",
-    "_test_a_fresh_read_is_no_walk", "_test_the_wright_elsewhere"]
+    "_test_a_fresh_read_is_no_walk", "_test_the_mill_goes_while_he_mends", "_test_the_wright_without_a_press", "_test_more_people_than_chores", "_test_the_wright_elsewhere"]
 
 var _failures := 0
 var _checks := 0
@@ -388,6 +388,58 @@ func _test_a_fresh_read_is_no_walk() -> void:
     _check("drawn anew: the same", again.position.distance_to(BAY) > 30.0 and not walked.has("walk"), true)
 
 
+## The mill is taken off the map, or drawn anew, in the middle of his job.
+func _test_the_mill_goes_while_he_mends() -> void:
+    var wright := _person("lewis")
+    _service(wright, true)
+    _run_for(20.0)
+    _check("he is at it", wright.position != BAY, true)
+    _world._npc_sprite(wright).speed_scale = 0.5
+    _work.get_parent().remove_child(_work)
+    _work.free()
+    _check("back at the bay, and the job goes on", [wright.position, _pose_kind(wright)], [BAY, "smith"])
+    _check("at the usual pace", _world._npc_sprite(wright).speed_scale, 1.0)
+    _service(wright, false)
+    _check("until the engine ends it", _pose_kind(wright), "idle")
+
+
+func _test_the_wright_without_a_press() -> void:
+    var wright := _person("lewis")
+    _service(wright, true)
+    _run_for(3.0)
+    _world.placed_objects["press"].free()
+    _world.placed_objects.erase("press")
+    _run_for(8.0)
+    _check("no press: he is at the grinder", [wright.position.x > 2440.0, _pose_kind(wright)], [true, "wipe"])
+    _world.placed_objects["stone"].free()
+    _world.placed_objects.erase("stone")
+    _run_for(12.0)
+    _check("nor a grinder: the kegs", [wright.position, _anim(wright)], [Vector2(2238, 84), "west_wipe"])
+    _thing("stone", CiderWork.GRINDER, Vector2(2544, 176), "cider-grinder", Vector2(190, 145))
+    _run_for(12.0)
+    _check("one is put there again", wright.position.x > 2440.0, true)
+
+
+func _test_more_people_than_chores() -> void:
+    var people := []
+    for i in 6:
+        people.append(_person("p%d" % i))
+        people[i].set_meta("work_structure_id", MILL_ID)
+    var hands: Dictionary = _work._hands
+    var apart := func() -> void:
+        var taken := {}
+        for id in hands:
+            if hands[id].has("chore"):
+                _check("one chore, one of them", taken.has(hands[id]["chore"]), false)
+                taken[hands[id]["chore"]] = true
+    _run_for(40.0, apart)
+    _check("four are at chores", hands.values().filter(func(h): return h.has("chore")).size(), CiderWork.CHORES.size())
+    people[0].get_meta("sprite_data")["making"] = "cider_keg"
+    _run_for(30.0, func() -> void:
+        apart.call()
+        _check("none by the grinder", hands.values().any(func(h): return h["job"] == "chores" and h.get("chore", -1) == CiderWork.BY_THE_GRINDER), false))
+
+
 ## In any other open building the world has him hammer where he stands.
 func _test_the_wright_elsewhere() -> void:
     var wright := _person("lewis", "", "stall")
@@ -401,6 +453,10 @@ func _test_the_wright_elsewhere() -> void:
     _world.play_npc_animation(wright, "east", "walk")
     _service(wright, false)
     _check("a walk that has begun goes on", _anim(wright), "east_walk")
+    # Straight from the job to one that has its own way out of the pose (milking).
+    _service(wright, true, "stall")
+    _world.apply_npc_source_activity_changed({"id": "lewis", "kind": "milk", "object_id": "stall"})
+    _check("milking", _pose_kind(wright), "milk")
     # The ironmaster's own hammering is not the wright's: no word of the engine ends it.
     _world.play_npc_animation(wright, "east", "smith")
     _service(wright, false)

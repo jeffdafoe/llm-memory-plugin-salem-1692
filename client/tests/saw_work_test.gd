@@ -546,3 +546,10 @@ func _test_the_wright_is_at_the_wheel() -> void:
     _world.apply_npc_source_activity_changed({"id": "lewis", "kind": "", "object_id": ""})
     _run_for(12.0)
     _check("the job is done: at the steps", _pose_of(wright).ends_with("_idle") and wright.position.distance_to(DOOR) < 60.0, true)
+    # The mill goes in the middle of a job: he hammers on where the engine has him.
+    _world.apply_npc_source_activity_changed({"id": "lewis", "kind": "service", "object_id": MILL_ID})
+    _run_for(12.0)
+    _check("at the wheel again", wright.position, spot)
+    _mill.remove_child(_work)
+    _work.free()
+    _check("the mill is gone: on his tile, still at the job", [wright.position, _pose_of(wright).ends_with("_smith")], [DOOR, true])
