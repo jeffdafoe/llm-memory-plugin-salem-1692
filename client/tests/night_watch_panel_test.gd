@@ -32,6 +32,8 @@ const TESTS := [
     "_test_the_page_at_the_start",
     "_test_the_finger_shows_its_cell",
     "_test_a_piece_that_stands",
+    "_test_a_pot_that_lies_there",
+    "_test_the_animals_of_the_day",
     "_test_sending",
     "_test_pause",
     "_test_closing_keeps_the_watch",
@@ -60,6 +62,7 @@ const SCREENS := [
 class FakeWorld:
     extends Node2D
     var village_season := "winter"
+    var village_date := ""
     var snow := true
     func snowy_ground() -> bool:
         return snow
@@ -766,6 +769,80 @@ func _test_a_piece_that_stands() -> void:
         _check("a fence has one level and brings nothing", [_panel.popup_label.text, _panel.better_button.visible, _panel.sell_button.text], ["Fence", false, "Take away"])
         _tap_on(_panel.sell_button)
         _check("taken away", w.pieces.size(), 0)
+    _done()
+
+
+## A raccoon has pushed it over: one press sets it up, the next one selects it as always.
+func _test_a_pot_that_lies_there() -> void:
+    for touch in [false, true]:
+        await _start(Vector2i(1280, 720) if not touch else Vector2i(1024, 768), touch)
+        var w: Watch = _panel.watch()
+        w.acorns = 100
+        w.place("smoke", _cell(9, 5))
+        w.place("fence", _cell(4, 2))
+        var pot := w.piece_at(_cell(9, 5))
+        # As the rules have it: a raccoon beside it, in a wave.
+        var a: Watch.Animal = w._come_out("raccoon")
+        a.cell = _cell(8, 5)
+        a.pos = w.middle(a.cell)
+        a.wish = INF
+        for i in 90:
+            if pot.tipped:
+                break
+            _tick()
+        _tick()
+        _check("it lies there, and the player is told", [pot.tipped, _panel.say_label.text], [true, _panel.POT_FELL])
+        _panel.select(w.piece_at(_cell(4, 2)))
+        var acorns := w.acorns
+        _tap(_at(9, 5))
+        _check("one press sets it up", [pot.tipped, w.acorns, w.pieces.size()], [false, acorns, 2])
+        _check("and selects nothing", [_panel.selected, _panel.say_label.text], [null, ""])
+        _tap(_at(9, 5))
+        _check("the next one selects it", _panel.selected, pot)
+        # Also while the watch is paused, as building does.
+        pot.tipped = true
+        _panel.select(null)
+        w.wave = 1
+        _panel.pause()
+        _tap(_at(9, 5))
+        _check("in a pause too", [_panel.paused, pot.tipped], [true, false])
+    _done()
+
+
+func _test_the_animals_of_the_day() -> void:
+    var more: String = load("res://scripts/night_watch_more_cells.gd").SHEET
+    var seen := {}
+    for day in range(1, 17):
+        await _start()
+        _panel.world.village_date = "1692-12-%02d" % day
+        _panel.new_watch(1)
+        var which: String = _panel.watch().watch_name
+        _check("day %d: the watch of that day" % day, which, Watch.of_the_day(_panel.world.village_date))
+        seen[which] = seen.get(which, 0) + 1
+        _check("day %d: its pictures are here before the first wave" % day, _panel.stage._textures.has(more), which != "short")
+    _check("each kind of day comes round", seen, {"short": 6, "raccoons": 4, "groundhogs": 4, "both": 2})
+    # One that was begun is carried on the next day, with its own animals.
+    await _start()
+    _panel.world.village_date = "1692-01-03"
+    _panel.new_watch(1)
+    _hold()
+    var begun: Watch = _panel.watch()
+    begun.send_next()
+    _run(3.0)
+    var clock := begun.clock
+    _panel.close()
+    await _settle()
+    _check("closed: nobody holds the second sheet", ResourceLoader.has_cached(more), false)
+    _panel.world.village_date = "1692-01-04"
+    _check("the next day is another one", [begun.watch_name, Watch.of_the_day("1692-01-04")], ["raccoons", "groundhogs"])
+    _panel.open()
+    _hold()
+    _check("the same watch, as it was", [_panel.watch() == begun, begun.clock, _panel.paused], [true, clock, true])
+    _check("and its pictures are back", _panel.stage._textures.has(more), true)
+    # A player's first watch is the same on every day.
+    _panel.watch_name = "first"
+    _panel.new_watch(1)
+    _check("the first watch stays", _panel.watch().watch_name, "first")
     _done()
 
 

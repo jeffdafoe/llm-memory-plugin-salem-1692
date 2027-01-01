@@ -32,7 +32,7 @@ const GRASS := Rect2(512, 512, 512, 512)
 
 const CROW_HEIGHT := 24.0
 ## How high over its place an animal takes an apple.
-const MOUTH := {"rabbit": 16.0, "crow": 22.0, "deer": 34.0}
+const MOUTH := {"rabbit": 16.0, "crow": 22.0, "deer": 34.0, "raccoon": 26.0, "groundhog": 30.0}
 const THROW_HEIGHT := 14.0
 ## The mark of a piece's level, by level.
 const STARS := ["", "two", "three"]
@@ -46,7 +46,17 @@ const THINKS_AFTER := 1.3
 const THINKS_UNTIL := 3.0  # later it has other worries
 const THINKS_FOR := 1.0
 const THINKS_AGAIN := 5.0
-const HEAD := {"rabbit": Vector2(12, -40), "crow": Vector2(14, -46), "deer": Vector2(26, -56)}
+const HEAD := {"rabbit": Vector2(12, -40), "crow": Vector2(14, -46), "deer": Vector2(26, -56), "raccoon": Vector2(16, -46), "groundhog": Vector2(10, -50)}
+## Half the width of its shadow.
+const WIDE := {"rabbit": 10.0, "crow": 10.0, "deer": 16.0, "raccoon": 14.0, "groundhog": 12.0}
+
+## A heap of earth stays where a groundhog went down or came up, for so many seconds.
+const HEAP_TIME := 14.0
+const HEAP_FADES := 3.0
+## A raccoon that comes past above or below a boy or a pot steps up beside it: its tricks are
+## painted from the side. So far, in cells, and in so much of a second.
+const STEPS_UP := Vector2(0.85, 0.5)
+const STEP_UP_TIME := 0.25
 
 const PUFFS := 16
 const PUFF_TIME := 4.5
@@ -98,6 +108,8 @@ class Flight:
 signal over(won: bool)
 ## Moses has paid for a wave.
 signal paid(acorns: int)
+## A raccoon has pushed a smoke pot over.
+signal pot_fell()
 
 var watch: Watch = null
 var season := "summer"
@@ -113,6 +125,8 @@ var _woods: Array[Picture] = []  # they do not change while a watch is open
 var _boys := {}  # piece id -> {"at": when he threw, "facing": where to}
 var _eaten := {}  # which of the sheaves are gone: index -> when
 var _acorns: Array[Dictionary] = []
+var _heaps: Array[Dictionary] = []  # {"pos", "since"}
+var _pushed := {}  # piece id of a pot -> whether it was pushed over to the west
 var _shaken := -100.0  # when somebody was last at the crib
 var _thinker := -1
 var _thought_at := -100.0
@@ -148,6 +162,8 @@ func open(new_watch: Watch, new_season: String, snow_lies: bool) -> void:
     _boys.clear()
     _eaten.clear()
     _acorns.clear()
+    _heaps.clear()
+    _pushed.clear()
     _came.clear()
     _shaken = -100.0
     _thinker = -1
@@ -161,6 +177,8 @@ func open(new_watch: Watch, new_season: String, snow_lies: bool) -> void:
 
 ## Draw it again. Whoever changes the watch while it does not play must ask for it.
 func refresh() -> void:
+    # What is built on a heap of earth takes it away for good.
+    _heaps = _heaps.filter(func(h: Dictionary) -> bool: return watch.ground[watch.cell_at(h["pos"])] == Watch.Ground.OPEN)
     queue_redraw()
 
 
@@ -200,6 +218,7 @@ func advance(delta: float) -> void:
     _follow_apples()
     _think()
     _acorns = _acorns.filter(func(c: Dictionary) -> bool: return clock - c["since"] < ACORN_TIME)
+    _heaps = _heaps.filter(func(h: Dictionary) -> bool: return clock - h["since"] < HEAP_TIME)
     refresh()
     if before == Watch.State.ON and watch.state != Watch.State.ON:
         over.emit(watch.state == Watch.State.WON)
@@ -215,6 +234,13 @@ func _on_event(e: Dictionary) -> void:
             paid.emit(e["acorns"])
         "home":
             _acorns.append({"pos": e["pos"], "since": clock})
+        "under", "up":
+            _heaps.append({"pos": e["pos"], "since": clock})
+        "tipped":
+            var pot: Watch.Piece = watch.piece_at(watch.cell_at(e["pos"]))
+            if pot != null:
+                _pushed[pot.id] = e["from"].x > pot.pos.x + 0.1
+            pot_fell.emit()
         "ate":
             _shaken = clock
             _lose_sheaf(e["pos"], clock)
@@ -314,7 +340,8 @@ func _think() -> void:
         return
     for a in watch.animals:
         var here: float = clock - _came.get(a.id, clock)
-        if here >= THINKS_AFTER and here <= THINKS_UNTIL and a.eat_left <= 0.0 and a.scare_left <= 0.0 and not a.jumping:
+        var busy := a.jumping or a.trick != Watch.Trick.NONE
+        if here >= THINKS_AFTER and here <= THINKS_UNTIL and a.eat_left <= 0.0 and a.scare_left <= 0.0 and not busy:
             _thinker = a.id
             _thought_at = clock
             return
@@ -354,6 +381,7 @@ func _lose_sheaf(pos: Vector2, when: float) -> void:
 func pictures() -> Array[Picture]:
     var out: Array[Picture] = _woods.duplicate()
     _add_corn(out)
+    _add_heaps(out)
     _add_pieces(out)
     _add_animals(out)
     _add_runners(out)
@@ -370,7 +398,9 @@ func pictures() -> Array[Picture]:
 func shadows() -> Array:
     var out := []
     for a in watch.animals + watch.leaving:
-        out.append([_ground(_place(a)), 16.0 if a.kind == "deer" else 10.0])
+        # Who is at home in a heap of earth has none.
+        if not _in_earth(a):
+            out.append([_ground(_place(a)), WIDE[a.kind]])
     for p in watch.pieces:
         if p.kind != "fence":
             out.append([_ground(p.pos), 11.0 if p.kind == "apples" else 15.0])
@@ -394,7 +424,7 @@ func _add(out: Array[Picture], p: Art.Look, foot: Vector2, depth: float, tint :=
     var pic := Picture.new()
     pic.who = p.who
     pic.move = p.move
-    pic.sheet = Cells.SHEET
+    pic.sheet = p.sheet
     pic.region = p.region
     pic.at = Rect2((foot + p.at.position).round(), p.at.size)
     pic.mirrored = p.mirrored
@@ -474,7 +504,11 @@ func _add_pieces(out: Array[Picture]) -> void:
             "apples":
                 _add_boy(out, p, foot)
             "smoke":
-                _add(out, Art.look("pot", "smoke", "south", clock), foot, foot.y)
+                if p.tipped:
+                    var lies := Art.look("pot_tipped", "lies", "west" if _pushed.get(p.id, false) else "south", 0.0)
+                    _add(out, lies, foot, foot.y)
+                else:
+                    _add(out, Art.look("pot", "smoke", "south", clock), foot, foot.y)
             _:
                 var home := false
                 for r in p.runners:
@@ -494,13 +528,14 @@ func _add_boy(out: Array[Picture], p: Watch.Piece, foot: Vector2) -> void:
     if since < Art.length(who, "throw"):
         look = Art.look(who, "throw", last["facing"], since, false)
     else:
-        var near := _nearest(p)
+        var near := _nearest(p) if p.robbed <= 0.0 else null
         if near != null:
             look = Art.look(who, "ready", Art.facing(near.pos - p.pos), clock)
         else:
             look = Art.look(who, "idle", "south", clock + p.id * 0.83)
     _add(out, look, stands, foot.y)
-    _add(out, Art.look("apples", "full", "south", 0.0), foot + Vector2(10, 5), foot.y + 5.0)
+    var basket := "apples" if p.robbed <= 0.0 else "apples_gone"
+    _add(out, Art.look(basket, "full" if p.robbed <= 0.0 else "empty", "south", 0.0), foot + Vector2(10, 5), foot.y + 5.0)
 
 
 ## The animal that he looks at: a little farther than he can throw.
@@ -509,7 +544,7 @@ func _nearest(p: Watch.Piece) -> Watch.Animal:
     var best_far: float = watch.stats(p)["reach"] * 1.5
     for a in watch.animals:
         var far := a.pos.distance_to(p.pos)
-        if far < best_far:
+        if far < best_far and a.trick != Watch.Trick.UNDER:
             best = a
             best_far = far
     return best
@@ -519,11 +554,55 @@ func _nearest(p: Watch.Piece) -> Watch.Animal:
 ## waits and leaps.
 func _place(a: Watch.Animal) -> Vector2:
     var beside := _beside(a)
+    if a.prey != null and not a.gone:
+        return a.pos + _steps_up(a)
+    if a.trick != Watch.Trick.NONE and not a.gone:
+        return a.pos  # the heaps lie in the middle
     if not a.jumping or a.gone or a.next < 0:
         return a.pos + beside
     var from := watch.middle(a.cell)
     var to := watch.middle(a.next)
     return from.lerp(to, Art.look(_look_of(a), "jump", Art.facing(to - from), _jumped(a), false).over) + beside
+
+
+## Whether it is somewhere in the earth, or just above it.
+static func _in_earth(a: Watch.Animal) -> bool:
+    return a.trick == Watch.Trick.DIG or a.trick == Watch.Trick.UNDER or a.trick == Watch.Trick.UP
+
+
+## Seconds of this part of its trick that are over, and the movement for it.
+static func _tricking(a: Watch.Animal) -> Array:
+    match a.trick:
+        Watch.Trick.STEAL:
+            return ["steal", Watch.STEAL_TIME - a.trick_left]
+        Watch.Trick.PUSH:
+            return ["push", Watch.PUSH_TIME - a.trick_left]
+        Watch.Trick.PROUD:
+            return ["innocent", Watch.PROUD_TIME - a.trick_left]
+        Watch.Trick.DIG:
+            return ["dig", Watch.DIG_TIME - a.trick_left]
+    return ["up", Watch.DIG_TIME - a.trick_left]
+
+
+## Which side of its prey a raccoon is on: the boy's basket stands to the right of him, and
+## a pot is pushed over to the right, unless it comes from that side.
+static func _is_right_of(a: Watch.Animal) -> bool:
+    var off := a.pos.x - a.prey.pos.x
+    if absf(off) > 0.1:
+        return off > 0.0
+    return a.trick == Watch.Trick.STEAL
+
+
+func _steps_up(a: Watch.Animal) -> Vector2:
+    if absf(a.pos.x - a.prey.pos.x) > 0.1:
+        return Vector2.ZERO
+    var at := Vector2(STEPS_UP.x if _is_right_of(a) else -STEPS_UP.x, signf(a.prey.pos.y - a.pos.y) * STEPS_UP.y)
+    var since: float = _tricking(a)[1]
+    var going := minf(1.0, since / STEP_UP_TIME)
+    # And back to its way when the last part is over.
+    if a.trick != Watch.Trick.PUSH:
+        going = minf(going if a.trick == Watch.Trick.STEAL else 1.0, a.trick_left / STEP_UP_TIME)
+    return at * going
 
 
 ## They all take the same way, so each walks a little beside it: a crowd and not a heap.
@@ -555,14 +634,22 @@ func _add_animals(out: Array[Picture]) -> void:
         var who := _look_of(a)
         var actor := _actor("a%d" % a.id, a.pos)
         var look: Art.Look = null
-        if a.jumping and a.next >= 0:
+        if a.trick == Watch.Trick.UNDER:
+            continue
+        if a.trick != Watch.Trick.NONE:
+            var at := _tricking(a)
+            var toward := actor.facing
+            if a.prey != null:
+                toward = "west" if _is_right_of(a) else "east"
+            look = Art.look(who, at[0], toward, at[1], false)
+        elif a.jumping and a.next >= 0:
             look = Art.look(who, "jump", Art.facing(watch.middle(a.next) - watch.middle(a.cell)), _jumped(a), false)
         elif a.eat_left > 0.0:
             look = Art.look(who, "eat", actor.facing, Watch.EAT_TIME - a.eat_left, false)
         elif a.scare_left > 0.0:
             look = Art.look(who, "flee", actor.facing, actor.seconds)
         else:
-            look = Art.look(who, "walk", actor.facing, actor.seconds)
+            look = Art.look(who, "loot" if a.loot else "walk", actor.facing, actor.seconds)
         var foot := _ground(_place(a))
         _add(out, look, foot - Vector2(0, _height(a)), foot.y)
     for a in watch.leaving:
@@ -570,6 +657,18 @@ func _add_animals(out: Array[Picture]) -> void:
         var move := "fed" if a.fed and a.kind == "crow" else "home"
         var foot := _ground(_place(a))
         _add(out, Art.look(who, move, "west", _actor("a%d" % a.id, a.pos).seconds), foot - Vector2(0, _height(a)), foot.y)
+
+
+## Where a groundhog went down or came up.
+func _add_heaps(out: Array[Picture]) -> void:
+    for h in _heaps:
+        var c := watch.cell_at(h["pos"])
+        if watch.animals.any(func(a: Watch.Animal) -> bool: return a.trick == Watch.Trick.UP and a.cell == c):
+            continue  # the heap is in its own picture
+        var tint := Color(1, 1, 1, minf(1.0, (HEAP_TIME - clock + h["since"]) / HEAP_FADES))
+        # It is flat: whoever walks there walks over it.
+        var foot := _ground(h["pos"])
+        _add(out, Art.look("heap", "lies", "south", 0.0), foot, foot.y - 12.0, tint)
 
 
 func _add_runners(out: Array[Picture]) -> void:
@@ -593,7 +692,7 @@ func _add_runners(out: Array[Picture]) -> void:
 ## It rolls out of the pot and over the ground, as far as the pot reaches.
 func _add_smoke(out: Array[Picture]) -> void:
     for p in watch.pieces:
-        if p.kind != "smoke":
+        if p.kind != "smoke" or p.tipped:
             continue
         var reach: float = watch.stats(p)["reach"] * CELL
         for i in PUFFS:
@@ -663,6 +762,14 @@ func forget_pictures() -> void:
 func show_again() -> void:
     refresh()
     _floor.queue_redraw()
+
+
+## Loads what the animals of this watch are on. Else it would be loaded in the middle of the
+## game, when the first raccoon comes out of the woods.
+func bring_animals() -> void:
+    for kind: String in watch.kinds():
+        for who: String in Art.LOOKS[kind]:
+            _texture(Art.look(who, "walk", "south", 0.0).sheet)
 
 
 func _texture(path: String) -> Texture2D:

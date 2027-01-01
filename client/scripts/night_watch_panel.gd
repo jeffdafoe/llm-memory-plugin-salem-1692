@@ -12,7 +12,8 @@ extends CanvasLayer
 ##
 ## On the field: a press shows where the chosen piece would stand, sliding moves it, and
 ## letting go puts it there. A fence slid over several cells goes up in all of them. A tap
-## on a piece that stands selects it, to make it better or to sell it.
+## on a piece that stands selects it, to make it better or to sell it. A tap on a smoke pot that
+## a raccoon has pushed over sets it up again.
 ##
 ## Closing keeps the watch, paused, until the page is left or somebody logs out.
 ##
@@ -28,6 +29,8 @@ const FONT: Font = preload("res://assets/fonts/IMFellEnglish-Regular.ttf")
 const TITLE_FONT: Font = preload("res://assets/fonts/IMFellGreatPrimerSC-Regular.ttf")
 
 const TOO_SMALL := "The corn field needs a larger screen than this one."
+
+const POT_FELL := "A raccoon has pushed a smoke pot over. Press it to set it up again."
 
 const FIELD := "corn"
 
@@ -83,7 +86,8 @@ signal again()
 
 ## Its village_season and snowy_ground() are those of the watch. Set by main.gd.
 var world: Node2D = null
-## The next new watch, by its name in the rules. Set by main.gd.
+## The next new watch, by its name in the rules. Set by main.gd. "short" is the long one, and
+## which animals come in it depends on the day of the village (Watch.of_the_day).
 var watch_name := "short"
 
 var root: Control = null
@@ -217,11 +221,14 @@ func open() -> void:
 func new_watch(rng_seed := randi()) -> void:
     var season := "summer"
     var snowy := false
+    var which := watch_name
     if world != null:
         season = world.village_season
         snowy = world.snowy_ground()
+        if which == "short":
+            which = Watch.of_the_day(world.village_date)
     _forget_press()
-    stage.open(Watch.start(FIELD, watch_name, rng_seed), season, snowy)
+    stage.open(Watch.start(FIELD, which, rng_seed), season, snowy)
     _sheaves_seen = watch().sheaves
     _eaten_in.clear()
     _fill = ""
@@ -435,7 +442,12 @@ func _let_go(cell: int) -> void:
     if laid or cell < 0:
         return
     var piece := watch().piece_at(cell)
-    if piece != null and cell == from:
+    if piece != null and cell == from and watch().right(piece):
+        # A pot that lay there. Another press selects it.
+        _say("")
+        select(null)
+        _changed()
+    elif piece != null and cell == from:
         select(null if piece == selected else piece)
     elif selected != null:
         # A tap beside it only puts the popup away, and builds nothing by mistake.
@@ -778,6 +790,7 @@ static func _show_look(on: TextureRect, who: String, move: String, most: float) 
 ## Everything that looks different in another season. And the acorns, which do not: the sheet is
 ## large, so it is loaded when somebody opens the night watch, and not with the village.
 func _dress() -> void:
+    stage.bring_animals()
     for acorn: TextureRect in _acorns:
         # The sheet has twice the pixels of the drawing, so it may be shown twice as large.
         _show_picture(acorn, Art.look("acorn", "falls", "south", 0.0), _acorns[acorn], 2.0)
@@ -851,6 +864,7 @@ func _build_ui() -> void:
     stage.mouse_filter = Control.MOUSE_FILTER_IGNORE
     stage.over.connect(_on_over)
     stage.paid.connect(func(acorns: int) -> void: _say("Moses gives you %d acorns for that wave." % acorns))
+    stage.pot_fell.connect(func() -> void: _say(POT_FELL))
     root.add_child(stage)
     aim = Control.new()
     aim.clip_contents = true
