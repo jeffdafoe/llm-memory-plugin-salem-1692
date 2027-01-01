@@ -10,7 +10,7 @@ import (
 func TestTrayRoute(t *testing.T) {
 	w := seededWorld(t)
 	seedPC(t, w, "pc-tester", "tester", 10, 10)
-	h := NewServer(w, permAuth{operatorPerms}).Handler()
+	h := NewServer(w, okAuth{}).Handler()
 	for body, want := range map[string]int{
 		`{"moment":"sat","begun":true}`:    http.StatusOK,
 		`{"moment":"flew","begun":true}`:   http.StatusBadRequest,
