@@ -180,6 +180,26 @@ func _test_fences_join() -> void:
     _check("not over his feet", ways.get(Vector2i(7, 5)), "0")
     _check("but down behind him", ways.get(Vector2i(7, 3)), "4")
     _check("alone", ways.get(Vector2i(9, 8)), "0")
+    # A fence that is only aimed at: the ones beside it reach over, and nothing is built.
+    var ways_at := func(x: int, y: int) -> String:
+        for p in _all(s, "fence"):
+            if Vector2i((p.at.get_center() / Stage.CELL).floor()) == Vector2i(x, y):
+                return p.move
+        return ""
+    var built := s.watch.pieces.size()
+    s.joining = _cell(s, 10, 8)
+    _check("it reaches over", ways_at.call(9, 8), "2")
+    _check("the aimed one joins too", s.fence_look(s.joining).move, "8")
+    s.joining = _cell(s, 9, 9)
+    _check("down to it", ways_at.call(9, 8), "4")
+    _check("and up from it", s.fence_look(s.joining).move, "1")
+    s.joining = _cell(s, 10, 9)
+    _check("not across a corner", [ways_at.call(9, 8), s.fence_look(s.joining).move], ["0", "0"])
+    s.joining = _cell(s, 7, 6)
+    _check("under a fence under a boy", [ways_at.call(7, 5), s.fence_look(s.joining).move], ["4", "1"])
+    s.joining = -1
+    _check("as before when nobody aims", [ways_at.call(9, 8), ways_at.call(7, 5)], ["0", "0"])
+    _check("nothing was built", [s.watch.pieces.size(), _all(s, "fence").size()], [built, built - 1])
     # The last cell of a row and the first of the next one are not beside each other.
     s.watch.pieces.clear()
     s.watch._put("fence", _cell(s, s.watch.cols - 1, 7), 0)

@@ -116,6 +116,13 @@ var season := "summer"
 var snowy := false
 ## Plays by itself while this is on.
 var playing := false
+## The cell where the player aims a fence, -1 for none. It does not stand there yet, but the
+## fences beside it already reach over to it.
+var joining := -1:
+    set(cell):
+        if cell != joining:
+            joining = cell
+            queue_redraw()
 
 var clock := 0.0
 
@@ -164,6 +171,7 @@ func open(new_watch: Watch, new_season: String, snow_lies: bool) -> void:
     _acorns.clear()
     _heaps.clear()
     _pushed.clear()
+    joining = -1
     _came.clear()
     _shaken = -100.0
     _thinker = -1
@@ -478,10 +486,38 @@ func _add_corn(out: Array[Picture]) -> void:
         _add(out, Art.look("corn%d" % (i % 2), move, "south", clock + 20.0 - foot.x * 0.012), foot, foot.y)
 
 
-func _add_pieces(out: Array[Picture]) -> void:
+## What stands in which cell, with the fence that is only aimed at.
+func _taken() -> Dictionary:
     var taken := {}
     for p in watch.pieces:
         taken[p.cell] = p.kind
+    if joining >= 0:
+        taken[joining] = "fence"
+    return taken
+
+
+## A fence in that cell, joined to whatever is beside it.
+func fence_look(cell: int) -> Art.Look:
+    return _fence_look(cell, _taken())
+
+
+func _fence_look(cell: int, taken: Dictionary) -> Art.Look:
+    var ways := 0
+    var x := cell % watch.cols
+    # To the north only to another fence: its rails would lie over a boy's feet.
+    if taken.get(cell - watch.cols, "") == "fence":
+        ways += 1
+    if x < watch.cols - 1 and taken.has(cell + 1):
+        ways += 2
+    if taken.has(cell + watch.cols):
+        ways += 4
+    if x > 0 and taken.has(cell - 1):
+        ways += 8
+    return Art.look("fence_snow" if snowy else "fence", str(ways), "south", 0.0)
+
+
+func _add_pieces(out: Array[Picture]) -> void:
+    var taken := _taken()
     for p in watch.pieces:
         var foot := _ground(p.pos)
         if p.level > 0:
@@ -489,18 +525,7 @@ func _add_pieces(out: Array[Picture]) -> void:
             _add(out, Art.look("stars", STARS[mini(p.level, STARS.size() - 1)], "south", 0.0), foot + Vector2(0, 7), foot.y + 7.0)
         match p.kind:
             "fence":
-                var ways := 0
-                var x := p.cell % watch.cols
-                # To the north only to another fence: its rails would lie over a boy's feet.
-                if taken.get(p.cell - watch.cols, "") == "fence":
-                    ways += 1
-                if x < watch.cols - 1 and taken.has(p.cell + 1):
-                    ways += 2
-                if taken.has(p.cell + watch.cols):
-                    ways += 4
-                if x > 0 and taken.has(p.cell - 1):
-                    ways += 8
-                _add(out, Art.look("fence_snow" if snowy else "fence", str(ways), "south", 0.0), foot, foot.y)
+                _add(out, _fence_look(p.cell, taken), foot, foot.y)
             "apples":
                 _add_boy(out, p, foot)
             "smoke":

@@ -4,7 +4,7 @@ extends "res://scripts/parchment_window.gd"
 ## the page, and gives it the pictures of its own bars, so they are those of the season.
 
 const WORDS := {
-    "fence": "Whatever you build stands in their way, and they walk around it. Make the way long. Crows just fly over.",
+    "fence": "They walk around what you build: make the way long. Fences join up: slide to lay a whole row. Crows fly over.",
     "apples": "The boy throws them apples, and smoke slows them down. The dog runs after whoever is nearest to the corn, the duck after the biggest.",
     "acorn": "An animal that goes home drops acorns, and Moses gives you some after each wave. Acorns pay for all you build.",
     "corn": "An animal that gets to the corn eats some of it. When all of it is gone, the watch is lost.",
