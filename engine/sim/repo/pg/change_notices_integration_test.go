@@ -82,6 +82,10 @@ var noticeKindSamples = map[sim.NoticeKind]struct {
 		data:   sim.TownWoodMissingChange{Goods: "10 bundles of firewood"},
 		stored: `{"goods":"10 bundles of firewood"}`,
 	},
+	sim.NoticeKindWatchKept: {
+		data:   sim.WatchKeptChange{Who: "Jefferey", Coins: 11, Corn: "1 basket of corn", CornIsOne: true},
+		stored: `{"who":"Jefferey","coins":11,"corn":"1 basket of corn","corn_is_one":true}`,
+	},
 	sim.NoticeKindCartLoadBrought: {
 		data:   sim.CartLoadBroughtChange{Role: sim.OrderRoleBuyer, DriverName: "Enos Garrick", SellerName: "Jotham Garrick", BuyerName: "Hannah Boggs", Goods: "12 bundles of firewood", Place: "the Inn", Coins: 6, ToHouse: true, Carrier: "packhorse"},
 		stored: `{"role":"buyer","driver_name":"Enos Garrick","seller_name":"Jotham Garrick","buyer_name":"Hannah Boggs","goods":"12 bundles of firewood","place":"the Inn","coins":6,"to_house":true,"carrier":"packhorse"}`,

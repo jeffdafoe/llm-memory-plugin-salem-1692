@@ -11,7 +11,7 @@ extends SceneTree
 
 const TESTS := ["_test_the_walk", "_test_the_words", "_test_not_over_another_window", "_test_not_on_a_phone", "_test_the_first_watch", "_test_the_first_watch_on_a_phone",
     "_test_up_and_the_game", "_test_down", "_test_fall", "_test_the_engine_takes_them_back", "_test_another_player",
-    "_test_who_was_up_before", "_test_refused", "_test_lost_answers", "_test_the_engine_starts_anew", "_test_the_front"]
+    "_test_who_was_up_before", "_test_refused", "_test_what_it_brought", "_test_lost_answers", "_test_the_engine_starts_anew", "_test_the_front"]
 const SHEET := "res://assets/structures/watch-hut.png"
 const HUT := "hut"
 const AT := Vector2(400, 400)
@@ -35,6 +35,12 @@ class Game extends CanvasLayer:
     var waiting := false
     var on := true
     var watch_name := "short"
+    var told := []
+    var at_its_end := true
+    func tell_outcome(words: String) -> bool:
+        if at_its_end:
+            told.append(words)
+        return at_its_end
     func is_on() -> bool:
         return on
     func open() -> void:
@@ -193,12 +199,12 @@ func _test_the_walk() -> void:
 
 func _test_the_words() -> void:
     _main._look_at(HUT)
-    _check("whose corn it is", _request.words_label.text.begins_with("Moses James asks"), true)
+    _check("whose corn it is, and the pay", _request.words_label.text, _request.ASKED_BY % "Moses James" + "\n\n" + _request.PAY)
     _request.close()
     for owner in ["", "somebody who is gone"]:
         _world.placed_objects[HUT].set_meta("owner", owner)
         _main._look_at(HUT)
-        _check("nobody's corn", _request.words_label.text, _request.ASKED)
+        _check("nobody's corn", _request.words_label.text, _request.ASKED + "\n\n" + _request.PAY)
         _request.close()
     _game.waiting = true
     _main._look_at(HUT)
@@ -241,11 +247,11 @@ func _test_the_first_watch_on_a_phone() -> void:
     root.get_node("OrientationGuard")._phone = true
     _at_the_first_watch(true)
     _main._look_at(HUT)
-    _check("they are asked", _request.is_open(), true)
+    _check("they are asked, and no pay is promised", [_request.is_open(), _request.words_label.text], [true, _request.ASKED_BY % "Moses James"])
     _request.close()
     _up()
     _check("no game; the watch is over, and then they come down", [_game.visible, _main._watch_hut_asked, _main._watch_hut_next, _said()],
-        [false, "over", [HUT, "down"], [_main.NO_ROOM_FOR_IT]])
+        [false, "over", [[HUT, "down", -1]], [_main.NO_ROOM_FOR_IT]])
     _completed["_test_the_first_watch_on_a_phone"] = true
 
 
@@ -356,16 +362,45 @@ func _test_refused() -> void:
     _main._post_watch_hut(HUT, "play")
     _main._on_watch_hut_answer(HTTPRequest.RESULT_SUCCESS, 422, PackedStringArray(), '{"error": "Somebody is up there already, keeping watch."}'.to_utf8_buffer())
     _check("somebody else is up there", [_said(), _game.visible, _main._watch_hut_asked], [["Somebody is up there already, keeping watch."], false, ""])
-    # What is asked meanwhile waits, and only the last of it is said.
+    # What is asked meanwhile waits, and is said in its order: the end of a watch brings the pay.
     _main._pc_http_watch_hut.cancel_request()
     _main._post_watch_hut(HUT, "play")
-    _main._post_watch_hut(HUT, "over")
+    _main._post_watch_hut(HUT, "over", 12)
     _main._post_watch_hut(HUT, "down")
-    _check("one at a time", [_main._watch_hut_asked, _main._watch_hut_next], ["play", [HUT, "down"]])
+    _check("one at a time", [_main._watch_hut_asked, _main._watch_hut_next], ["play", [[HUT, "over", 12], [HUT, "down", -1]]])
+    _main._pc_http_watch_hut.cancel_request()
+    _main._on_watch_hut_answer(HTTPRequest.RESULT_SUCCESS, 200, PackedStringArray(), "{}".to_utf8_buffer())
+    _check("then the end", [_main._watch_hut_asked, _main._watch_hut_next], ["over", [[HUT, "down", -1]]])
     _main._pc_http_watch_hut.cancel_request()
     _main._on_watch_hut_answer(HTTPRequest.RESULT_SUCCESS, 200, PackedStringArray(), "{}".to_utf8_buffer())
     _check("then the last", [_main._watch_hut_asked, _main._watch_hut_next], ["down", []])
     _completed["_test_refused"] = true
+
+
+## Stands in for the talk panel, which reads the purse anew.
+class Purse extends CanvasLayer:
+    var read := 0
+    func _refresh_state() -> void:
+        read += 1
+
+
+func _test_what_it_brought() -> void:
+    var purse := Purse.new()
+    _main.talk_panel_layer = purse
+    var answer := func(moment: String, body: String) -> void:
+        _main._watch_hut_asked = moment
+        _main._on_watch_hut_answer(HTTPRequest.RESULT_SUCCESS, 200, PackedStringArray(), body.to_utf8_buffer())
+    answer.call("over", '{"coins": 6, "baskets": 2, "words": "Moses James hands you 6 coins.\\n2 baskets are gone."}')
+    _check("on the card at the end, and the purse is read", [_game.told, _said(), purse.read], [["Moses James hands you 6 coins.\n2 baskets are gone."], [], 1])
+    _game.at_its_end = false
+    answer.call("over", '{"baskets": 1, "words": "No pay.\\n1 basket is gone."}')
+    _check("closed already: over the village, and the purse is as it was", [_game.told.size(), _said(), purse.read], [1, ["No pay. 1 basket is gone."], 1])
+    answer.call("over", "{}")
+    answer.call("play", '{"words": "not for this"}')
+    _check("nothing to say", [_said().size(), purse.read], [1, 1])
+    _main.talk_panel_layer = null
+    purse.free()
+    _completed["_test_what_it_brought"] = true
 
 
 func _test_lost_answers() -> void:
@@ -395,8 +430,10 @@ func _test_lost_answers() -> void:
     _main.watch_hut_again = 0.05
     var later := func() -> void:
         await create_timer(0.15).timeout
-    _main._post_watch_hut(HUT, "over")
+    _main._watch_sheaves = 7
+    _main._post_watch_hut(HUT, "over", 7)
     answer.call(0)
+    _main._pc_http_watch_hut.cancel_request()
     await later.call()
     _check("said again", _main._watch_hut_asked, "over")
     answer.call(0)

@@ -5,6 +5,7 @@ extends "res://scripts/brown_window.gd"
 
 const ASKED := "Whoever has the time is asked to keep watch here. The animals of the woods are after the corn."
 const ASKED_BY := "%s asks whoever has the time to keep watch here. The animals of the woods are after the corn."
+const PAY := "The town pays for your first watch of the day, up to 12 coins."
 const WAITING := "You left your watch. The animals are waiting for you to come back."
 
 signal accepted(hut_id: String)
@@ -38,6 +39,9 @@ func _build_contents() -> void:
 func open(hut: String, farmer: String, waiting: bool) -> void:
     hut_id = hut
     words_label.text = WAITING if waiting else (ASKED if farmer == "" else ASKED_BY % farmer)
+    # On a phone there is no game, and no pay for the watch without it.
+    if not waiting and not OrientationGuard.is_phone():
+        words_label.text += "\n\n" + PAY
     _come_up()
 
 

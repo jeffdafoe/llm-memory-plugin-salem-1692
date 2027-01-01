@@ -38,6 +38,7 @@ const (
 	NoticeKindJourneyOff          NoticeKind = "journey_off"           // his journey to another village did not come about (LLM-1551)
 	NoticeKindJourneyFog          NoticeKind = "journey_fog"           // he was called home from another village, and came in a fog (LLM-1638)
 	NoticeKindGoodsKept           NoticeKind = "goods_kept"            // he brought goods home that the village cannot know now (LLM-1683)
+	NoticeKindWatchKept           NoticeKind = "watch_kept"            // a player kept watch over the farmer's corn (LLM-1623)
 	NoticeKindOperatorNews        NoticeKind = "operator_news"         // an operator told the villager a fact (umbilical /nudge, LLM-1398)
 )
 
@@ -62,6 +63,7 @@ var noticeKinds = []NoticeData{
 	JourneyOffChange{},
 	JourneyFogChange{},
 	GoodsKeptChange{},
+	WatchKeptChange{},
 	OperatorNewsChange{},
 }
 

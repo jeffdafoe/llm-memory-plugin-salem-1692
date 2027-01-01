@@ -43,10 +43,12 @@ const (
 	WatchHutFell WatchHutMove = "fell"
 )
 
-// watchHutStay is one player's time in a hut. FallsAt is zero while a watch goes on.
+// watchHutStay is one player's time in a hut. FallsAt is zero while a watch goes on. Outcome is
+// what the last one brought.
 type watchHutStay struct {
 	ActorID ActorID
 	FallsAt time.Time
+	Outcome WatchOutcome
 }
 
 // WatchHutChanged is emitted when a player climbs up, climbs down or falls out. Wire-only.
@@ -153,18 +155,26 @@ func PlayInWatchHut(actorID ActorID, objectID VillageObjectID, now time.Time) Co
 }
 
 // EndWatchInHut notes that the player's watch is over: from now on they may sit there for
-// WatchHutLinger. Nothing for somebody who is not up there, or who has said so already.
-func EndWatchInHut(actorID ActorID, objectID VillageObjectID, now time.Time) Command {
+// WatchHutLinger. It answers with the WatchOutcome, for who says it a second time too: the
+// first answer may have been lost. sheaves is how many are left, nil for a watch without the
+// game (on a phone), which brings nothing. Nothing for somebody who is not up there.
+func EndWatchInHut(actorID ActorID, objectID VillageObjectID, sheaves *int, now time.Time) Command {
 	return Command{Fn: func(w *World) (any, error) {
 		stay, ok := w.watchHutStays[objectID]
-		if !ok || stay.ActorID != actorID || !stay.FallsAt.IsZero() {
-			return nil, nil
+		if !ok || stay.ActorID != actorID {
+			return WatchOutcome{}, nil
+		}
+		if !stay.FallsAt.IsZero() {
+			return stay.Outcome, nil
+		}
+		if hut, player := w.VillageObjects[objectID], w.Actors[actorID]; sheaves != nil && hut != nil && player != nil {
+			stay.Outcome = settleWatch(w, hut, player, *sheaves, now)
 		}
 		stay.FallsAt = now.Add(WatchHutLinger)
 		w.watchHutStays[objectID] = stay
 		armWatchHutFall(w, objectID, stay)
 		w.emit(&WatchKept{ActorID: actorID, At: now})
-		return nil, nil
+		return stay.Outcome, nil
 	}}
 }
 
