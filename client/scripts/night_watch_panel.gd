@@ -515,7 +515,7 @@ func _forget_press(aim_too := true) -> void:
 
 
 ## The cells on the way from one to the next, the last one with them and the first one not,
-## each beside the one before. A quick hand skips cells, and a slanting row shows no rail.
+## each beside the one before. A quick hand skips cells; a slanting way is filled in as steps.
 ## None when it came from off the field or left it.
 static func between(from: int, to: int, cols: int) -> Array[int]:
     var out: Array[int] = []
