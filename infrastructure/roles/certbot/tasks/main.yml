@@ -27,11 +27,16 @@
     path: "/etc/letsencrypt/live/{{ certificate_host }}/fullchain.pem"
   register: host_cert
 
+# P-384: certbot's default, P-256, is deprecated by NIST since 2026-12-30
+# (https://www.nist.gov/news-events/news/2026/12/accelerating-cryptographic-algorithm-transition-timelines).
+# certbot saves the curve, so renewals keep it. A certificate that exists
+# already is not replaced and keeps its key.
 - name: Get the certificate
   command: >
     certbot certonly --nginx
     --non-interactive --agree-tos
     --email {{ certbot_email }}
+    --key-type ecdsa --elliptic-curve secp384r1
     --cert-name {{ certificate_host }}
     -d {{ certificate_host }}
   when: not host_cert.stat.exists
