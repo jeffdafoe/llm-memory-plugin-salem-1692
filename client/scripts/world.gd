@@ -1391,6 +1391,8 @@ func _render_npc(npc: Dictionary) -> void:
     # this to render role labels next to each name.
     var attrs_raw = npc.get("attributes", [])
     container.set_meta("attributes", attrs_raw if attrs_raw is Array else [])
+    # Their occupation ("wright"), for the label under their name (occupation.gd).
+    container.set_meta("role", str(npc.get("role", "")))
     container.set_meta("llm_memory_agent", npc.get("llm_memory_agent", ""))
     # A familiar's owner (LLM-800): the player's own duck quacks (familiar_quack.gd).
     container.set_meta("familiar_of", str(npc.get("familiar_of", "")))

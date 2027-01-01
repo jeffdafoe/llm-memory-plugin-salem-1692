@@ -223,8 +223,7 @@ func _show_panel_for(node: Node2D, screen_pos: Vector2) -> void:
         # A player's home is shown when it is their tent (LLM-798).
         _set_home_line(str(node.get_meta("home_structure_id", "")))
     else:
-        var attrs = node.get_meta("attributes", [])
-        var role: String = _format_role(attrs)
+        var role := Occupation.label(node)
         if role != "":
             _role_label.text = role
             _role_label.visible = true
@@ -312,20 +311,6 @@ func _format_activity(node: Node2D) -> String:
         "strike":
             return "Striking a tent"
     return ""
-
-## Title-case the first attribute slug. Slugs are role identifiers
-## like "tavernkeeper", "merchant", "blacksmith", "herbalist" — render
-## the first one as the displayed role; future multi-role NPCs would
-## need a richer formatter.
-func _format_role(attrs) -> String:
-    if not (attrs is Array):
-        return ""
-    if attrs.is_empty():
-        return ""
-    var slug: String = str(attrs[0])
-    if slug == "":
-        return ""
-    return slug.substr(0, 1).to_upper() + slug.substr(1)
 
 ## Look up a structure's display_name by id. Empty string for unknown
 ## ids or unnamed structures (decoratives, etc.) — caller hides the

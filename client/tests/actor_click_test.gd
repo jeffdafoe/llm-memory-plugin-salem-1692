@@ -2,7 +2,8 @@ extends SceneTree
 
 ## Headless harness for LLM-755: a click lands on a person only on their
 ## body, never on their sprite frame's empty margin, and never on the
-## player's own character — so walk clicks near people walk.
+## player's own character — so walk clicks near people walk. Also the
+## occupation the popup shows under a villager's name (LLM-1717).
 ##
 ## Run headless (CI and local):
 ##   godot --headless --path client --script res://tests/actor_click_test.gd
@@ -15,6 +16,7 @@ const TESTS := [
     "_test_body_not_frame",
     "_test_own_character_never_clicked",
     "_test_small_sprite_kept_in_its_frame",
+    "_test_occupation_under_the_name",
 ]
 
 const Villager = preload("res://tests/villager_fixture.gd")
@@ -37,6 +39,7 @@ func _run_once() -> void:
     _world = load("res://scripts/world.gd").new()
     _world._npc_sheets = Villager.sheets()
     _world._npc_sheets[PACK] = _blank(128, 256)
+    _world.objects_node = Node2D.new()
     _tip = CanvasLayer.new()
     _tip.set_script(load("res://scripts/actor_tooltip.gd"))
     root.add_child(_tip)
@@ -50,6 +53,7 @@ func _run_once() -> void:
     _tip.free()
     for c in _world.placed_npcs.values():
         c.free()
+    _world.objects_node.free()
     _world.free()
     print("\n[actor_click_test] %d checks, %d failure(s)" % [_checks, _failures])
     if _failures == 0:
@@ -156,4 +160,44 @@ func _test_small_sprite_kept_in_its_frame() -> void:
     var at_two: Rect2 = _tip.body_rect(Vector2.ZERO, Vector2(-64, -82), Vector2(64, 64), Vector2(2, 2))
     _check("the body, 56 px above the feet to 4 below, at either scale", [at_one, at_two],
         [_tip.BODY_BOX, _tip.BODY_BOX])
+    _done()
+
+
+## What the popup shows under the name of a villager who arrives from the engine
+## as this /agents row; "" when the line is hidden.
+func _occupation_shown(row: Dictionary) -> String:
+    _clear()
+    var full := {"id": "v", "display_name": "V", "llm_memory_agent": "salem-vendor", "sprite": Villager.sprite()}
+    full.merge(row, true)
+    var api: Node = load("res://scripts/village_api.gd").new()
+    _world._render_npc(api.normalize_agent(full))
+    api.free()
+    return _occupation_line()
+
+
+func _occupation_line() -> String:
+    _tip._show_panel_for(_world.placed_npcs["v"], Vector2.ZERO)
+    return _tip._role_label.text if _tip._role_label.visible else ""
+
+
+## LLM-1717: Lewis Walker is the wright, and he also plays the fiddle.
+func _test_occupation_under_the_name() -> void:
+    _check("the role, not the first attribute",
+        _occupation_shown({"role": "wright", "attributes": ["fiddler", "worker"]}), "Wright")
+    _check("a role of two words", _occupation_shown({"role": "cider maker", "attributes": ["merchant"]}), "Cider maker")
+    _check("no role: the attribute that is an occupation",
+        _occupation_shown({"attributes": ["businessowner", "dairykeeper"]}), "Dairykeeper")
+    _check("no role: two that are none, then one that is",
+        _occupation_shown({"attributes": ["businessowner", "forage_range", "merchant"]}), "Merchant")
+    _check("an attribute of two words", _occupation_shown({"attributes": ["town_crier"]}), "Town crier")
+    _occupation_shown({"attributes": ["businessowner", "merchant"]})
+    _world.apply_npc_attributes_changed({"id": "v", "attributes": ["businessowner"]})
+    _check("no role, the occupation taken away: no line", _occupation_line(), "")
+    _occupation_shown({"role": "wright", "attributes": ["worker"]})
+    _world.apply_npc_attributes_changed({"id": "v", "attributes": ["fiddler", "worker"]})
+    _check("a new attribute leaves the role as it is", _occupation_line(), "Wright")
+    _check("no role and no occupation: no line", _occupation_shown({"attributes": ["fiddler"]}), "")
+    _check("nothing at all: no line", _occupation_shown({}), "")
+    _check("a player: no line", _occupation_shown({"llm_memory_agent": "", "role": "wright"}), "")
+    _clear()
     _done()
