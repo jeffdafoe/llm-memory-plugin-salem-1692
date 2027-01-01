@@ -43,7 +43,7 @@ PIECES = {
     "bench": ((86, 33, 31, 14, 41), [[(703, 265), (922, 265), (936, 293), (936, 308), (922, 310), (922, 354), (906, 354), (900, 310), (725, 310), (716, 354), (703, 354), (704, 310), (688, 306), (688, 293)]]),
     "stool_west": ((62, 57, 10, 14, 69), [[(500, 480), (512, 466), (530, 461), (550, 464), (565, 474), (568, 492), (562, 500), (572, 540), (562, 542), (548, 508), (547, 562), (535, 562), (527, 508), (508, 550), (497, 549), (508, 502), (500, 492)]]),
     "stool_east": ((97, 57, 11, 14, 69), [[(788, 478), (800, 463), (822, 457), (843, 462), (854, 475), (853, 490), (846, 497), (858, 541), (849, 544), (832, 504), (820, 557), (809, 556), (812, 504), (795, 535), (784, 537), (796, 497), (788, 490)]]),
-    "table": ((69, 50, 30, 31, 68), [[(558, 462), (570, 436), (600, 416), (645, 406), (700, 405), (692, 390), (704, 383), (718, 390), (716, 408), (752, 418), (780, 442), (787, 470), (778, 498), (764, 512), (764, 566), (748, 566), (746, 524), (684, 538), (682, 638), (660, 638), (658, 538), (596, 522), (594, 584), (576, 582), (576, 510), (562, 490)]]),
+    "table": ((69, 47, 30, 34, 68), [[(558, 462), (570, 436), (600, 416), (645, 406), (700, 405), (692, 390), (704, 383), (718, 390), (716, 408), (752, 418), (780, 442), (787, 470), (778, 498), (764, 512), (764, 566), (748, 566), (746, 524), (684, 538), (682, 638), (660, 638), (658, 538), (596, 522), (594, 584), (576, 582), (576, 510), (562, 490)]]),
     "stool_near": ((90, 70, 11, 15, 83), [[(727, 585), (738, 571), (762, 566), (787, 572), (800, 585), (799, 600), (791, 607), (804, 655), (795, 658), (775, 614), (767, 674), (754, 674), (752, 614), (733, 657), (722, 655), (735, 607), (727, 600)]]),
     "crates": ((92, 75, 35, 23, 96), [[(740, 690), (758, 678), (830, 664), (845, 638), (930, 604), (1008, 640), (1012, 756), (930, 778), (886, 770), (806, 778), (746, 768), (738, 740)]]),
 }
@@ -88,14 +88,17 @@ def store():
     return picture(np.where(red[..., None], lit, nearest(lit)))
 
 
-def pieces():
-    im = store()
+def cut_out(outlines):
+    """Which art px of the room are inside the outlines."""
     big = Image.new("L", (1024, 816))
-    for _, outlines in PIECES.values():
-        for outline in outlines:
-            ImageDraw.Draw(big).polygon(outline, fill=255)
-    cut = np.array(im)
-    cut[..., 3] = (np.array(big.resize(ROOM, Image.BOX)) > 100) * 255
+    for outline in outlines:
+        ImageDraw.Draw(big).polygon(outline, fill=255)
+    return np.array(big.resize(ROOM, Image.BOX)) > 100
+
+
+def pieces():
+    cut = np.array(store())
+    cut[..., 3] = np.any([cut_out(outlines) for _, outlines in PIECES.values()], axis=0) * 255
     cut[cut[..., 3] == 0] = 0
     return Image.fromarray(cut)
 
@@ -159,6 +162,11 @@ def check():
         wrong.append("tavern_store's size is %s" % (store_entry["size"],))
     if store_entry["pieces"] != [rect for rect, _ in PIECES.values()]:
         wrong.append("tavern_store's pieces are not where this script cuts them")
+    for name, ((x, y, w, h, _), outlines) in PIECES.items():
+        mask = cut_out(outlines)
+        mask[y * 2:(y + h) * 2, x * 2:(x + w) * 2] = False
+        if mask.any():
+            wrong.append("%s is cut off by its rect" % name)
     for key, at in BLANKET.items():
         if '"%s": Vector2(%d, %d)' % (key, *at) not in tavern:
             wrong.append("the Tavern's blanket has no %s %s" % (key, at))

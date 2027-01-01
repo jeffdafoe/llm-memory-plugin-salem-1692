@@ -591,7 +591,7 @@ const ROOMS := {
             {"x": 86, "y": 33, "w": 31, "h": 14, "sort_y": 41, "piece": "bench"},
             {"x": 62, "y": 57, "w": 10, "h": 14, "sort_y": 69, "piece": "stool_west"},
             {"x": 97, "y": 57, "w": 11, "h": 14, "sort_y": 69, "piece": "stool_east"},
-            {"x": 69, "y": 50, "w": 30, "h": 31, "sort_y": 68, "piece": "table"},
+            {"x": 69, "y": 47, "w": 30, "h": 34, "sort_y": 68, "piece": "table"},
             {"x": 90, "y": 70, "w": 11, "h": 15, "sort_y": 83, "piece": "stool_near"},
             {"x": 92, "y": 75, "w": 35, "h": 23, "sort_y": 96, "piece": "crates"},
         ],

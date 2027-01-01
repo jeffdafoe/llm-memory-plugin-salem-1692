@@ -4440,14 +4440,15 @@ func _is_blanket(to: String) -> bool:
     return to != "" and str(room.get("blanket", {}).get("leads", "")) == to
 
 
-## Whether somebody is in the room behind the blanket: their candle is lit.
+## Whether somebody of the village is in the room behind the blanket: their candle is lit.
+## Not for a player who is still in there, as the engine opens it for nobody then (mayEnterStore).
 func _lit_behind_blanket() -> bool:
     var to := str(room.get("blanket", {}).get("leads", ""))
     if to == "" or world == null:
         return false
     return world.placed_npcs.values().any(func(c: Variant) -> bool:
         return is_instance_valid(c) and bool(c.get_meta("inside", false)) and str(c.get_meta("room", "")) == to \
-            and str(c.get_meta("inside_structure_id", "")) == structure_id)
+            and str(c.get_meta("inside_structure_id", "")) == structure_id and str(c.get_meta("actor_kind", "")) != "pc")
 
 
 ## The blanket as it hangs now: drawn aside while somebody goes through, and lit from behind.
