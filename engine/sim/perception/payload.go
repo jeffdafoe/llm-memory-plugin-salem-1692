@@ -596,8 +596,8 @@ type Payload struct {
 	// rather than each LaborOfferView.
 	SubjectProducesGoods bool
 
-	// IdleHand is set when the subject makes goods but a hired hand could hurry
-	// none of them right now — no batch running, and every good either full or
+	// IdleHand is set when the subject makes goods (or, when they make none, somebody
+	// at their workplace does) but a hired hand could hurry none of them right now — no batch running, and every good either full or
 	// short of its makings (idle_hand.go). Renders one scene line in both hire
 	// decisions: the offer_work cue and the employer side of "## Work offers
 	// awaiting your decision". Presentation only; it gates no tool.
