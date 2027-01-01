@@ -306,14 +306,16 @@ var _pending_feed_animal_id := ""
 var _pending_outhouse_id := ""
 var _pc_http_outhouse: HTTPRequest = null
 ## What the player does in the watch hut (LLM-1623, _post_watch_hut): the moment that is on
-## its way to the engine, and [hut, moment, sheaves] of each that waits for it.
+## its way to the engine, and [hut, moment, sheaves, how often it got lost] of that one and of
+## each that waits for it.
 var _pc_http_watch_hut: HTTPRequest = null
 var _watch_hut_asked := ""
+var _watch_hut_sent := []
 var _watch_hut_next := []
-## How many sheaves the last watch had left.
-var _watch_sheaves := -1
 ## Seconds until the engine is told once more what got lost on the way. A test sets it.
 var watch_hut_again := 5.0
+## How often the end of a watch is told once more.
+const WATCH_OVER_TRIES := 12
 ## The story step of a player's first watch (LLM-1716), which is a short one, and whether the
 ## player is at it.
 const FIRST_WATCH_MISSION := "useful-1"
@@ -872,9 +874,7 @@ func _build_ui() -> void:
     watch_request_layer.opened.connect(func(): _set_modal_blocker("watch_request", true))
     watch_request_layer.closed.connect(func(): _set_modal_blocker("watch_request", false))
     watch_request_layer.accepted.connect(func(hut: String): _post_watch_hut(hut, "play"))
-    night_watch_layer.ended.connect(func(sheaves: int):
-        _watch_sheaves = sheaves
-        _post_watch_hut(_my_watch_hut, "over", sheaves))
+    night_watch_layer.ended.connect(func(sheaves: int): _post_watch_hut(_my_watch_hut, "over", sheaves))
     night_watch_layer.again.connect(func(): _post_watch_hut(_my_watch_hut, "play"))
     night_watch_layer.closed.connect(func(): _post_watch_hut(_my_watch_hut, "down"))
 
@@ -2281,7 +2281,16 @@ func _ask_to_watch(id: String) -> void:
 ## Tell the engine what the player does in the watch hut: play, over or down. One at a time and
 ## in their order. sheaves goes with over: how many are left, -1 for a watch without the game.
 func _post_watch_hut(hut: String, moment: String, sheaves := -1) -> void:
-    if hut == "" or not Auth.is_authenticated():
+    if hut == "":
+        return
+    _watch_hut_next.append([hut, moment, sheaves, 0])
+    _send_watch_hut()
+
+func _send_watch_hut() -> void:
+    if _watch_hut_asked != "" or _watch_hut_next.is_empty():
+        return
+    if not Auth.is_authenticated():
+        _watch_hut_next = []
         return
     if _pc_http_watch_hut == null:
         _pc_http_watch_hut = HTTPRequest.new()
@@ -2289,19 +2298,14 @@ func _post_watch_hut(hut: String, moment: String, sheaves := -1) -> void:
         _pc_http_watch_hut.timeout = 15.0
         add_child(_pc_http_watch_hut)
         _pc_http_watch_hut.request_completed.connect(_on_watch_hut_answer)
-    if _watch_hut_asked != "":
-        _watch_hut_next.append([hut, moment, sheaves])
-        return
-    var says := {"object_id": hut, "moment": moment}
-    if sheaves >= 0:
-        says["sheaves"] = sheaves
+    _watch_hut_sent = _watch_hut_next.pop_front()
+    _watch_hut_asked = _watch_hut_sent[1]
+    var says := {"object_id": _watch_hut_sent[0], "moment": _watch_hut_asked}
+    if _watch_hut_sent[2] >= 0:
+        says["sheaves"] = _watch_hut_sent[2]
     if _pc_http_watch_hut.request(Auth.api_base + "/api/village/pc/watch-hut", Auth.auth_headers(),
-            HTTPClient.METHOD_POST, JSON.stringify(says)) == OK:
-        _watch_hut_asked = moment
-        return
-    _watch_hut_next = []
-    if moment == "play":
-        Toast.warning("Could not reach the village just now — try again.")
+            HTTPClient.METHOD_POST, JSON.stringify(says)) != OK:
+        _on_watch_hut_answer(HTTPRequest.RESULT_CANT_CONNECT, 0, PackedStringArray(), PackedByteArray())
 
 func _on_watch_hut_answer(_r: int, code: int, _h: PackedStringArray, body: PackedByteArray) -> void:
     Auth.check_response(code)
@@ -2322,11 +2326,17 @@ func _on_watch_hut_answer(_r: int, code: int, _h: PackedStringArray, body: Packe
             Toast.warning("Could not reach the village just now — try again.")
     if asked == "over" and code == 200:
         _tell_watch_outcome(JSON.parse_string(body.get_string_from_utf8()))
-    if asked != "down" and (code < 200 or code >= 500) and _watch_hut_next.is_empty():
+    var lost := code < 200 or code >= 500
+    if asked == "over" and lost and _watch_hut_sent[3] < WATCH_OVER_TRIES:
+        # The pay hangs on it: it goes again before whatever waits behind it. The engine
+        # answers the same when it knew already.
+        _watch_hut_sent[3] += 1
+        _watch_hut_next.push_front(_watch_hut_sent)
+        get_tree().create_timer(watch_hut_again).timeout.connect(_send_watch_hut)
+        return
+    if asked == "play" and lost and _watch_hut_next.is_empty():
         get_tree().create_timer(watch_hut_again).timeout.connect(_make_up_for_a_lost_answer)
-    if not _watch_hut_next.is_empty():
-        var next: Array = _watch_hut_next.pop_front()
-        _post_watch_hut(next[0], next[1], next[2])
+    _send_watch_hut()
 
 ## What the watch has brought: on the card at its end, or over the village for a player who has
 ## closed that already.
@@ -2339,14 +2349,11 @@ func _tell_watch_outcome(answer: Variant) -> void:
     if int(answer.get("coins", 0)) > 0 and talk_panel_layer != null and talk_panel_layer.has_method("_refresh_state"):
         talk_panel_layer._refresh_state()     # the purse
 
-## An open game has its place in the hut, and of a watch that is over the engine knows, for the
-## fall. Either may have been lost on the way.
+## An open game has its place in the hut. The word of it may have been lost on the way.
 func _make_up_for_a_lost_answer() -> void:
     if _my_watch_hut == "" or _watch_hut_asked != "" or not night_watch_layer.visible:
         return
     _settle_watch_hut()
-    if _my_watch_hut != "" and _watch_hut_asked == "" and not night_watch_layer.is_on():
-        _post_watch_hut(_my_watch_hut, "over", _watch_sheaves)
 
 ## Put the game away for somebody who is not up there: the engine is not told.
 func _close_night_watch() -> void:

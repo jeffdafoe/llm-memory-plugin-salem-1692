@@ -251,7 +251,7 @@ func _test_the_first_watch_on_a_phone() -> void:
     _request.close()
     _up()
     _check("no game; the watch is over, and then they come down", [_game.visible, _main._watch_hut_asked, _main._watch_hut_next, _said()],
-        [false, "over", [[HUT, "down", -1]], [_main.NO_ROOM_FOR_IT]])
+        [false, "over", [[HUT, "down", -1, 0]], [_main.NO_ROOM_FOR_IT]])
     _completed["_test_the_first_watch_on_a_phone"] = true
 
 
@@ -367,10 +367,10 @@ func _test_refused() -> void:
     _main._post_watch_hut(HUT, "play")
     _main._post_watch_hut(HUT, "over", 12)
     _main._post_watch_hut(HUT, "down")
-    _check("one at a time", [_main._watch_hut_asked, _main._watch_hut_next], ["play", [[HUT, "over", 12], [HUT, "down", -1]]])
+    _check("one at a time", [_main._watch_hut_asked, _main._watch_hut_next], ["play", [[HUT, "over", 12, 0], [HUT, "down", -1, 0]]])
     _main._pc_http_watch_hut.cancel_request()
     _main._on_watch_hut_answer(HTTPRequest.RESULT_SUCCESS, 200, PackedStringArray(), "{}".to_utf8_buffer())
-    _check("then the end", [_main._watch_hut_asked, _main._watch_hut_next], ["over", [[HUT, "down", -1]]])
+    _check("then the end", [_main._watch_hut_asked, _main._watch_hut_next], ["over", [[HUT, "down", -1, 0]]])
     _main._pc_http_watch_hut.cancel_request()
     _main._on_watch_hut_answer(HTTPRequest.RESULT_SUCCESS, 200, PackedStringArray(), "{}".to_utf8_buffer())
     _check("then the last", [_main._watch_hut_asked, _main._watch_hut_next], ["down", []])
@@ -422,7 +422,7 @@ func _test_lost_answers() -> void:
     _check("refused: the game is away, and no word more", [_game.visible, _main._watch_hut_asked, _main._watch_hut_next], [false, "", []])
     for banner in root.get_node("Toast").ui_panel().get_children():
         banner.free()
-    # The end of a watch got lost: it is said again while the player sits there.
+    # The end of a watch got lost: it goes again, with its sheaves, before what waits behind it.
     _world.watch_hut.meet(HUT, "me")
     _main._my_watch_hut = HUT
     _game.visible = true
@@ -430,22 +430,42 @@ func _test_lost_answers() -> void:
     _main.watch_hut_again = 0.05
     var later := func() -> void:
         await create_timer(0.15).timeout
-    _main._watch_sheaves = 7
+    for then in ["down", "play"]:
+        _game.told = []
+        _main._post_watch_hut(HUT, "over", 7)
+        _main._post_watch_hut(HUT, then)
+        answer.call(0)
+        _check("lost, and %s waits: nothing overtakes it" % then, [_main._watch_hut_asked, _main._watch_hut_next], ["", [[HUT, "over", 7, 1], [HUT, then, -1, 0]]])
+        await later.call()
+        _check("said again", [_main._watch_hut_asked, _main._watch_hut_sent], ["over", [HUT, "over", 7, 1]])
+        answer.call(503)
+        await later.call()
+        _main._pc_http_watch_hut.cancel_request()
+        _main._on_watch_hut_answer(HTTPRequest.RESULT_SUCCESS, 200, PackedStringArray(), '{"coins": 4, "words": "You get 4 coins."}'.to_utf8_buffer())
+        _check("heard at last: the pay, and then %s" % then, [_game.told, _main._watch_hut_asked, _main._watch_hut_next], [["You get 4 coins."], then, []])
+        answer.call(200)
+        await later.call()
+        _check("and that was all after %s" % then, [_main._watch_hut_asked, _main._watch_hut_next], ["", []])
+
+    # A press in the meantime does not overtake it either, and an engine that never answers is
+    # not asked for ever.
     _main._post_watch_hut(HUT, "over", 7)
     answer.call(0)
-    _main._pc_http_watch_hut.cancel_request()
-    await later.call()
-    _check("said again", _main._watch_hut_asked, "over")
+    _main._post_watch_hut(HUT, "down")
+    _check("the end first", [_main._watch_hut_asked, _main._watch_hut_next], ["over", [[HUT, "down", -1, 0]]])
+    _main._watch_hut_sent[3] = _main.WATCH_OVER_TRIES
     answer.call(0)
-    _game.on = true
+    _check("given up", [_main._watch_hut_asked, _main._watch_hut_next], ["down", []])
+    answer.call(200)
     await later.call()
-    _check("not in another watch", _main._watch_hut_asked, "")
-    _game.on = false
-    _main._post_watch_hut(HUT, "over")
+
+    _main._post_watch_hut(HUT, "over", 7)
+    _main._post_watch_hut(HUT, "down")
     answer.call(0)
-    _main._close_night_watch()
+    root.get_node("Auth").authenticated = false
     await later.call()
-    _check("not when the game is closed", _main._watch_hut_asked, "")
+    _check("logged out: nothing more is said", [_main._watch_hut_asked, _main._watch_hut_next], ["", []])
+    root.get_node("Auth").authenticated = true
 
     # The engine was started anew, and the word of a game that goes on does not reach it.
     _game.on = true

@@ -1,6 +1,7 @@
 package sim_test
 
 import (
+	"encoding/json"
 	"slices"
 	"strings"
 	"testing"
@@ -78,6 +79,12 @@ func TestWatchPay_ADay(t *testing.T) {
 	h := newWatchPay(t, 1000, 400)
 	h.brings("ann", 10, 6, 2, "Moses James hands you 6 coins out of the town chest.\n2 corn are gone from the crib.")
 	h.brings("ann", 20, 0, 0, hadYours)
+	// The village stops and starts again: the day's record is what was saved of it.
+	saved, err := json.Marshal(h.w.Environment.WatchDay)
+	h.w.Environment.WatchDay = sim.WatchDay{}
+	if err != nil || json.Unmarshal(saved, &h.w.Environment.WatchDay) != nil {
+		t.Fatalf("saved as %s, %v", saved, err)
+	}
 	h.brings("ben", 0, 0, 1, lostWatch+"\n1 corn is gone from the crib.")
 	h.brings("ben", 20, 0, 0, hadYours) // the lost one was his first
 	h.brings("ann", 0, 0, 0, hadYours)
