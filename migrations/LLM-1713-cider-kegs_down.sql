@@ -17,7 +17,7 @@ BEGIN
         UPDATE actor SET move_destination = NULL WHERE move_destination ->> 'kind' = 'cart' AND move_destination ->> 'cart_id' = 'packhorse';
         UPDATE world_state SET carts = (SELECT jsonb_agg(c) FROM jsonb_array_elements(carts) c WHERE c ->> 'id' <> 'packhorse');
     END IF;
-    -- Only where both lines are still exactly what the up wrote.
+    -- Only where both lines are still exactly what the up wrote, and each is there once.
     UPDATE actor_attribute t
        SET params = jsonb_set(t.params, '{restock}', (
                SELECT jsonb_agg(CASE WHEN e = s.mug THEN s.was ELSE e END ORDER BY n)
@@ -25,8 +25,8 @@ BEGIN
                 WHERE e <> s.keg))
       FROM llm1713_changed s
      WHERE s.what = t.actor_id || ' ' || t.slug AND jsonb_typeof(t.params -> 'restock') = 'array'
-       AND EXISTS (SELECT 1 FROM jsonb_array_elements(t.params -> 'restock') e WHERE e = s.mug)
-       AND EXISTS (SELECT 1 FROM jsonb_array_elements(t.params -> 'restock') e WHERE e = s.keg);
+       AND (SELECT count(*) FROM jsonb_array_elements(t.params -> 'restock') e WHERE e = s.mug) = 1
+       AND (SELECT count(*) FROM jsonb_array_elements(t.params -> 'restock') e WHERE e = s.keg) = 1;
     DROP TABLE llm1713_changed;
 END $$;
 

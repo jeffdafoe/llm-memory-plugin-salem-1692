@@ -1,6 +1,7 @@
 package pg
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -60,7 +61,7 @@ func TestCiderKegsMigration_Integration(t *testing.T) {
 	for i := range 2 {
 		w := loadBuryingWorld(ctx, t, f)
 		c := w.Environment.Carts["packhorse"]
-		if c == nil || c.Kind != sim.CartKindPack || c.Owner != reubenID || c.Home == nil || c.Home.Facing != "west" || i == 1 && (len(c.Aboard) != 2 || c.Aboard[1] != 7 || !c.Out) {
+		if c == nil || c.Kind != sim.CartKindPack || c.Owner != reubenID || c.Home == nil || c.Home.Facing != "west" || i == 1 && (!slices.Equal(c.Aboard, []sim.OrderID{5, 7}) || !c.Out) {
 			t.Fatalf("load %d: the horse is %+v", i, c)
 		}
 		if _, err := sim.PlaceCart(sim.Cart{ID: c.ID, At: c.At, Facing: c.Facing}, w.LoadedAt).Fn(w); err != nil {
@@ -91,6 +92,15 @@ func TestCiderKegsMigration_Integration(t *testing.T) {
 	execAll(t, f, readMigrationsFile(t, down))
 	if got := params(johnID); got != changed || !strings.Contains(got, `"max": 40`) {
 		t.Errorf("the down took back an edit: %s", got)
+	}
+
+	// The same line twice: nobody can say which one came from the up.
+	execAll(t, f, `UPDATE actor_attribute SET params = '`+mugs+`' WHERE actor_id = '`+johnID+`'`, readMigrationsFile(t, up),
+		`UPDATE actor_attribute SET params = jsonb_set(params, '{restock}', params -> 'restock' || '[{"item": "cider_keg", "source": "buy", "max": 1}]') WHERE actor_id = '`+johnID+`'`)
+	twice := params(johnID)
+	execAll(t, f, readMigrationsFile(t, down))
+	if got := params(johnID); got != twice {
+		t.Errorf("the down chose between two equal lines: %s", got)
 	}
 
 	// Somebody else's packhorse: neither it nor the keepers are touched.
