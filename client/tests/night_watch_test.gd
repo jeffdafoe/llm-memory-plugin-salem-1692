@@ -77,6 +77,7 @@ const TESTS := [
     "_test_same_seed_same_watch",
     "_test_long_pause_loses_no_corn",
     "_test_put_away_and_carry_on",
+    "_test_put_away_before_two_gaps",
     "_test_put_away_only_at_rest",
     "_test_bad_data_makes_no_watch",
     "_test_a_maze_holds_more_than_a_row",
@@ -348,29 +349,39 @@ func _test_each_wave_comes_out_where_it_was_seen() -> void:
                 _check("wave %d: two gaps" % n, [seen.size(), seen[0] < seen[-1]], [2, true])
                 pairs[str(seen)] = true
             before = seen
-            w.send_next()
-            _check("wave %d is on its way, and nobody waits yet" % n, w.awaited(), [])
             var out := {}
-            var known := 0
-            while not w._queue.is_empty():
-                w.step()
-                for a in w.animals.slice(known):
-                    for gap in w.gaps.size():
-                        if w.gaps[gap].has(a.cell):
-                            out[gap] = true
-                known = w.animals.size()
-                # Nobody gets anywhere: this is about where they begin.
-                for a in w.animals:
-                    a.pos = w.middle(a.cell)
-                    a.next = -1
-            _check("wave %d comes out there and nowhere else" % n, out.keys().all(func(gap: int) -> bool: return seen.has(gap)), true)
-            w.animals.clear()
+            var first_two := 0
+            for c in _wave_comes_out(w):
+                for gap in w.gaps.size():
+                    if w.gaps[gap].has(c):
+                        out[gap] = true
+                first_two += 1
+                # Not only by chance: that leaves a gap empty too seldom for a test to see it.
+                if first_two == 2 and seen.size() == 2:
+                    _check("wave %d: the first two out of both" % n, out.size(), 2)
+            var used := out.keys()
+            used.sort()
+            _check("wave %d comes out of all of them and of no other" % n, used, seen)
         _check("after the last one nobody waits", w.awaited(), [])
     _check("every gap has its turn", singles.size(), 3)
     _check("and every two", pairs.size(), 3)
     # Somebody's first watch has five waves and never two gaps at once.
     _check("a beginner has one at a time", Watch.WATCHES["first"].size() < Watch.TWO_GAPS_FROM, true)
     _done()
+
+
+## Sends the next wave and gives the cell where each of them came out. Then they are gone.
+func _wave_comes_out(w: Watch) -> Array[int]:
+    var cells: Array[int] = []
+    w.send_next()
+    _check("nobody waits while they come out", w.awaited(), [])
+    while not w._queue.is_empty():
+        # The newcomer takes its first step at once, but is still in its cell then.
+        w.step()
+        if not w.animals.is_empty():
+            cells.append(w.animals[0].cell)
+            w.animals.clear()
+    return cells
 
 
 func _test_slanting_wall_is_a_wall() -> void:
@@ -1719,6 +1730,19 @@ func _test_put_away_and_carry_on() -> void:
     _done()
 
 
+## The saved watch does not only know the two gaps: it goes on out of the same cells.
+func _test_put_away_before_two_gaps() -> void:
+    var w := _watch(31)
+    while w.wave < Watch.TWO_GAPS_FROM - 1:
+        _wave_comes_out(w)
+    var back: Watch = Watch.carry_on(JSON.parse_string(JSON.stringify(w.save())))
+    _check("two gaps are next", [back.awaited().size(), back.awaited()], [2, w.awaited()])
+    while w.wave < w.waves_total():
+        _check("wave %d: out of the same cells" % (w.wave + 1), _wave_comes_out(back), _wave_comes_out(w))
+        _check("and the same gaps after it", back.awaited(), w.awaited())
+    _done()
+
+
 func _test_put_away_only_at_rest() -> void:
     var w := _watch()
     w.send_next()
@@ -1764,10 +1788,18 @@ func _test_bad_data_makes_no_watch() -> void:
     var more := good.duplicate(true)
     more["sheaves"] = Watch.SHEAVES + 1
     _check("more corn than there is", Watch.carry_on(more), null)
-    for gaps: Array in [[], [3], [-1], [0.5], ["north"], [1, 1], [2, 0], [0, 1, 2]]:
+    # [waves that are over, gaps of the next one]: no gaps at all, and then what the rules never do.
+    for row: Array in [[5, []], [5, [3]], [5, [-1]], [5, [0.5]], [5, ["north"]], [12, [1, 1]], [12, [2, 0]], [12, [0, 1, 2]],
+            [0, [0, 2]], [0, [0]], [2, [2]], [3, [1]], [3, [0, 2]], [9, [0, 1]], [10, [1]]]:
         var one := good.duplicate(true)
-        one["gaps"] = gaps
-        _check("out of the gaps %s" % [gaps], Watch.carry_on(one), null)
+        one["wave"] = row[0]
+        one["gaps"] = row[1]
+        _check("after %d waves out of the gaps %s" % row, Watch.carry_on(one), null)
+    for row: Array in [[0, [1]], [2, [1]], [3, [0]], [4, [1]], [9, [2]], [10, [0, 1]], [14, [0, 2]]]:
+        var one := good.duplicate(true)
+        one["wave"] = row[0]
+        one["gaps"] = row[1]
+        _check("but after %d waves out of %s" % row, Watch.carry_on(one) != null, true)
     # Mazes that could not have been built.
     var closed: Array = []
     for y in range(1, 10):

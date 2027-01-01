@@ -366,6 +366,7 @@ var _waves: Array = []
 var _queue: Array = []  # the rest of this wave: [animal, seconds after the one before]
 var _queue_wait := 0.0
 var _way_out: Array[int] = []  # the cells where this wave comes out
+var _unused: Array[int] = []  # the gaps of this wave out of which nobody has come yet
 var _behind := 0.0  # time handed to update() and not yet played
 var _last_id := 0
 var _owed := 0  # what Moses pays when the field is empty, or the next wave begins
@@ -681,6 +682,7 @@ func _begin_wave() -> void:
             _queue.append([group[0], float(group[2])])
     _queue_wait = 0.0
     _way_out = _cells_of(coming_from)
+    _unused = coming_from.duplicate()
     wave += 1
     _choose_gaps()
     to_next = WAVE_GAP
@@ -690,18 +692,30 @@ func _begin_wave() -> void:
 ## Where the wave after this one comes out. Never twice running out of the same single gap: a
 ## maze that is right for one of them is not enough.
 func _choose_gaps() -> void:
-    @warning_ignore("integer_division")
-    var middle_one := gaps.size() / 2
-    if wave < MIDDLE_WAVES or gaps.size() == 1:
-        coming_from = [middle_one]
+    if _only_the_middle():
+        coming_from = [_middle_gap()]
         return
     var from: Array[int] = []
     for gap in gaps.size():
-        if wave + 1 >= TWO_GAPS_FROM or coming_from != [gap]:
+        if _gaps_at_once() == 2 or coming_from != [gap]:
             from.append(gap)
-    while from.size() > (2 if wave + 1 >= TWO_GAPS_FROM else 1):
+    while from.size() > _gaps_at_once():
         from.remove_at(_rng.randi_range(0, from.size() - 1))
     coming_from = from
+
+
+## These three are about the next wave.
+func _only_the_middle() -> bool:
+    return wave < MIDDLE_WAVES or gaps.size() == 1
+
+
+func _gaps_at_once() -> int:
+    return 2 if wave + 1 >= TWO_GAPS_FROM and gaps.size() > 1 else 1
+
+
+func _middle_gap() -> int:
+    @warning_ignore("integer_division")
+    return gaps.size() / 2
 
 
 func _cells_of(which: Array[int]) -> Array[int]:
@@ -740,7 +754,11 @@ func _come_out(kind: String) -> Animal:
     a.jumps = about["jumps"]
     a.robs = about["robs"]
     a.digs = about["digs"]
-    a.cell = _way_out[_rng.randi_range(0, _way_out.size() - 1)]
+    # Somebody comes out of each gap in which eyes were seen, and the rest as chance has it.
+    var out_of: Array[int] = _way_out
+    if not _unused.is_empty():
+        out_of = _cells_of([_unused.pop_at(_rng.randi_range(0, _unused.size() - 1))] as Array[int])
+    a.cell = out_of[_rng.randi_range(0, out_of.size() - 1)]
     a.pos = middle(a.cell)
     a.land = middle(corn[_rng.randi_range(0, corn.size() - 1)])
     animals.append(a)
@@ -1581,9 +1599,10 @@ static func carry_on(data: Dictionary) -> RefCounted:
     return w
 
 
-## Where the next wave of a saved watch comes out: one gap or two, from the north.
+## Where the next wave of a saved watch comes out, from the north. Only what _choose_gaps()
+## could have chosen for that wave.
 func _take_gaps(from: Variant) -> bool:
-    if not from is Array or from.is_empty() or from.size() > 2:
+    if not from is Array or from.size() != _gaps_at_once():
         return false
     coming_from = []
     for n: Variant in from:
@@ -1591,7 +1610,10 @@ func _take_gaps(from: Variant) -> bool:
         if gap < 0 or gap >= gaps.size() or (not coming_from.is_empty() and gap <= coming_from[-1]):
             return false
         coming_from.append(gap)
-    return true
+    if _only_the_middle():
+        return coming_from == [_middle_gap()]
+    # The wave before this one came out of the middle.
+    return wave != MIDDLE_WAVES or coming_from != [_middle_gap()]
 
 
 func _put_back(row: Dictionary) -> bool:
