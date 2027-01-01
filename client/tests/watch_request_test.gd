@@ -32,7 +32,6 @@ var _clock := 0.0
 ## Stands in for the game's window.
 class Game extends CanvasLayer:
     signal closed()
-    var waiting := false
     var on := true
     var watch_name := "short"
     var told := []
@@ -49,8 +48,6 @@ class Game extends CanvasLayer:
         if visible:
             visible = false
             closed.emit()
-    func is_waiting() -> bool:
-        return waiting
     func pause() -> void:
         pass
 
@@ -206,9 +203,7 @@ func _test_the_words() -> void:
         _main._look_at(HUT)
         _check("nobody's corn", _request.words_label.text, _request.ASKED + "\n\n" + _request.PAY)
         _request.close()
-    _game.waiting = true
     _main._look_at(HUT)
-    _check("a watch that waits", _request.words_label.text, _request.WAITING)
     _request.leave_button.pressed.emit()
     _check("not now", [_request.is_open(), _main._watch_hut_asked], [false, ""])
     _completed["_test_the_words"] = true

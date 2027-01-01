@@ -2277,7 +2277,7 @@ func _ask_to_watch(id: String) -> void:
         Toast.notice(NightWatchPanelScript.TOO_SMALL)
         return
     var owner := str(world.placed_objects[id].get_meta("owner", ""))
-    watch_request_layer.open(id, str(world.actor_names.get(owner, "")), night_watch_layer != null and night_watch_layer.is_waiting())
+    watch_request_layer.open(id, str(world.actor_names.get(owner, "")))
 
 ## Tell the engine what the player does in the watch hut: play, over or down. One at a time and
 ## in their order. sheaves goes with over: how many are left, -1 for a watch without the game.
@@ -2388,7 +2388,7 @@ func _on_hut_climbed(who_id: String) -> void:
             return
         subgame_window.bring("night-watch", "The Night Watch", night_watch_layer.open)
 
-## The player's character is no longer up there. Their game closes; a watch that goes on waits.
+## The player's character is no longer up there. Their game closes, and the watch with it.
 func _on_hut_left(who_id: String, fell: bool) -> void:
     if who_id != _pc_actor_id or _pc_actor_id == "":
         return

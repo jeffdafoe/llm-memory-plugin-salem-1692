@@ -37,7 +37,8 @@ const TESTS := [
     "_test_the_animals_of_the_day",
     "_test_sending",
     "_test_pause",
-    "_test_closing_keeps_the_watch",
+    "_test_closing_ends_the_watch",
+    "_test_closing_asks_first",
     "_test_closing_frees_the_pictures",
     "_test_the_season",
     "_test_the_end",
@@ -539,7 +540,7 @@ func _test_a_fence_shows_that_it_joins() -> void:
     _move(_at(10, 4), false)
     _check("somebody aims again", [_panel.stage.joining, _fence_at(9, 4)], [_cell(10, 4), "2"])
     _panel.close()
-    _check("closed", [_panel.stage.joining, _fence_at(9, 4)], [-1, "0"])
+    _check("closed", _panel.stage.joining, -1)
     _done()
 
 
@@ -888,24 +889,20 @@ func _test_the_animals_of_the_day() -> void:
         seen[which] = seen.get(which, 0) + 1
         _check("day %d: its pictures are here before the first wave" % day, _panel.stage._textures.has(more), which != "short")
     _check("each kind of day comes round", seen, {"short": 6, "raccoons": 4, "groundhogs": 4, "both": 2})
-    # One that was begun is carried on the next day, with its own animals.
+    # Who climbs up again on the next day has the animals of that day.
     await _start()
     _panel.world.village_date = "1692-01-03"
     _panel.new_watch(1)
     _hold()
-    var begun: Watch = _panel.watch()
-    begun.send_next()
-    _run(3.0)
-    var clock := begun.clock
     _panel.close()
     await _settle()
     _check("closed: nobody holds the second sheet", ResourceLoader.has_cached(more), false)
     _panel.world.village_date = "1692-01-04"
-    _check("the next day is another one", [begun.watch_name, Watch.of_the_day("1692-01-04")], ["raccoons", "groundhogs"])
+    _check("the next day is another one", [Watch.of_the_day("1692-01-03"), Watch.of_the_day("1692-01-04")], ["raccoons", "groundhogs"])
     _panel.open()
     _hold()
-    _check("the same watch, as it was", [_panel.watch() == begun, begun.clock, _panel.paused], [true, clock, true])
-    _check("and its pictures are back", _panel.stage._textures.has(more), true)
+    _check("the watch of that day", _panel.watch().watch_name, "groundhogs")
+    _check("and its pictures are here", _panel.stage._textures.has(more), true)
     # A player's first watch is the same on every day.
     _panel.watch_name = "first"
     _panel.new_watch(1)
@@ -1019,43 +1016,96 @@ func _test_pause() -> void:
     _done()
 
 
-func _test_closing_keeps_the_watch() -> void:
+## Whatever closes it: who climbs up again begins a new one (LLM-1721).
+func _test_closing_ends_the_watch() -> void:
+    for when in ["before the first wave", "playing", "paused"]:
+        await _start()
+        var w: Watch = _panel.watch()
+        _tap(_at(9, 3))
+        if when != "before the first wave":
+            _tap_on(_panel.send_button)
+            _run(3.0)
+        if when == "paused":
+            _tap_on(_panel.pause_button)
+        _panel.close()
+        _check("%s: shut, and the watch is gone" % when, [_panel.is_open(), _panel.visible, _panel.stage.playing, _panel.is_on(), _panel.watch()], [false, false, false, false, null])
+        await _settle()
+        _panel.open()
+        _hold()
+        _check("%s: a new one, from the start" % when, [_panel.watch() == w, _panel.watch().wave, _panel.watch().pieces.size(), _panel.watch().acorns, _panel.paused, _panel.stage.playing],
+            [false, 0, 0, Watch.START_ACORNS, false, true])
+        _check("%s: and nothing of the old one is shown" % when, [_panel.again_button.visible, _panel.pause_button.text, _panel.say_box.visible], [false, "Pause", false])
+    _done()
+
+
+func _escape() -> void:
+    for down in [true, false]:
+        var key := InputEventKey.new()
+        key.keycode = KEY_ESCAPE
+        key.pressed = down
+        _send(key)
+
+
+func _test_closing_asks_first() -> void:
+    # Nothing is lost before the first wave.
     await _start()
-    var w: Watch = _panel.watch()
     _tap(_at(9, 3))
-    _tap_on(_panel.send_button)
-    w.place("apples", _cell(5, 5))
-    for i in 600:
-        if w.apples.is_empty():
-            _tick()
-    _check("an apple is in the air", [w.apples.size(), _panel.stage._flights.size()], [1, 1])
     _tap_on(_panel.close_button)
-    var then := w.clock
-    _check("shut", [_panel.is_open(), _panel.visible, _panel.stage.playing], [false, false, false])
-    await _settle()
-    _panel.open()
-    _hold()
-    _run(0.5)
-    _check("the same watch, and it waits", [_panel.watch() == w, _panel.paused, w.clock], [true, true, then])
-    _check("with its apple in the air", _panel.stage._flights.size(), 1)
-    var esc := InputEventKey.new()
-    esc.keycode = KEY_ESCAPE
-    esc.pressed = true
-    _panel.select(w.pieces[0])
-    _send(esc)
-    _check("Escape puts the popup away first", [_panel.selected, _panel.is_open()], [null, true])
-    _send(esc.duplicate())
-    _check("and then the panel", _panel.is_open(), false)
-    _panel.reset()
-    _panel.open()
-    _hold()
-    _check("after a logout it is a new one", [_panel.watch() == w, _panel.watch().wave, _panel.paused], [false, 0, false])
-    _tap(_at(9, 3))
-    w = _panel.watch()
+    _check("before the first wave it does not ask", [_panel.is_open(), _panel.question.is_open()], [false, false])
+    for screen in [[Vector2i(1280, 720), false], [Vector2i(600, 960), true]]:
+        for paused in [false, true]:
+            var where := "touch %s, paused %s" % [screen[1], paused]
+            await _start(screen[0], screen[1])
+            var w: Watch = _panel.watch()
+            _tap(_at(9, 3))
+            _tap_on(_panel.send_button)
+            _run(3.0)
+            if paused:
+                _tap_on(_panel.pause_button)
+            var then := w.clock
+            _tap_on(_panel.close_button)
+            await _settle()
+            _run(1.0)
+            _check("%s: it asks, and the animals wait" % where, [_panel.question.is_open(), _panel.is_open(), w.clock], [true, true, then])
+            _check("%s: over the game" % where, _panel.question.layer > _panel.layer, true)
+            _check("%s: all of it is on the screen" % where, root.get_visible_rect().encloses(_panel.question.sheet.get_global_rect()), true)
+            # A press beside it does nothing, not in the game under it either.
+            var beside := _at(1, 1)
+            _check("%s: that is beside it" % where, _panel.question.sheet.get_global_rect().has_point(beside), false)
+            _tap(beside)
+            _tap(_panel.again_button.get_global_rect().get_center())
+            _check("%s: a press beside it" % where, [_panel.question.is_open(), w.pieces.size(), _panel.watch() == w, _panel.paused], [true, 1, true, true])
+            _tap_on(_panel.question._no)
+            _check("%s: a no, and all is as it was" % where, [_panel.question.is_open(), _panel.is_open(), _panel.watch() == w, _panel.paused], [false, true, true, paused])
+            _run(1.0)
+            _check("%s: the time goes on, or does not" % where, w.clock > then, not paused)
+            # Escape asks as the button does, and a second one is a no.
+            _panel.select(w.pieces[0])
+            _escape()
+            _check("%s: Escape puts the popup away first" % where, [_panel.selected, _panel.question.is_open()], [null, false])
+            _escape()
+            _check("%s: then it asks" % where, [_panel.question.is_open(), _panel.is_open()], [true, true])
+            _escape()
+            _check("%s: and a second one stays" % where, [_panel.question.is_open(), _panel.is_open(), _panel.paused], [false, true, paused])
+            var closed := [0]
+            _panel.closed.connect(func() -> void: closed[0] += 1)
+            _tap_on(_panel.close_button)
+            await _settle()
+            _tap_on(_panel.question._yes)
+            _check("%s: a yes, told once" % where, [_panel.question.is_open(), _panel.is_open(), _panel.stage.playing, _panel.watch(), closed[0]], [false, false, false, null, 1])
+    # The engine takes them down while they are asked.
+    await _start()
+    _tap_on(_panel.send_button)
+    _tap_on(_panel.close_button)
     _panel.close()
-    _panel.open()
-    _hold()
-    _check("one that has not begun is kept too, and need not wait", [_panel.watch() == w, _panel.paused, _panel.stage.playing], [true, false, true])
+    _check("the question goes with the game", [_panel.question.is_open(), _panel.is_open(), _panel.stage.playing], [false, false, false])
+    # Logged out, which shuts every window by itself.
+    await _start()
+    _tap_on(_panel.send_button)
+    _tap_on(_panel.close_button)
+    _panel.question.reset()
+    _panel.reset()
+    _check("and with a logout", [_panel.question.is_open(), _panel.is_open(), _panel.stage.playing], [false, false, false])
     _done()
 
 
