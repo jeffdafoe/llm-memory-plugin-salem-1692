@@ -52,10 +52,15 @@ import (
 // none. The work-in-hand line can sit beside the menu: a batch that can start is
 // work in hand.
 
-// IdleHandView is the content-gated hire-cue production view. nil means the
-// subject makes nothing, or a hand has work to speed up for as long as any hire
-// lasts, and render writes nothing. Either the idle fields (Full, Short) or
-// InHand is set, never both.
+// Somebody who makes nothing can still have work for a hand: his hand helps whoever
+// makes the goods at his workplace (sim.HandHelpsMaker, LLM-1709). He reads the same two
+// lines about that maker, by name. Live: Enos Garrick, who only fells logs, took on a hand
+// for the saw on a morning when his father's stores had room for one batch of boards.
+
+// IdleHandView is the content-gated hire-cue production view. nil means neither the
+// subject nor anyone at his workplace makes anything, or a hand has work to speed up for
+// as long as any hire lasts, and render writes nothing. Either the idle fields (Full,
+// Short) or InHand is set, never both.
 type IdleHandView struct {
 	// Full names the goods whose stores have no room for another whole batch,
 	// in policy order. Labels as shortageGoodLabel gives them ("flour",
@@ -68,6 +73,9 @@ type IdleHandView struct {
 	// render knows, so build always fills it when there is work and the boost is
 	// on.
 	InHand *WorkInHand
+	// Maker is the label of the one who makes the goods, when that is not the subject
+	// but somebody at his workplace. "" when the subject makes them himself.
+	Maker string
 }
 
 // IdleHandShort is one good the keeper cannot start a batch of for want of its
@@ -130,8 +138,21 @@ const maxProjectedBatches = 1000
 // help that reopens a degraded shop. The same suppression covers the full
 // production block (pct 0), which only happens while degraded.
 func buildIdleHand(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.ActorSnapshot) *IdleHandView {
-	if snap == nil || actorSnap == nil || actorSnap.RestockPolicy == nil || snap.Recipes == nil {
+	if snap == nil || actorSnap == nil || snap.Recipes == nil {
 		return nil
+	}
+	// A batch already in the works counts, also of a good that is off his list by now.
+	if !batchRunning(actorSnap) && !sim.MakesGoods(actorSnap.RestockPolicy, snap.Recipes) {
+		makerID := makerBeside(snap, actorID)
+		if makerID == "" {
+			return nil // a hand's worth to them is not output
+		}
+		// A hand mends only his employer's own stall, so the maker's is no work for him.
+		view := buildMakersIdleHand(snap, makerID, snap.Actors[makerID])
+		if view != nil {
+			view.Maker = employerLabelFor(snap, actorSnap, makerID)
+		}
+		return view
 	}
 	// Not while the mend is the wright's paid work (LLM-1092): a hand may not
 	// do it then, so there is no stall for him to mend.
@@ -140,17 +161,37 @@ func buildIdleHand(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.Actor
 		!repairIsWrightsWork(snap, stall) {
 		return nil // a hand has a stall to mend
 	}
+	return buildMakersIdleHand(snap, actorID, actorSnap)
+}
+
+// makerBeside is the one at the subject's workplace whom the subject's hand would help,
+// or "" when there is none. With two makers there a line about one would say too little
+// about the work, so that gives "" too; no workplace has two today.
+func makerBeside(snap *sim.Snapshot, actorID sim.ActorID) sim.ActorID {
+	found := sim.ActorID("")
+	for id, other := range snap.Actors {
+		if id == actorID || other == nil || !sim.MakesGoods(other.RestockPolicy, snap.Recipes) || !sim.HandHelpsMaker(snap, actorID, id) {
+			continue
+		}
+		if found != "" {
+			return ""
+		}
+		found = id
+	}
+	return found
+}
+
+// buildMakersIdleHand is the view of one maker's goods, whoever reads it.
+func buildMakersIdleHand(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.ActorSnapshot) *IdleHandView {
 	if batchRunning(actorSnap) {
 		return buildWorkInHand(snap, actorID, actorSnap) // a batch is running — the boost hurries it
 	}
 	view := &IdleHandView{}
-	makes := false
 	for _, e := range actorSnap.RestockPolicy.ProduceEntries() {
 		recipe := snap.Recipes[e.Item]
 		if recipe == nil || recipe.RateQty <= 0 || recipe.RatePerHours <= 0 {
 			continue // not makeable — the same validity test as buildForgeChoice
 		}
-		makes = true
 		// The same readiness test the "## Your trade" menu filters on. A good that
 		// passes both axes is a batch a hand could hurry, so the idle line is false
 		// and the work-in-hand line takes over.
@@ -166,9 +207,6 @@ func buildIdleHand(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.Actor
 			continue
 		}
 		view.Short = append(view.Short, IdleHandShort{Good: label, Missing: missingProduceInputs(snap, actorSnap, e.Item)})
-	}
-	if !makes {
-		return nil // not a producer — a hand's worth to them is not output
 	}
 	return view
 }
@@ -441,11 +479,11 @@ func spendInputs(snap *sim.Snapshot, actorSnap *sim.ActorSnapshot, inv map[sim.I
 	}
 }
 
-// subjectHasWorkingHand reports whether any hand is at work for the subject now
-// (a Working labor offer with the subject as employer).
+// subjectHasWorkingHand reports whether any hand helps the subject with his goods now
+// (a Working labor offer of his, or of somebody whose hands help him).
 func subjectHasWorkingHand(snap *sim.Snapshot, actorID sim.ActorID) bool {
 	for _, o := range snap.LaborLedger {
-		if o != nil && o.EmployerID == actorID && o.State == sim.LaborStateWorking {
+		if o != nil && o.State == sim.LaborStateWorking && sim.HandHelpsMaker(snap, o.EmployerID, actorID) {
 			return true
 		}
 	}
@@ -483,23 +521,29 @@ func renderIdleHand(b *strings.Builder, v *IdleHandView, jobMinutes int) {
 		return
 	}
 	if v.InHand != nil {
-		renderWorkInHand(b, v.InHand)
+		renderWorkInHand(b, v.InHand, v.Maker)
 		return
+	}
+	// "your stores have", or "Jotham Garrick's stores have" when he only works beside
+	// the one who makes the goods.
+	stores, hasNot := "your stores", "you have not"
+	if v.Maker != "" {
+		stores, hasNot = sanitizeInline(v.Maker)+"'s stores", sanitizeInline(v.Maker)+" has not"
 	}
 	var clauses []string
 	// "No room for a whole batch", not "full until some is sold": 18 of 20 is not
 	// full, and a batch larger than the whole cap fits no matter what is sold.
 	if len(v.Full) > 0 {
-		clauses = append(clauses, "your stores have no room for a whole batch of "+joinGoods(v.Full))
+		clauses = append(clauses, stores+" have no room for a whole batch of "+joinGoods(v.Full))
 	}
 	for _, s := range v.Short {
 		if len(s.Missing) == 0 {
-			clauses = append(clauses, "you have not the makings for another batch of "+sanitizeInline(s.Good))
+			clauses = append(clauses, hasNot+" the makings for another batch of "+sanitizeInline(s.Good))
 			continue
 		}
 		// Lower-cased: catalog display labels are capitalized ("Wheat") for menus,
 		// and this line names no tool argument that needs the exact label.
-		clauses = append(clauses, "you have not the "+strings.ToLower(missingInputsPhrase(s.Missing))+" for another batch of "+sanitizeInline(s.Good))
+		clauses = append(clauses, hasNot+" the "+strings.ToLower(missingInputsPhrase(s.Missing))+" for another batch of "+sanitizeInline(s.Good))
 	}
 	line := strings.Join(clauses, ", and ")
 	b.WriteString(strings.ToUpper(line[:1]) + line[1:] + " — there is no batch a hand could speed up just now.\n")
@@ -531,9 +575,19 @@ func renderIdleHand(b *strings.Builder, v *IdleHandView, jobMinutes int) {
 //	skillets, of which none sold this past week.
 //
 // and when that is all there is, it is the whole line.
-func renderWorkInHand(b *strings.Builder, w *WorkInHand) {
+//
+// maker is the one who makes the goods, for a reader who only works beside him:
+//
+//	The 1 batch of boards Jotham Garrick's makings and store room allow is all the
+//	work in hand: about 2 hours for Jotham Garrick alone, or ...
+func renderWorkInHand(b *strings.Builder, w *WorkInHand, maker string) {
+	who, whose, alone := "you", "your", "on your own"
+	if maker != "" {
+		who = sanitizeInline(maker)
+		whose, alone = who+"'s", "for "+who+" alone"
+	}
 	if w.WithHandSeconds <= 0 {
-		b.WriteString("The only batches you could start are of " + joinGoods(w.Unsold) +
+		b.WriteString("The only batches " + who + " could start are of " + joinGoods(w.Unsold) +
 			", and none sold this past week. There is no other work in hand that a hand could speed up.\n")
 		return
 	}
@@ -553,10 +607,10 @@ func renderWorkInHand(b *strings.Builder, w *WorkInHand) {
 		batches = append(batches, fmt.Sprintf("%d %s%s of %s", g.Batches, more, noun, sanitizeInline(g.Good)))
 		total += g.Batches
 	}
-	further := "the " + joinPhrases(batches) + " your makings and store room allow"
+	further := "the " + joinPhrases(batches) + " " + whose + " makings and store room allow"
 	most := ""
 	if w.MakingsShort {
-		further = "as many of the " + joinPhrases(batches) + " as your makings stretch to"
+		further = "as many of the " + joinPhrases(batches) + " as " + whose + " makings stretch to"
 	}
 	if w.AtMost {
 		most = "at most "
@@ -574,7 +628,7 @@ func renderWorkInHand(b *strings.Builder, w *WorkInHand) {
 		}
 		sentence = strings.ToUpper(further[:1]) + further[1:] + " " + verb + " all the work in hand:"
 	}
-	b.WriteString(sentence + " " + most + "about " + humanizeWorkMinutes(w.AloneMinutes) + " on your own, or about " +
+	b.WriteString(sentence + " " + most + "about " + humanizeWorkMinutes(w.AloneMinutes) + " " + alone + ", or about " +
 		humanizeWorkMinutes(w.WithHandMinutes) + " with a hand helping. ")
 	b.WriteString("After that there is no batch a hand could speed up")
 	if len(w.Unsold) > 0 {

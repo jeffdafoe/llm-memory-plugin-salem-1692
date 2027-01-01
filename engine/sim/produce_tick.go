@@ -84,8 +84,9 @@ func BatchProgress(remaining, total int64) float64 {
 // tuned live via the umbilical (settings/labor-produce-boost).
 const DefaultLaborProduceBoostPct = 50
 
-// laboringHelperCount counts the workers currently on an accepted job for
-// employerID who are physically at the employer's work post — Working
+// laboringHelperCount counts the workers who help makerID with his goods: on an
+// accepted job for him, or for somebody at his workplace who makes nothing himself
+// (HandsGoToMakerAt, LLM-1709), and physically at the work post — Working
 // LaborLedger offers whose worker is at workStructureID (actorAtWorkpost: inside
 // a building, or at the staff pin of a doorless stall). Ledger-authoritative
 // like workerHasLiveJob (a Working row counts until the sweep settles it,
@@ -94,14 +95,20 @@ const DefaultLaborProduceBoostPct = 50
 // the establishment. An EnRoute worker (relocating, not yet working) is skipped
 // by the state check and starts counting only once the arrival subscriber flips
 // them to Working at the post (LLM-229, LLM-224).
-func laboringHelperCount(w *World, employerID ActorID, workStructureID StructureID) int {
+func laboringHelperCount(w *World, makerID ActorID, workStructureID StructureID) int {
 	if workStructureID == "" {
 		return 0
 	}
 	n := 0
 	for _, o := range w.LaborLedger {
-		if o == nil || o.State != LaborStateWorking || o.EmployerID != employerID {
+		if o == nil || o.State != LaborStateWorking {
 			continue
+		}
+		if o.EmployerID != makerID {
+			employer := w.Actors[o.EmployerID]
+			if employer == nil || !HandsGoToMakerAt(workStructureID, employer.WorkStructureID, employer.RestockPolicy, w.Recipes) {
+				continue
+			}
 		}
 		worker := w.Actors[o.WorkerID]
 		if worker == nil || !actorAtWorkpost(w, worker, workStructureID) {

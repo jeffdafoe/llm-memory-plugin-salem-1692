@@ -72,9 +72,7 @@ func SnapshotAppearance(snap *Snapshot, id ActorID, a *ActorSnapshot) Appearance
 	out.Making = makingAtOwnPost(a)
 	if out.Making == "" && a.State == StateLaboring && a.InsideStructureID != "" {
 		if job := WorkerWorkingOffer(snap.LaborLedger, id); job != nil {
-			if keeper := snap.Actors[job.EmployerID]; keeper != nil && keeper.InsideStructureID == a.InsideStructureID {
-				out.Making = makingAtOwnPost(keeper)
-			}
+			out.Making = makingBesideHand(snap, job.EmployerID, a.InsideStructureID)
 		}
 	}
 	seller := (a.VisitorState != nil && a.VisitorState.Trade != nil) || ActorIsDistributor(snap.VillageObjects, a.WorkStructureID)
@@ -130,6 +128,22 @@ func makingAtOwnPost(a *ActorSnapshot) ItemKind {
 		return ""
 	}
 	return a.ProductionItem
+}
+
+// makingBesideHand is the good that a hired hand helps with in the building he is in: the
+// one his employer is at work on there, or, when the employer makes nothing, the one that
+// is made at their shared workplace (HandHelpsMaker). "" for none.
+func makingBesideHand(snap *Snapshot, employerID ActorID, inside StructureID) ItemKind {
+	makers := []ActorID{}
+	for id, maker := range snap.Actors {
+		if maker != nil && maker.InsideStructureID == inside && makingAtOwnPost(maker) != "" && HandHelpsMaker(snap, employerID, id) {
+			makers = append(makers, id)
+		}
+	}
+	if len(makers) == 0 {
+		return ""
+	}
+	return makingAtOwnPost(snap.Actors[slices.Min(makers)])
 }
 
 // AnnounceAppearances returns a Command that emits NPCAppearanceChanged for every

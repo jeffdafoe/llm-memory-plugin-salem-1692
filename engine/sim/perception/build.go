@@ -2682,15 +2682,7 @@ func buildOwnProducedKinds(actorSnap *sim.ActorSnapshot) map[sim.ItemKind]bool {
 // LLM-228) claims added output for a producer and stays a bare social beat
 // otherwise. Pure over the snapshot; nil-safe.
 func subjectProducesGoods(snap *sim.Snapshot, actorSnap *sim.ActorSnapshot) bool {
-	if snap == nil || actorSnap == nil || actorSnap.RestockPolicy == nil || snap.Recipes == nil {
-		return false
-	}
-	for _, e := range actorSnap.RestockPolicy.ProduceEntries() {
-		if r := snap.Recipes[e.Item]; r != nil && r.RateQty > 0 && r.RatePerHours > 0 {
-			return true
-		}
-	}
-	return false
+	return snap != nil && actorSnap != nil && sim.MakesGoods(actorSnap.RestockPolicy, snap.Recipes)
 }
 
 // buildAtCapKinds collects the item kinds the subject already holds at or above

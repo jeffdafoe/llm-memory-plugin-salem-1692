@@ -51,6 +51,22 @@ func init() {
 				return garrickSnapshot(8, 4, true), woodcutterID, nil
 			},
 		},
+		perceptionScenario{
+			name: "woodcutter_may_hire_and_the_mill_is_full",
+			summary: "Sawmill: Enos Garrick, who makes nothing himself, with Abraham Warren for hire beside him. His father's " +
+				"stores have no room for a batch of boards or firewood, and the hiring cue says so (LLM-1709).",
+			build: func() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
+				return garrickHireSnapshot(17, 39), woodcutterID, nil
+			},
+		},
+		perceptionScenario{
+			name: "woodcutter_may_hire_for_one_batch_of_boards",
+			summary: "Sawmill: as Enos hired Abraham Warren on 2027-01-01 at 7:05, for four hours. His father's stores have room for " +
+				"one batch of boards and none of firewood; the hiring cue gives that work and how long it takes.",
+			build: func() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
+				return garrickHireSnapshot(16, 39), woodcutterID, nil
+			},
+		},
 	)
 }
 
@@ -127,6 +143,74 @@ func garrickSnapshot(logs, sonsLogs int, sonIn bool) *sim.Snapshot {
 		Assets:            emptyAssetSet,
 		RestockReorderPct: 25,
 		PricingAssist:     sim.PricingAssistLive,
+	}
+}
+
+const handID = sim.ActorID("abraham")
+
+// garrickHireSnapshot is the yard with that much on Jotham's stacks, and a hand for hire
+// in the mill with him and his son.
+func garrickHireSnapshot(boards, firewood int) *sim.Snapshot {
+	snap := garrickSnapshot(7, 12, true)
+	jotham, enos := snap.Actors[sawyerID], snap.Actors[woodcutterID]
+	jotham.Goods = sim.GoodsOf(map[sim.ItemKind]int{"board": boards, "firewood": firewood, "log": 7})
+	enos.Coins = 43
+	snap.Actors[handID] = &sim.ActorSnapshot{
+		Kind: sim.KindNPCShared, DisplayName: "Abraham Warren", State: sim.StateIdle, AttributeSlugs: []string{sim.AttrWorker},
+		InsideStructureID: sawmillID, Pos: enos.Pos, Coins: 20, Needs: map[sim.NeedKey]int{},
+		Acquaintances: map[string]sim.Acquaintance{"Enos Garrick": {}, "Jotham Garrick": {}},
+	}
+	enos.Acquaintances["Abraham Warren"] = sim.Acquaintance{}
+	jotham.Acquaintances["Abraham Warren"] = sim.Acquaintance{}
+	enos.ColocatedAudienceIDs = []sim.ActorID{sawyerID, handID}
+	snap.LaborProduceBoostPct = 50
+	soldThisWeek(snap, sawyerID, "board", "firewood")
+	return snap
+}
+
+// TestIdleHand_HandsOfAColleague: what the son reads of his father's work, and what the
+// father reads while a hand of his son's is at the saw (LLM-1709).
+func TestIdleHand_HandsOfAColleague(t *testing.T) {
+	read := func(snap *sim.Snapshot, id sim.ActorID) string {
+		return renderIdleHandText(buildIdleHand(snap, id, snap.Actors[id]))
+	}
+	if got, want := read(garrickHireSnapshot(17, 39), woodcutterID),
+		"Jotham Garrick's stores have no room for a whole batch of boards and firewood — there is no batch a hand could speed up just now.\n"; got != want {
+		t.Errorf("the mill is full:\n got %q\nwant %q", got, want)
+	}
+	if got, want := read(garrickHireSnapshot(16, 39), woodcutterID),
+		"The 1 batch of boards Jotham Garrick's makings and store room allow is all the work in hand: about 2 hours for Jotham Garrick alone, "+
+			"or about 1 hour 20 minutes with a hand helping. After that there is no batch a hand could speed up.\n"; got != want {
+		t.Errorf("room for one batch:\n got %q\nwant %q", got, want)
+	}
+	noLogs := garrickHireSnapshot(3, 9)
+	noLogs.Actors[sawyerID].Goods = sim.GoodsOf(map[sim.ItemKind]int{"board": 3, "firewood": 9})
+	if got := read(noLogs, woodcutterID); !strings.HasPrefix(got, "Jotham Garrick has not the log for another batch of boards, and Jotham Garrick has not the log") {
+		t.Errorf("no logs: %q", got)
+	}
+
+	// A hand of the son's at the saw counts as the father's own.
+	working := garrickHireSnapshot(16, 39)
+	until := working.PublishedAt.Add(2 * time.Hour)
+	hire := &sim.LaborOffer{ID: 1, WorkerID: handID, EmployerID: woodcutterID, State: sim.LaborStateWorking, WorkingUntil: &until}
+	working.LaborLedger = map[sim.LaborID]*sim.LaborOffer{1: hire}
+	if got := read(working, sawyerID); got != "" {
+		t.Errorf("the father reads what he can do on his own, with a hand beside him: %q", got)
+	}
+	if c, ok := newWorkClock(working, sawyerID, working.Actors[sawyerID]); !ok || len(c.hands) != 1 {
+		t.Errorf("the father's work clock counts %d hands, want 1", len(c.hands))
+	}
+
+	// Somebody who works elsewhere, or beside two who make goods, reads nothing.
+	away := garrickHireSnapshot(17, 39)
+	away.Actors[woodcutterID].WorkStructureID = "elsewhere"
+	two := garrickHireSnapshot(17, 39)
+	second := *two.Actors[sawyerID]
+	two.Actors["second"] = &second
+	for name, snap := range map[string]*sim.Snapshot{"works elsewhere": away, "two makers": two} {
+		if got := read(snap, woodcutterID); got != "" {
+			t.Errorf("%s: %q", name, got)
+		}
 	}
 }
 

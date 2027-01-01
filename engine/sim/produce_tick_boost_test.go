@@ -230,3 +230,46 @@ func TestProduceTickLaborBoost(t *testing.T) {
 		}
 	})
 }
+
+// TestProduceTickLaborBoost_HandOfAColleague: who hired the hand that stands beside
+// hannah at the inn decides whether her batch lands sooner (LLM-1709). josiah is the one
+// who hires him.
+func TestProduceTickLaborBoost_HandOfAColleague(t *testing.T) {
+	loaves := &sim.RestockPolicy{Restock: []sim.RestockEntry{{Item: "bread", Source: sim.RestockSourceProduce, Max: 10}}}
+	gathers := &sim.RestockPolicy{Restock: []sim.RestockEntry{{Item: "bread", Source: sim.RestockSourceForage, Max: 10}}}
+	for _, c := range []struct {
+		name   string
+		post   sim.StructureID
+		policy *sim.RestockPolicy
+		at     sim.StructureID
+		want   int
+	}{
+		{"works there and makes nothing", "inn", nil, "inn", 2},
+		{"works there and only gathers", "inn", gathers, "inn", 2},
+		{"works there and makes goods himself", "inn", loaves, "inn", 0},
+		{"works elsewhere", "mill", nil, "inn", 0},
+		{"has no workplace", "", nil, "inn", 0},
+		{"his hand is not at the inn yet", "inn", nil, "well", 0},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			now := time.Now().UTC()
+			w, cancel := buildBoostTestWorld(t, 10, c.at, "")
+			defer cancel()
+			setLaborBoost(t, w, 50)
+			if _, err := w.Send(sim.Command{Fn: func(world *sim.World) (any, error) {
+				world.Actors["josiah"] = &sim.Actor{ID: "josiah", Kind: sim.KindNPCStateful, WorkStructureID: c.post, RestockPolicy: c.policy}
+				return nil, nil
+			}}); err != nil {
+				t.Fatalf("seed josiah: %v", err)
+			}
+			seedLaborOffer(t, w, workingOffer(1, "lewis", "josiah"))
+			startBoostCycle(t, w, now)
+			if _, err := w.Send(sim.ApplyProduceTick(now)); err != nil {
+				t.Fatalf("tick: %v", err)
+			}
+			if got := breadCount(t, w); got != c.want {
+				t.Errorf("bread = %d, want %d", got, c.want)
+			}
+		})
+	}
+}
