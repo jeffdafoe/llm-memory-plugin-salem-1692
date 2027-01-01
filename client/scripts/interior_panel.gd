@@ -5130,9 +5130,8 @@ func hide_tag() -> void:
         tag.visible = false
 
 
-## [name, second line]: a person's name and role (a villager's first
-## attribute, as the village popup shows it; a player's name alone), or a
-## good's name.
+## [name, second line]: a person's name and occupation (as the village popup
+## shows it; a player's name alone), or a good's name.
 func tag_lines(thing: Dictionary) -> Array:
     if str(thing.get("kind", "")) == "good":
         return [good_label(str(thing["item"])), ""]
@@ -5142,10 +5141,8 @@ func tag_lines(thing: Dictionary) -> Array:
     if c == null:
         return ["", ""]
     var role := ""
-    var attrs = c.get_meta("attributes", [])
-    if str(c.get_meta("llm_memory_agent", "")) != "" and attrs is Array and not attrs.is_empty():
-        var slug := str(attrs[0])
-        role = slug.substr(0, 1).to_upper() + slug.substr(1)
+    if str(c.get_meta("llm_memory_agent", "")) != "":
+        role = Occupation.label(c)
     return [str(c.get_meta("display_name", "")), role]
 
 

@@ -1637,8 +1637,8 @@ func _test_name_tags() -> void:
         return [{"item": "horseshoe", "display_label": "Horseshoe", "stock": "plenty",
                 "description": "A horseshoe of wrought iron."},
             {"item": "nail", "display_label": "Nails", "stock": "few"}]
-    _person("keeper", _farmer(), STALL, {"work_structure_id": STALL, "display_name": "Ezekiel Crane",
-        "llm_memory_agent": "salem-vendor", "attributes": ["blacksmith", "businessowner"]})
+    _person("keeper", _farmer(), STALL, {"work_structure_id": STALL, "display_name": "Lewis Walker",
+        "llm_memory_agent": "salem-vendor", "role": "wright", "attributes": ["fiddler", "worker"]})
     _person("hand", _farmer(), STALL, {"display_name": "Abraham Warren", "llm_memory_agent": "salem-vendor",
         "attributes": ["worker"]})
     _at_tile("pc", _farmer(), pin, {"display_name": "Jefferey"})
@@ -1652,7 +1652,7 @@ func _test_name_tags() -> void:
     var pc: Node2D = _panel._people.get_node("pc")
 
     _panel._on_stage_input(_motion(_at_art(keeper.position + Vector2(0, -10))))
-    _check("hovering the keeper: name and role", _tag_text(), [true, "Ezekiel Crane", "Blacksmith"])
+    _check("hovering the keeper: name and role", _tag_text(), [true, "Lewis Walker", "Wright"])
     _panel._on_stage_input(_motion(_at_art(hand.position + Vector2(0, -10))))
     _check("hovering the hand: name and role", _tag_text(), [true, "Abraham Warren", "Worker"])
     _panel._on_stage_input(_motion(_at_art(pc.position + Vector2(0, -10))))
