@@ -821,6 +821,24 @@ func _test_the_animals_of_the_day() -> void:
         seen[which] = seen.get(which, 0) + 1
         _check("day %d: its pictures are here before the first wave" % day, _panel.stage._textures.has(more), which != "short")
     _check("each kind of day comes round", seen, {"short": 6, "raccoons": 4, "groundhogs": 4, "both": 2})
+    # One that was begun is carried on the next day, with its own animals.
+    await _start()
+    _panel.world.village_date = "1692-01-03"
+    _panel.new_watch(1)
+    _hold()
+    var begun: Watch = _panel.watch()
+    begun.send_next()
+    _run(3.0)
+    var clock := begun.clock
+    _panel.close()
+    await _settle()
+    _check("closed: nobody holds the second sheet", ResourceLoader.has_cached(more), false)
+    _panel.world.village_date = "1692-01-04"
+    _check("the next day is another one", [begun.watch_name, Watch.of_the_day("1692-01-04")], ["raccoons", "groundhogs"])
+    _panel.open()
+    _hold()
+    _check("the same watch, as it was", [_panel.watch() == begun, begun.clock, _panel.paused], [true, clock, true])
+    _check("and its pictures are back", _panel.stage._textures.has(more), true)
     # A player's first watch is the same on every day.
     _panel.watch_name = "first"
     _panel.new_watch(1)
