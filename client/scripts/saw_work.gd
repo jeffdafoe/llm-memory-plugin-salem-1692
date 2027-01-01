@@ -17,7 +17,7 @@ extends Node2D
 ## (LLM-1710), and who works here works while the saw runs: the first beside the sawyer
 ## keeps a hand on the log and, when the sawdust on the floor has grown to a heap, sweeps
 ## it off; the next stacks the boards, or splits the wood when firewood is made. Customers
-## and players stay at the steps.
+## and players stay at the steps. The wright at his equipment job is at the wheel (LLM-1718).
 ##
 ## The sheets and the numbers are painted by tools/structure-art/sawmill.py; its --check
 ## holds them together. An art pixel is a world pixel. Looks only: the engine reads none
@@ -86,6 +86,10 @@ const GUIDE_FROM := Vector2(123, 201)
 const GUIDE_LENGTH := 28.0
 const SWEEPER := Vector2(147, 206)
 const YARD := {"board": [Vector2(167, 265), "bend"], "firewood": [Vector2(150, 279), "chop"]}
+## The wright at his equipment job (world.gd services): on the floor by the water wheel, with
+## one tool after another.
+const WRIGHT := Vector2(250, 240)
+const TOOL_SECONDS := 8.0
 ## In the yard he works in bouts.
 const BOUT_SECONDS := 5.0
 const BREATH_SECONDS := 2.0
@@ -123,6 +127,7 @@ var _crew := {}
 var _settled := false
 var _heaps: Array[ImageTexture] = []
 var _bout := 0.0
+var _tool := 0.0
 var _drawn := []
 
 
@@ -149,6 +154,7 @@ func _process(delta: float) -> void:
     else:
         dust_at += delta
     _bout = fposmod(_bout + delta, BOUT_SECONDS + BREATH_SECONDS)
+    _tool = fposmod(_tool + delta / TOOL_SECONDS, float(world.SERVICE_ANIMATIONS.size()))
     _arrange(inside, delta)
     var now := [int(wheel_at), log_corner(at), saw_lift(stroke_at), lit(), wheel_pace > WHEEL_RUN * 0.25, cut_end(at), int(dust_at * 30.0) if dusty() or sweeping else -1, lever_step(), ceili(heap * HEAP_STEPS)]
     if now != _drawn:
@@ -280,7 +286,8 @@ func _inside() -> Array:
 
 
 func _free(npc: Node2D) -> bool:
-    return not npc.has_meta("walking") and str(npc.get_meta("dormant", "")) == "" and world._work_animation(npc) == ""
+    return not npc.has_meta("walking") and str(npc.get_meta("dormant", "")) == "" \
+        and world._work_animation(npc) in ["", world.SERVICE_ANIMATION]
 
 
 func _npc() -> Node2D:
@@ -311,6 +318,8 @@ func _arrange(inside: Array, delta: float) -> void:
             or str((npc.get_meta("sprite_data", {}) as Dictionary).get("making", "")) != ""
         if str(npc.get_meta("actor_kind", "")) == "pc":
             others.push_front(id)      # a player is where the engine has him
+        elif world.services(npc, here):
+            _work(id, WRIGHT, "east", world.SERVICE_ANIMATIONS[int(_tool)], delta)
         elif not works:
             others.append(id)
         elif id != _sawyer:
@@ -428,8 +437,7 @@ func _let_go(id: String) -> void:
         return
     npc.position = who["home"]
     if _free(npc):
-        npc.set_meta("facing", "south")
-        world.play_npc_animation(npc, "south", "idle")
+        world.pose_let_go(npc)
 
 
 ## The lever's picture: 0 where it stands, 1 to 3 where his hands have it in the pose that
