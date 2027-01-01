@@ -158,7 +158,7 @@ func _test_touch_row_fits_design_width() -> void:
     bar.set_needs({"hunger": 14, "thirst": 9, "tiredness": 20})
     await process_frame
     _check("touch row fits the 1280 design width", bar.get_combined_minimum_size().x <= DESIGN_WIDTH, true)
-    bar.set_sleep_state(true, "the Hannah Boggs Inn", "2026-12-22T11:00:00Z")
+    bar.set_sleep_state(true, "the Hannah Boggs Inn")
     await process_frame
     _check("asleep: fits too", bar.get_combined_minimum_size().x <= DESIGN_WIDTH, true)
     bar.free()
@@ -185,21 +185,20 @@ func _test_upright_phone() -> void:
     _check("the bar, the camera and the ticker agree", [bar.offset_bottom, _camera_strip(), ticker.offset_top], [88.0, 88.0, 88.0])
     _check("the bar grows no taller than that", bar.get_combined_minimum_size().y, 88.0)
 
-    bar.set_sleep_state(true, "the Hannah Boggs Inn", "2026-12-22T11:00:00Z")
+    bar.set_sleep_state(true, "the Hannah Boggs Inn")
     await process_frame
     _check("asleep: fits 720", bar.get_combined_minimum_size().x <= 720.0, true)
     _check("asleep: Wake up and Menu alone", [bar.sleep_chip.visible, bar.menu_button.visible, bar.pack_button.visible,
         bar.purse_chip.visible, bar.needs_label.visible], [true, true, false, false, false])
     _check("asleep: Wake up is a finger high", bar.wake_button.custom_minimum_size.y, 80.0)
-    _check("asleep: says when they wake", bar.sleep_label.text.contains("wake "), true)
-    _check("asleep: the place is off", bar.sleep_label.text.contains("Boggs"), false)
+    _check("asleep: no place and no wake time", bar.sleep_label.text, "Sleeping")
 
     _guard._upright = false
     root.size_changed.emit()
     _check("turned sideways: the place is back", bar.sleep_label.text.contains("Boggs"), true)
     _check("turned sideways: the bar, the camera and the ticker", [bar.offset_bottom, _camera_strip(), ticker.offset_top], [60.0, 60.0, 60.0])
     _check("turned sideways: the name on one line", bar.title_label.text, "Salem 1692")
-    bar.set_sleep_state(false, "", "")
+    bar.set_sleep_state(false, "")
     _check("awake again: all back", [bar.pack_button.visible, bar.purse_chip.visible, bar.needs_label.visible], [true, true, true])
     ticker.free()
     bar.free()

@@ -15,9 +15,9 @@ import "time"
 // paid/labored. So villagers, the court, the dream notes and the player's own
 // talk panel never see them.
 //
-// The wire PCSleepEnded.Reason stays "auto" for every sweep wake (the morning
-// descent and the client key on it); the trace alone splits it into rested /
-// cap / checkout / moved_out.
+// The wire PCSleepEnded.Reason stays "auto" for every sweep wake; the trace alone
+// splits it into checkout / moved_out. Rows from before LLM-1715 also have
+// rested, cap and reconnect, and the room cause morning_descent.
 
 // How a player was put to bed.
 const (
@@ -28,13 +28,10 @@ const (
 
 // Why a player woke.
 const (
-	pcWokeRested    = "rested"
-	pcWokeCap       = "cap"
-	pcWokeCheckout  = "checkout"
-	pcWokeMovedOut  = "moved_out"
-	pcWokeReconnect = "reconnect"
-	pcWokeManual    = "manual"
-	pcWokeInput     = "input"
+	pcWokeCheckout = "checkout"
+	pcWokeMovedOut = "moved_out"
+	pcWokeManual   = "manual"
+	pcWokeInput    = "input"
 )
 
 // What changed a player's room.
@@ -42,7 +39,6 @@ const (
 	pcRoomGoRoom          = "go_room"
 	pcRoomBedDown         = "bed_down"
 	pcRoomWake            = "wake"
-	pcRoomMorningDescent  = "morning_descent"
 	pcRoomCheckout        = "checkout"
 	pcRoomStructureChange = "structure_change"
 	pcRoomUnattributed    = "unattributed"
@@ -50,8 +46,8 @@ const (
 
 // pcTraceRoomKey folds the common room to 0: an actor in the common room is
 // sometimes at InsideRoomID 0 and sometimes at the common room's own id (the
-// morning descent and the checkout set the id, a walk downstairs sets 0), and
-// the two must not read as a move.
+// checkout sets the id, a walk downstairs sets 0), and the two must not read as
+// a move.
 func pcTraceRoomKey(w *World, id RoomID) RoomID {
 	if id == 0 {
 		return 0

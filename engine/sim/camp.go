@@ -787,9 +787,11 @@ func UpdateCampFires(now time.Time) Command {
 // pcRestFloor is the tiredness a sleeping player's rest stops at. A bed (or any
 // home that isn't a tent) rests them fully (0). Their own tent stops at
 // TentRestFloor, or TentRestFloorFire when their camp fire was burning or dying
-// down when they lay down. Bed-down is read back off the wake cap
-// (executePCSleep sets SleepingUntil = bed-down + the cap), so the answer holds
-// across a restart without a stamp of its own; the fire cannot be lit again
+// down when they lay down. Bed-down is read back off the sleep
+// window (executePCSleep sets SleepingUntil = bed-down + 12 h), so the answer holds
+// across a restart without a stamp of its own. After 12 h the window is set again
+// (TendPCSleepers) and the answer is taken anew; they are at their floor long
+// before that, and a higher one never raises their tiredness. The fire cannot be lit again
 // while the player sleeps, as any action wakes them first.
 func pcRestFloor(w *World, pc *Actor) int {
 	if pc == nil || pc.SleepingUntil == nil || pc.InsideStructureID == "" || pc.InsideStructureID != pc.HomeStructureID {

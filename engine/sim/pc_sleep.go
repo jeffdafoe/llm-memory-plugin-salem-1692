@@ -16,36 +16,29 @@ import (
 //	pay for a night → granted a private bedroom (AssignBedroomForLodger)
 //	  → stop acting → the idle-auto-bed sweep beds them once idle + tired
 //	  → RecoverTiredness (no Kind gate) restores tiredness while they sleep
-//	  → WakeExpiredPCSleepers wakes them when fully rested (or the cap fires)
-//	  → any action (touchPCInput) or the Wake button (/pc/wake) wakes early
+//	  → they stay in bed until the player acts: any action (TouchPCInput), a tap
+//	    in the room, or the Wake button (/pc/wake)
 //
-// Wake model (ZBBS-150 — the SHIPPED v1 behavior, NOT the pre-150 dawn anchor):
-// bedding sets SleepingUntil = now + a safety cap, but the EXPECTED wake is
-// recovery-driven. RecoverTiredness credits a sleeping PC every minute with no
-// Kind gate, so the PC wakes the moment tiredness hits 0 (~4h wall-clock at the
-// default rate); the cap is only a backstop against a wedged recovery sweep. PC
-// and NPC sleep thus share one model ("rest until restored"); the boundary
-// differs (NPC: shift-start; PC: fully rested) because a PC has no shift.
+// Wake model (LLM-1715). Only the player gets their character up. Being rested,
+// coming back after a reload or an engine restart, and the 12-hour window all
+// leave them in bed: before, a player who lay down and reloaded the page stood
+// beside the bed. The sweep (TendPCSleepers) wakes a sleeper only when they may
+// not sleep there any more: the room is lost at checkout, or something moved
+// them out of it. NPC sleep differs: a villager wakes for a shift.
 //
 // SCOPE (ZBBS-WORK-324). The checkout WAKE (wake a sleeping PC when its lodging
-// grant lapses) IS ported — see WakeExpiredPCSleepers's third arm — because
-// leaving it out stranded the client sleep overlay when home's eviction sweep
-// relocated a still-sleeping PC. Two v1 lodger-lifecycle arms remain unported,
-// both on home's eviction/lodging surface, NOT this file's: (1) the eviction
-// RELOCATION's client broadcast (home's RunRoomSweep relocates a checked-out PC
-// to the common room but doesn't yet surface it over WS); (2) morning-descent —
-// walking a naturally-woken lodger down to the common room. The widened auto-bed
-// gate that WALKED a lodger up from the common room is also dropped: v2 has no
-// voluntary room-move, and a lodger holds a standing private-room grant, so the
-// grant-based pcCanSleepHere gate (LLM-14) beds them off that grant — it no
-// longer needs the lodger to already be "in" the bedroom.
+// grant lapses) IS ported — see TendPCSleepers — because leaving it out stranded
+// the client sleep overlay when home's eviction sweep relocated a still-sleeping
+// PC. The widened auto-bed gate that WALKED a lodger
+// up from the common room is dropped: a lodger holds a standing private-room
+// grant, so the grant-based pcCanSleepHere gate (LLM-14) beds them off that
+// grant — it no longer needs the lodger to already be "in" the bedroom.
 
 const (
-	// DefaultPCSleepMaxDurationHours caps a bedded PC's sleep when recovery
-	// doesn't wake them sooner. Mirrors v1's pc_sleep_max_duration_hours
-	// (default 12). A const, not a WorldSettings knob, for the MVP — the cap is
-	// only a backstop (the recovery wake is the expected path), so live-tuning
-	// it buys little; promote to a setting if a need to diverge from 12 appears.
+	// DefaultPCSleepMaxDurationHours is how far ahead SleepingUntil is set at
+	// bed-down. It does not wake anybody: TendPCSleepers sets it again when it
+	// runs out. Much of the engine reads "asleep" as SleepingUntil in the future,
+	// so a sleeper needs one.
 	DefaultPCSleepMaxDurationHours = 12
 
 	// DefaultPCIdleSleepMinutes is how long a lodger PC must go without a
@@ -139,19 +132,17 @@ func pcCanSleepHere(w *World, pc *Actor, now time.Time) (RoomID, bool) {
 // executePCSleep beds a PC at now into roomID (the private bedroom resolved by
 // pcCanSleepHere): stamps InsideRoomID = roomID — the bed-down moment is where a
 // lodger's physical room scope is set (LLM-14), not check-in — sets
-// SleepingUntil = now + the safety cap, stamps the tiredness-recovery cursor at
+// SleepingUntil = now + the 12-hour window, stamps the tiredness-recovery cursor at
 // bed-down (so RecoverTiredness credits from this moment rather than its next
 // lazy-init pass), soft-sets State to StateSleeping, and emits PCSleepStarted
-// carrying the wake-cap instant. Idempotent — a no-op (returns false, emits
+// carrying the window's end. Idempotent — a no-op (returns false, emits
 // nothing) if already sleeping.
 //
 // InsideRoomID is cleared on wake to keep the invariant "a private InsideRoomID
-// means asleep in it": the manual/input wakes and the normal morning/cap wake
-// clear it immediately (so an awake PC is never bedroom-scoped), and the
-// morning-descent subscriber then relocates the PC to the common room off the
-// wake event's FromRoomID. The checkout wake (lapsed grant) is the one exception
-// — it keeps InsideRoomID set so the EvictExpiredOccupants sweep relocates +
-// narrates the checkout off live state.
+// means asleep in it" in a building whose bedrooms have no plan (pcWakeRoom).
+// The checkout wake (lapsed grant) is the one exception — it keeps InsideRoomID
+// set so the EvictExpiredOccupants sweep relocates + narrates the checkout off
+// live state.
 //
 // Unlike executeNPCSleep this does NOT refresh structure occupancy (a sleeping
 // player doesn't close a shop) and does not excuse the PC from a huddle (a
@@ -184,11 +175,9 @@ func executePCSleep(w *World, pc *Actor, roomID RoomID, now time.Time) bool {
 // emit ActorRoomSquareChanged). Otherwise does NOT emit
 // — the caller emits PCSleepEnded with the right reason. Mirrors wakeNPC minus
 // the occupancy refresh. It does NOT touch InsideRoomID — each caller manages the
-// bedroom scope per wake reason (LLM-14): the manual/input wakes and the normal
-// morning/cap wake clear it, while the checkout wake keeps it for the eviction
-// sweep. State only resets to
-// Idle when it is actually
-// StateSleeping: an action that input-wakes a PC runs its own command right
+// bedroom scope per wake reason (LLM-14): the manual/input wakes settle it with
+// pcWakeRoom, while the checkout wake keeps it for the eviction sweep. State only
+// resets to Idle when it is actually StateSleeping: an action that input-wakes a PC runs its own command right
 // after this and re-sets State (Walking/Conversing/…), so guarding here avoids
 // clobbering a macro-state another command set, and leaves a non-sleeping State
 // untouched if it ever diverged.
@@ -224,7 +213,7 @@ func pcWakeRoom(w *World, pc *Actor, now time.Time) {
 // PCSleepResult carries a SleepPC outcome to the httpapi handler. Bedded is
 // false on the idempotent already-sleeping no-op (the handler then omits
 // wake_at to signal "no fresh transition", matching v1). WakeAt is the
-// safety-cap instant for the client countdown on a fresh bed-down.
+// end of the sleep window (DefaultPCSleepMaxDurationHours) on a fresh bed-down.
 type PCSleepResult struct {
 	Bedded bool
 	WakeAt time.Time
@@ -272,15 +261,14 @@ func WakePC(actorID ActorID, now time.Time) Command {
 			}
 			fromRoom := pc.InsideRoomID
 			stale := PCPresenceStale(pc.LastPCSeenAt, now, PCPresenceStaleAfter(w))
-			// LLM-14: a player-driven wake drops the private-room scope itself
-			// (no morning-descent runs for "manual"/"input"), so an awake PC in
-			// the inn is public-scoped rather than stuck addressing its empty
+			// LLM-14: the wake drops the private-room scope itself, so an awake PC
+			// in the inn is public-scoped rather than stuck addressing its empty
 			// bedroom — unless the bedroom is one they can be in awake (LLM-801).
 			pcWakeRoom(w, pc, now)
 			wakePCActor(w, pc)
 			tracePCRoomChange(w, pc, fromRoom, pcRoomWake, now)
 			tracePCWoke(w, pc, pcWokeManual, fromRoom, stale, now)
-			w.emit(&PCSleepEnded{ActorID: actorID, Reason: "manual", FromRoomID: fromRoom, At: now})
+			w.emit(&PCSleepEnded{ActorID: actorID, Reason: "manual", At: now})
 			return true, nil
 		},
 	}
@@ -319,22 +307,13 @@ func TouchPCInput(w *World, actorID ActorID, now time.Time) {
 		wakePCActor(w, pc)
 		tracePCRoomChange(w, pc, fromRoom, pcRoomWake, now)
 		tracePCWoke(w, pc, pcWokeInput, fromRoom, staleBefore, now)
-		w.emit(&PCSleepEnded{ActorID: actorID, Reason: "input", FromRoomID: fromRoom, At: now})
+		w.emit(&PCSleepEnded{ActorID: actorID, Reason: "input", At: now})
 	}
 }
 
-// WakeExpiredPCSleepers wakes any sleeping PC whose wake condition has fired,
-// emitting PCSleepEnded reason "auto" for each. Four ORed conditions (ZBBS-150,
-// LLM-14):
+// TendPCSleepers keeps sleeping PCs in bed, and wakes those who have no right
+// to the bed any more, emitting PCSleepEnded reason "auto" for each (LLM-14):
 //
-//   - tiredness <= 0: fully rested — the EXPECTED wake. RecoverTiredness
-//     decrements the PC's tiredness every minute while SleepingUntil is set,
-//     so a max-tiredness PC wakes in ~4h wall-clock at the default rate.
-//     SUPPRESSED while the PC is presence-stale (offline, LLM-450): an absent
-//     player sleeps on until it reconnects rather than waking to an empty seat
-//     and re-bedding every tick.
-//   - SleepingUntil <= now: the safety cap — a backstop against a wedged
-//     recovery sweep, not the normal path.
 //   - checkout: the PC's ledger grant for a private room here has lapsed
 //     (pcCanSleepHere returns ok=false). Without this a PC asleep at checkout
 //     keeps SleepingUntil set (client sleep overlay stuck). This wake KEEPS
@@ -346,14 +325,14 @@ func TouchPCInput(w *World, actorID ActorID, now time.Time) {
 //     slept (it shouldn't, under the LLM-14 invariant), wake to surface it rather
 //     than leave a sleeper inconsistent with its grant.
 //
-// On a non-checkout wake (rested / cap / movedOut, all with an active grant) the
-// wake clears InsideRoomID immediately so an awake PC is never bedroom-scoped
-// (the LLM-14 invariant), and the morning-descent subscriber relocates it to the
-// common room off the event's FromRoomID.
+// Nobody else is woken: a player stays in bed until they act (LLM-1715). When
+// the 12-hour window runs out it is set again, with no event, and the recovery
+// cursor with it if the recovery sweep dropped it at the old window's end.
 //
 // PC-only (Kind == KindPC); NPC sleepers are handled by WakeExpiredNPCSleepers,
 // which has the shift-boundary semantics PCs lack. Run from the sleep ticker.
-func WakeExpiredPCSleepers(now time.Time) Command {
+// Returns the count woken.
+func TendPCSleepers(now time.Time) Command {
 	return Command{
 		Fn: func(w *World) (any, error) {
 			woken := 0
@@ -362,48 +341,29 @@ func WakeExpiredPCSleepers(now time.Time) Command {
 					continue
 				}
 				room, canSleepHere := pcCanSleepHere(w, a, now)
-				// LLM-450: an OFFLINE rested PC is NOT woken by recovery. There is no
-				// shift to wake for and the player isn't here to resume, so it sleeps
-				// on (suspended animation) until it reconnects — the reconnect wake
-				// (StampConnectedPCsSeen) surfaces it then. Waking a still-absent
-				// rested PC would just re-bed it next tick (AutoBedOfflineLodgerPCs),
-				// spamming PCSleepStarted/Ended every minute. The other wake reasons
-				// (checkout / movedOut / the 12h cap) still fire.
-				// LLM-798: rested means down to the rest floor — 0 in a bed, higher
-				// in a tent, where the player wakes stiff.
-				stale := PCPresenceStale(a.LastPCSeenAt, now, PCPresenceStaleAfter(w))
-				rested := a.Needs["tiredness"] <= pcRestFloor(w, a) && !stale
-				capped := !a.SleepingUntil.After(now)
-				checkedOut := !canSleepHere
-				// Defensive: a sleeping PC's InsideRoomID is its granted bedroom.
-				movedOut := canSleepHere && a.InsideRoomID != room
-				if !rested && !capped && !checkedOut && !movedOut {
+				if canSleepHere && a.InsideRoomID == room {
+					if !a.SleepingUntil.After(now) {
+						until := now.Add(DefaultPCSleepMaxDurationHours * time.Hour)
+						a.SleepingUntil = &until
+						if a.LastTirednessRecoveryAt == nil {
+							stamp := now
+							a.LastTirednessRecoveryAt = &stamp
+						}
+					}
 					continue
 				}
 				fromRoom := a.InsideRoomID
-				// Non-checkout wakes clear the room scope now (invariant: a private
-				// InsideRoomID means asleep); descent relocates to common off
-				// FromRoomID. Checkout keeps it for the eviction sweep. A PC who
-				// slept in their own room upstairs at the Inn wakes there and stays
-				// (LLM-801) — not one somehow moved out of it.
+				stale := PCPresenceStale(a.LastPCSeenAt, now, PCPresenceStaleAfter(w))
 				// The trace splits the wire's "auto" into the condition that fired.
-				reason := pcWokeRested
-				switch {
-				case checkedOut:
-					reason = pcWokeCheckout
-				case movedOut:
-					a.InsideRoomID = 0
+				reason := pcWokeCheckout // keeps the room for the eviction sweep
+				if canSleepHere {
 					reason = pcWokeMovedOut
-				default:
-					pcWakeRoom(w, a, now)
-					if capped {
-						reason = pcWokeCap
-					}
+					a.InsideRoomID = 0
 				}
 				wakePCActor(w, a)
 				tracePCRoomChange(w, a, fromRoom, pcRoomWake, now)
 				tracePCWoke(w, a, reason, fromRoom, stale, now)
-				w.emit(&PCSleepEnded{ActorID: id, Reason: "auto", FromRoomID: fromRoom, At: now})
+				w.emit(&PCSleepEnded{ActorID: id, Reason: "auto", At: now})
 				woken++
 			}
 			return woken, nil
@@ -515,15 +475,15 @@ func AutoBedOfflineLodgerPCs(now time.Time) Command {
 	}
 }
 
-// runPCSleepTick runs the PC sleep sweep for one tick: wake first (surface PCs
-// who are rested or capped), then bed — both the idle arm (online AFK players)
+// runPCSleepTick runs the PC sleep sweep for one tick: the sleepers first (wake
+// those who lost their bed), then bed — both the idle arm (online AFK players)
 // and the offline arm (absent players, LLM-450). Wake-before-bed mirrors the NPC
 // arm and avoids a wake/bed thrash on a PC at the boundary. Called from
 // runSleepTickIteration alongside the NPC arms.
 func runPCSleepTick(ctx context.Context, w *World, now time.Time) {
-	if _, err := w.SendContext(ctx, WakeExpiredPCSleepers(now)); err != nil {
+	if _, err := w.SendContext(ctx, TendPCSleepers(now)); err != nil {
 		if ctx.Err() == nil {
-			log.Printf("sim/pc_sleep: PC wake sweep failed: %v", err)
+			log.Printf("sim/pc_sleep: PC sleeper sweep failed: %v", err)
 		}
 		return
 	}

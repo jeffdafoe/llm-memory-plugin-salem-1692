@@ -145,9 +145,6 @@ var narrationPoolMetas = map[string]narrationPoolMeta{
 	LodgingReasonCheckout: {
 		Description: "Second-person narration to a player whose paid lodging stay has ended; they gather their things and head down to the inn's common area.",
 	},
-	LodgingReasonMorning: {
-		Description: "Second-person narration to a player waking rested in their rented inn room in the morning and heading down to the common room.",
-	},
 	NarrationKeyNPCRetire: {
 		Description: "A villager excusing themselves from an evening conversation to go to bed for the night.",
 	},

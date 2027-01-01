@@ -3156,7 +3156,7 @@ func _on_pc_sleep_started(actor_id: String, wake_at_iso: String) -> void:
     if interior_panel_layer != null:
         interior_panel_layer.set_asleep(true)
     if top_bar != null and top_bar.has_method("set_sleep_state"):
-        top_bar.set_sleep_state(true, _pc_sleep_structure_label, wake_at_iso)
+        top_bar.set_sleep_state(true, _pc_sleep_structure_label)
     # Collapse the talk panel to its launcher chip — no one's going to
     # talk to a sleeping PC, and the panel covers world view the player
     # might want clear during the sleep overlay. minimize() is
@@ -3190,7 +3190,7 @@ func _on_pc_sleep_ended(actor_id: String, _reason: String) -> void:
     if interior_panel_layer != null:
         interior_panel_layer.set_asleep(false)
     if top_bar != null and top_bar.has_method("set_sleep_state"):
-        top_bar.set_sleep_state(false, "", "")
+        top_bar.set_sleep_state(false, "")
     if _dream_snippet_timer != null:
         _dream_snippet_timer.stop()
     _pc_sleep_structure_label = ""

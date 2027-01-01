@@ -235,7 +235,6 @@ func StampConnectedPCsSeen(connectedLogins map[string]struct{}) Command {
 				return 0, nil
 			}
 			now := time.Now().UTC()
-			staleAfter := PCPresenceStaleAfter(w)
 			stamped := 0
 			for _, a := range w.Actors {
 				if a.Kind != KindPC || a.LoginUsername == "" {
@@ -244,22 +243,8 @@ func StampConnectedPCsSeen(connectedLogins map[string]struct{}) Command {
 				if _, ok := connectedLogins[a.LoginUsername]; !ok {
 					continue
 				}
-				// LLM-450: a player reconnecting after an offline bed-down. If this
-				// PC was presence-stale (genuinely gone — not a live idle-sleeper,
-				// whose 15s heartbeat keeps it fresh below the 40s stale line) AND is
-				// asleep, wake it so it lands in control rather than staring at the
-				// sleep overlay. Detect the stale->fresh transition BEFORE
-				// overwriting LastPCSeenAt below. Reason "reconnect" (not "auto") so
-				// the morning-descent subscriber leaves it where it woke, like the
-				// other player-driven wakes.
-				if a.SleepingUntil != nil && PCPresenceStale(a.LastPCSeenAt, now, staleAfter) {
-					fromRoom := a.InsideRoomID
-					pcWakeRoom(w, a, now) // LLM-14, LLM-801: awake in a bedroom only one the room window draws
-					wakePCActor(w, a)
-					tracePCRoomChange(w, a, fromRoom, pcRoomWake, now)
-					tracePCWoke(w, a, pcWokeReconnect, fromRoom, true, now)
-					w.emit(&PCSleepEnded{ActorID: a.ID, Reason: "reconnect", FromRoomID: fromRoom, At: now})
-				}
+				// Presence only: a player asleep stays in bed when they come back
+				// (LLM-1715). Their first action wakes them.
 				a.LastPCSeenAt = &now
 				stamped++
 			}
