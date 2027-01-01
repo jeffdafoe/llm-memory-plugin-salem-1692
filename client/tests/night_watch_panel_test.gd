@@ -537,8 +537,9 @@ func _test_a_fence_shows_that_it_joins() -> void:
     _check("nobody aims", [_panel.stage.joining, _fence_at(9, 4)], [-1, "0"])
     # It ends with the watch.
     _move(_at(10, 4), false)
+    _check("somebody aims again", [_panel.stage.joining, _fence_at(9, 4)], [_cell(10, 4), "2"])
     _panel.close()
-    _check("closed", _panel.stage.joining, -1)
+    _check("closed", [_panel.stage.joining, _fence_at(9, 4)], [-1, "0"])
     _done()
 
 
