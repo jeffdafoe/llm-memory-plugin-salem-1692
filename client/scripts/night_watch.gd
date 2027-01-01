@@ -662,7 +662,8 @@ func _way_to(goal: int) -> PackedInt32Array:
 
 
 ## Whether a step leads out of this cell to where the corn can be reached. The dogs run
-## on that ground and nowhere else, so one that has such a step gets everywhere on it.
+## on that ground and nowhere else, so one that has such a step gets everywhere on it: the
+## corn is open ground in one piece (night_watch_test checks it), and joins what reaches it.
 func _has_way_out(cell: int, walk: PackedInt32Array) -> bool:
     var steps := _steps_from(cell, false)
     for i in range(0, steps.size(), 2):

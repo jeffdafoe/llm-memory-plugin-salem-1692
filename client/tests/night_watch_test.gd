@@ -42,6 +42,7 @@ const TESTS := [
     "_test_dog_leaves_a_shut_in_deer_alone",
     "_test_dog_waits_where_the_deer_lands",
     "_test_dog_is_not_shut_in",
+    "_test_dog_takes_another_way_when_one_is_closed",
     "_test_dogs_do_not_hold_an_animal_for_good",
     "_test_chased_to_the_woods_it_waits_there",
     "_test_chased_it_runs",
@@ -224,6 +225,14 @@ func _test_fields_and_tables_are_sound() -> void:
         _check("%s — has corn" % f, w.corn.is_empty(), false)
         for c in w.woods:
             _check("%s — a way from the woods" % f, w._map(false, false)[c] < Watch.FAR, true)
+        # The dogs depend on it: two places that reach the corn reach each other.
+        var open := w.ground.duplicate()
+        for c in w.ground.size():
+            if not w.corn.has(c):
+                w.ground[c] = Ground.WILD
+        var from_one: PackedInt32Array = w._distances([w.corn[0]] as Array[int], false)
+        _check("%s — the corn is in one piece" % f, w.corn.all(func(c: int) -> bool: return from_one[c] < Watch.FAR), true)
+        w.ground = open
     for name: String in Watch.WATCHES:
         for wave: Array in Watch.WATCHES[name]:
             _check("%s — a wave is not empty" % name, wave.is_empty(), false)
@@ -501,6 +510,7 @@ func _test_crows_do_not_mind_the_maze() -> void:
 func _test_building_and_selling_at_random() -> void:
     var bad := {"shut in": 0, "on a piece": 0, "way closed": 0, "maps old": 0, "stuck": 0, "dog in a piece": 0, "dog shut in": 0}
     var ducks_sat := 0
+    var dog_maps := 0
     var refused := 0
     var jumps := 0
     for s in 6:
@@ -560,12 +570,18 @@ func _test_building_and_selling_at_random() -> void:
                     bad["dog shut in"] += 1
             if i % 200 == 0 and w._map(false, false) != w._distances(w.corn, false):
                 bad["maps old"] += 1
+            if i % 50 == 0:
+                for goal: int in w._ways_to:
+                    dog_maps += 1
+                    if w._ways_to[goal] != w._distances([goal] as Array[int], false):
+                        bad["maps old"] += 1
         var events := w.take_events()
         ducks_sat += _count(events, "sit")
         jumps += _count(events, "jump")
     for what: String in bad:
         _check("at random — %s" % what, bad[what], 0)
     _check("at random — ducks did sit down", ducks_sat > 0, true)
+    _check("at random — dogs had maps to look at", dog_maps > 0, true)
     _check("at random — deer did jump", jumps > 0, true)
     _check("at random — ways were kept open", refused > 0, true)
     _done()
@@ -829,6 +845,37 @@ func _test_dog_is_not_shut_in() -> void:
     for at: Array in [[3, 5], [5, 5], [4, 4], [4, 6]]:
         data["pieces"].append({"kind": "fence", "cell": _cell(w, at[0], at[1]), "level": 0})
     _check("not with the kennel walled in", Watch.carry_on(data), null)
+    _done()
+
+
+## The nearer gap is closed while the dog is on its way there, and opened again.
+func _test_dog_takes_another_way_when_one_is_closed() -> void:
+    var w := _watch()
+    w.place("dog", _cell(w, 6, 3))
+    _check("the wall stands", _wall(w, 10, [2, 9]), 0)
+    _only_walls(w)
+    var kennel: Watch.Piece = w.pieces[0]
+    var dog: Watch.Runner = kennel.runners[0]
+    var a := _animal_at(w, "rabbit", 14, 3)
+    a.wish = 1000.0
+    a.eat_left = INF
+    var goal := a.cell
+    _until(w, "the dog is before the gap", func() -> bool: return dog.cell == _cell(w, 9, 2), 3.0)
+    var short: int = w._way_to(goal)[dog.cell]
+    _check("its next cell is the gap", w._next_on_way(dog.cell, goal), _cell(w, 10, 2))
+    _check("the gap is closed", w.place("fence", _cell(w, 10, 2)), Why.OK)
+    _check("now the way is longer", w._way_to(goal)[dog.cell] > short, true)
+    var deepest := 0.0
+    var lowest := 0.0
+    while a.scare_left <= 0.0 and w.clock < 20.0:
+        w.step()
+        deepest = maxf(deepest, _depth_in_a_piece(w, kennel, dog))
+        lowest = maxf(lowest, dog.pos.y)
+    _check("it gets there by the other gap", [a.scare_left > 0.0, lowest > 9.0, deepest], [true, true, 0.0])
+    w.sell(w.piece_at(_cell(w, 10, 2)))
+    _check("the short way is there again", w._way_to(goal)[_cell(w, 9, 2)], short)
+    a.gone = true
+    _check("and it goes home", _until(w, "the dog is at home", func() -> bool: return dog.run == Run.REST, 10.0), true)
     _done()
 
 
