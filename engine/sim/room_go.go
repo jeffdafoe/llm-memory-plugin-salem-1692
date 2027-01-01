@@ -36,6 +36,7 @@ const (
 	roomRefusedNotYours = "That room is not yours. Ask the keeper for a room."
 	roomRefusedKeeper   = "That is the keeper's own room."
 	roomRefusedStore    = "That's only stores."
+	roomRefusedTaken    = "Somebody is in there already."
 	// For a guest who holds another room here (LLM-847, roomRefusedLineFor).
 	roomRefusedNotYoursHeld = "That room is not yours."
 )
@@ -107,6 +108,7 @@ func MovePCToRoom(actorID ActorID, to string, now time.Time) Command {
 			}
 			a.RoomDriftAt = time.Time{}
 			setRoomSquare(w, a, sq)
+			clearStoreOfGhosts(w, a, now)
 			if err := ensureStoreHuddle(w, a, now); err != nil {
 				return nil, err
 			}
@@ -141,6 +143,9 @@ func roomRefusedLine(w *World, rm *Room, now time.Time) string {
 // dropped for them: they have one. The keeper's door and the stairs keep their
 // own lines.
 func roomRefusedLineFor(w *World, a *Actor, rm *Room, now time.Time) string {
+	if rm.Kind == RoomKindStore && mayEnterStore(w, a, rm) {
+		return roomRefusedTaken // they could go in, but for the other player in it
+	}
 	line := roomRefusedLine(w, rm, now)
 	if rm.Kind != RoomKindPrivate {
 		return line
