@@ -61,6 +61,8 @@ const TESTS := [
     "_test_a_tipped_pot",
     "_test_groundhog_goes_under_a_wall",
     "_test_groundhog_finds_its_place",
+    "_test_groundhog_plans_with_one_tunnel",
+    "_test_groundhog_is_not_shut_in_from_below",
     "_test_groundhog_walks_where_digging_saves_little",
     "_test_groundhog_under_the_ground_is_safe",
     "_test_groundhog_that_is_startled_stays_on_this_side",
@@ -1203,9 +1205,17 @@ func _test_raccoon_and_a_piece_that_is_sold() -> void:
         a.wish = INF
         if not _until(w, "it is at it", func() -> bool: return a.trick != Trick.NONE):
             return
+        _step_for(w, 0.5)
+        var at := a.pos
         w.sell(w.pieces[0])
+        # Another one in its place at once is not what it was after.
+        w.place(kind, _cell(w, 8, 4))
+        _step_for(w, 0.3)
+        _check("it goes on at once", [a.trick, a.prey, a.pos.x > at.x], [Trick.NONE, null, true])
         _time_out(w, a)
-        _check("it goes on with empty hands", [a.loot, a.fed, _count(w.take_events(), "stolen")], [false, true, 0])
+        var events := w.take_events()
+        _check("with empty hands", [a.loot, a.fed, _count(events, "stolen"), _count(events, "tipped")], [false, true, 0, 0])
+        _check("and the new one is as it was", [w.pieces[0].robbed, w.pieces[0].tipped], [0.0, false])
     _done()
 
 
@@ -1292,6 +1302,58 @@ func _test_groundhog_finds_its_place() -> void:
             w.place("fence", _cell(w, 20, y))
     _time_out(w, _animal(w, "groundhog", 6))
     _check("not under the last wall before the corn", _count(w.take_events(), "dig"), 0)
+    _done()
+
+
+## It has one tunnel and knows it: no way is planned with two.
+func _test_groundhog_plans_with_one_tunnel() -> void:
+    var bad := 0
+    var compared := 0
+    for s in 6:
+        var w := _watch(s)
+        var rng := RandomNumberGenerator.new()
+        rng.seed = 900 + s
+        for i in 110:
+            w.place("fence", _cell(w, rng.randi_range(1, w.cols - 2), rng.randi_range(1, w.rows - 2)))
+        # By hand: on foot all the way, or on foot to some tunnel and on foot behind it.
+        var walk := w._map(false, false)
+        for c in range(0, w.ground.size(), 3):
+            if w.ground[c] != Ground.OPEN or w.corn.has(c):
+                continue
+            var from_here := w._distances([c] as Array[int], false, w.corn)
+            var best: int = walk[c]
+            for t in w.ground.size():
+                if w.ground[t] != Ground.OPEN or w.corn.has(t) or from_here[t] >= Watch.FAR:
+                    continue
+                var steps := w._steps_from(t, false, true)
+                for i in range(0, steps.size(), 2):
+                    if steps[i + 1] > Watch.DIG_SAVES and walk[steps[i]] < Watch.FAR:
+                        best = mini(best, from_here[t] + steps[i + 1] + walk[steps[i]])
+            compared += int(best < walk[c])
+            bad += int(w._dig_map()[c] != best)
+    _check("every cell is as far as by hand", bad, 0)
+    _check("and tunnels did matter", compared > 0, true)
+    _done()
+
+
+## Under the ground it has a way on as well, and nobody takes it away.
+func _test_groundhog_is_not_shut_in_from_below() -> void:
+    var w := _watch()
+    # A pocket with one opening, beside the open field.
+    for c in [[8, 5], [9, 4], [10, 4], [9, 6], [10, 6]]:
+        w.place("fence", _cell(w, c[0], c[1]))
+    _check("the opening may be closed while nobody is there", w.may_place("fence", _cell(w, 11, 5)), Why.OK)
+    var a := _animal_at(w, "groundhog", 7, 5)
+    a.wish = INF
+    a.digs = false
+    a.next = _cell(w, 9, 5)
+    a.trick = Trick.DIG
+    a.trick_left = 0.1
+    _until(w, "it is under the ground", func() -> bool: return a.trick == Trick.UNDER)
+    _check("not where it comes up", w.may_place("fence", a.next), Why.ANIMAL)
+    _check("nor in its way out", w.may_place("fence", _cell(w, 11, 5)), Why.CLOSES)
+    _time_out(w, a)
+    _check("it gets to the corn", a.fed, true)
     _done()
 
 

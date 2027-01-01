@@ -502,6 +502,9 @@ func sell(p: Piece) -> bool:
     acorns += worth(p)
     for r in p.runners:
         _stand_up(r)
+    for a in animals:
+        if a.prey == p:
+            _stop_trick(a)
     pieces.erase(p)
     ground[p.cell] = Ground.OPEN
     _forget_maps()
@@ -698,8 +701,7 @@ func _steps_from(cell: int, jumps: bool, digs := false) -> PackedInt32Array:
                 while thick < DIG_UNDER and _is(nx + DX[k] * thick, ny + DY[k] * thick, Ground.PIECE):
                     thick += 1
                 var to := (ny + DY[k] * thick) * cols + nx + DX[k] * thick
-                # The maps are made from the corn outward, so this holds for both ends.
-                if thick > 0 and _is(nx + DX[k] * thick, ny + DY[k] * thick, Ground.OPEN) and not corn.has(to) and not corn.has(cell):
+                if thick > 0 and _is(nx + DX[k] * thick, ny + DY[k] * thick, Ground.OPEN) and not corn.has(to):
                     out.append(to)
                     out.append(DIG_SAVES + (thick + 1) * STRAIGHT)
             continue
@@ -717,15 +719,15 @@ func _is(x: int, y: int, what: Ground) -> bool:
 
 
 ## How far every cell is from the nearest of `goals`; FAR where there is no way.
-## Dijkstra with a ring of buckets: a step costs JUMP, or the longest tunnel, at the most, so
-## what is found at distance d always lands in another bucket than the one being read.
+## Dijkstra with a ring of buckets: a step costs JUMP at the most, so what is found
+## at distance d always lands in another bucket than the one being read.
 ## No way leads through a cell of `shun`.
-func _distances(goals: Array[int], jumps: bool, shun: Array[int] = [], digs := false) -> PackedInt32Array:
+func _distances(goals: Array[int], jumps: bool, shun: Array[int] = []) -> PackedInt32Array:
     var dist := PackedInt32Array()
     dist.resize(ground.size())
     dist.fill(FAR)
     var ring: Array[Array] = []
-    for i in (DIG_SAVES + (DIG_UNDER + 1) * STRAIGHT if digs else JUMP) + 1:
+    for i in JUMP + 1:
         ring.append([])
     var waiting := 0
     for c in goals:
@@ -739,7 +741,7 @@ func _distances(goals: Array[int], jumps: bool, shun: Array[int] = [], digs := f
             waiting -= 1
             if dist[c] != d:
                 continue  # a shorter way was found since
-            var steps := _steps_from(c, jumps, digs)
+            var steps := _steps_from(c, jumps)
             for i in range(0, steps.size(), 2):
                 var to := steps[i]
                 var far := d + steps[i + 1]
@@ -766,11 +768,48 @@ func _map(to_woods: bool, jumps: bool) -> PackedInt32Array:
     return _maps[i]
 
 
-## How far each cell is from the corn for a groundhog that has not dug yet.
+## How far each cell is from the corn for a groundhog that may still dig, which is once: behind
+## its tunnel it is as far as for everybody who walks. So it begins with every tunnel there could
+## be, each at its own distance, and spreads from there and from the corn.
 func _dig_map() -> PackedInt32Array:
-    if _maps[4].is_empty():
-        _maps[4] = _distances(corn, false, [], true)
-    return _maps[4]
+    if not _maps[4].is_empty():
+        return _maps[4]
+    var walk := _map(false, false)
+    var dist := PackedInt32Array()
+    dist.resize(ground.size())
+    dist.fill(FAR)
+    var found := {}  # distance -> the cells found at it
+    var waiting := 0
+    for c in ground.size():
+        if ground[c] != Ground.OPEN:
+            continue
+        if corn.has(c):
+            dist[c] = 0
+        else:
+            var steps := _steps_from(c, false, true)
+            for i in range(0, steps.size(), 2):
+                if steps[i + 1] > DIG_SAVES and walk[steps[i]] < FAR:
+                    dist[c] = mini(dist[c], walk[steps[i]] + steps[i + 1])
+        if dist[c] < FAR:
+            found.get_or_add(dist[c], []).append(c)
+            waiting += 1
+    var d := 0
+    while waiting > 0:
+        # A step costs something, so nothing is added to the list that is being read.
+        for c: int in found.get(d, []):
+            waiting -= 1
+            if dist[c] != d:
+                continue  # a shorter way was found since
+            var steps := _steps_from(c, false)
+            for i in range(0, steps.size(), 2):
+                var far := d + steps[i + 1]
+                if far < dist[steps[i]]:
+                    dist[steps[i]] = far
+                    found.get_or_add(far, []).append(steps[i])
+                    waiting += 1
+        d += 1
+    _maps[4] = dist
+    return dist
 
 
 ## The ground has changed: the maps are made anew.
@@ -950,7 +989,9 @@ func _choose_step(a: Animal) -> void:
     var best := FAR
     var cost := 0
     for i in range(0, steps.size(), 2):
-        var far := map[steps[i]] + steps[i + 1]
+        # Behind a tunnel it walks.
+        var rest := _map(false, false) if steps[i + 1] > DIG_SAVES else map
+        var far := rest[steps[i]] + steps[i + 1]
         if far < best:
             best = far
             a.next = steps[i]
@@ -1007,17 +1048,15 @@ func _play_trick(a: Animal) -> void:
     if a.trick_left > 0.0:
         return
     match a.trick:
+        # A piece that is sold ends the trick (sell), so the prey is there.
         Trick.STEAL:
-            # He may have been sold in the meantime.
-            if pieces.has(a.prey):
-                a.prey.robbed = ROBBED_TIME
-                a.loot = true
-                _tell("stolen", a.prey.pos, {"id": a.id})
+            a.prey.robbed = ROBBED_TIME
+            a.loot = true
+            _tell("stolen", a.prey.pos, {"id": a.id})
             _stop_trick(a)
         Trick.PUSH:
-            if pieces.has(a.prey):
-                a.prey.tipped = true
-                _tell("tipped", a.prey.pos, {"id": a.id, "from": a.pos})
+            a.prey.tipped = true
+            _tell("tipped", a.prey.pos, {"id": a.id, "from": a.pos})
             a.trick = Trick.PROUD
             a.trick_left = PROUD_TIME
         Trick.DIG:

@@ -175,6 +175,8 @@ func open(new_watch: Watch, new_season: String, snow_lies: bool) -> void:
 
 ## Draw it again. Whoever changes the watch while it does not play must ask for it.
 func refresh() -> void:
+    # What is built on a heap of earth takes it away for good.
+    _heaps = _heaps.filter(func(h: Dictionary) -> bool: return watch.ground[watch.cell_at(h["pos"])] == Watch.Ground.OPEN)
     queue_redraw()
 
 
@@ -654,12 +656,10 @@ func _add_animals(out: Array[Picture]) -> void:
         _add(out, Art.look(who, move, "west", _actor("a%d" % a.id, a.pos).seconds), foot - Vector2(0, _height(a)), foot.y)
 
 
-## Where a groundhog went down or came up. It is gone when something is built there.
+## Where a groundhog went down or came up.
 func _add_heaps(out: Array[Picture]) -> void:
     for h in _heaps:
         var c := watch.cell_at(h["pos"])
-        if watch.ground[c] != Watch.Ground.OPEN:
-            continue
         if watch.animals.any(func(a: Watch.Animal) -> bool: return a.trick == Watch.Trick.UP and a.cell == c):
             continue  # the heap is in its own picture
         var tint := Color(1, 1, 1, minf(1.0, (HEAP_TIME - clock + h["since"]) / HEAP_FADES))

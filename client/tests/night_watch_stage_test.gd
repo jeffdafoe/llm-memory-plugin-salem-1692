@@ -604,9 +604,28 @@ func _test_a_groundhog_goes_under() -> void:
     _play(s, 2.0)
     _check("and walks on", [_all(s, "groundhog")[0].move, _all(s, "heap").size()], ["walk", 2])
     s.watch.place("fence", _cell(s, 7, 2))
+    s.refresh()
     _check("a piece on the heap", _all(s, "heap").size(), 1)
+    s.watch.sell(s.watch.piece_at(_cell(s, 7, 2)))
+    s.refresh()
+    _check("and when that is sold, no heap", _all(s, "heap").size(), 1)
     _play(s, Stage.HEAP_TIME)
     _check("later the earth is flat again", _all(s, "heap").size(), 0)
+    s.free()
+    # It faces its tunnel, whichever way it came.
+    s = _stage()
+    for x in [5, 8]:
+        s.watch.place("fence", _cell(s, x, 4))
+    a = _one(s, "groundhog", 7, 4)
+    s._actor("a%d" % a.id, a.pos).facing = "east"
+    a.digs = false
+    a.next = _cell(s, 4, 4)
+    a.trick = Watch.Trick.DIG
+    a.trick_left = Watch.DIG_TIME
+    _play(s, 0.5)
+    _check("it digs to the west", [_all(s, "groundhog")[0].move, _all(s, "groundhog")[0].mirrored], ["dig", true])
+    _play(s, Watch.DIG_TIME - 0.5 + 3.0 / Watch.UNDER_SPEED + 0.5)
+    _check("and comes up so", [_all(s, "groundhog")[0].move, _all(s, "groundhog")[0].mirrored], ["up", true])
     s.free()
     _done()
 
