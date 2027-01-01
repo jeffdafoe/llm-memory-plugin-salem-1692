@@ -68,7 +68,7 @@ func _run_once() -> void:
             _check("%s is in TESTS" % m["name"], TESTS.has(m["name"]), true)
     for t in TESTS:
         _village()
-        call(t)
+        await call(t)
         _take_down()
     for t in TESTS:
         _check("%s ran to its end" % t, _completed.has(t), true)
@@ -354,19 +354,45 @@ func _test_lost_answers() -> void:
     _world.watch_hut.meet(HUT, "ben")
     answer.call(422)
     _check("refused: the game is away, and no word more", [_game.visible, _main._watch_hut_asked, _main._watch_hut_next], [false, "", []])
+    for banner in root.get_node("Toast").ui_panel().get_children():
+        banner.free()
     # The end of a watch got lost: it is said again while the player sits there.
     _world.watch_hut.meet(HUT, "me")
     _main._my_watch_hut = HUT
     _game.visible = true
     _game.on = false
+    _main.watch_hut_again = 0.05
+    var later := func() -> void:
+        await create_timer(0.15).timeout
     _main._post_watch_hut(HUT, "over")
     answer.call(0)
-    _main._say_watch_is_over()
+    await later.call()
     _check("said again", _main._watch_hut_asked, "over")
     answer.call(0)
     _game.on = true
-    _main._say_watch_is_over()
+    await later.call()
     _check("not in another watch", _main._watch_hut_asked, "")
+    _game.on = false
+    _main._post_watch_hut(HUT, "over")
+    answer.call(0)
+    _main._close_night_watch()
+    await later.call()
+    _check("not when the game is closed", _main._watch_hut_asked, "")
+
+    # The engine was started anew, and the word of a game that goes on does not reach it.
+    _game.on = true
+    _game.visible = true
+    _main._my_watch_hut = HUT
+    _world.watch_hut.meet(HUT, "")
+    _main._world_ready_fired = true
+    _main._settle_watch_hut()
+    answer.call(0)
+    _check("the game is still open, and nobody is told to try again", [_game.visible, _said()], [true, []])
+    await later.call()
+    _check("the hut is asked for again", _main._watch_hut_asked, "play")
+    _world.watch_hut.meet(HUT, "ben")
+    answer.call(422)
+    _check("taken meanwhile: the game is away", [_game.visible, _main._my_watch_hut], [false, ""])
     _completed["_test_lost_answers"] = true
 
 

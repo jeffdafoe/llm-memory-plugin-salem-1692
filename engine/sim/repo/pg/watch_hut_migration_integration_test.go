@@ -36,6 +36,20 @@ func TestWatchHutMigration_Integration(t *testing.T) {
 	if o == nil || !o.HasTag(sim.TagWatchHut) || o.Attributable() || o.OwnerActorID != w.VillageObjects["16230000-0000-4000-8000-0000000000c1"].OwnerActorID {
 		t.Fatalf("in the engine: %+v", o)
 	}
+	// One walks from the crib to the ladder, and round the hut.
+	grid, err := sim.NewWalkGrid(w.Terrain, w.Assets, w.VillageObjects)
+	if err != nil {
+		t.Fatal(err)
+	}
+	crib, ladder, behind := sim.GridPoint{X: -58, Y: -45}, sim.GridPoint{X: -52, Y: -47}, sim.GridPoint{X: -53, Y: -50}
+	if grid.CanWalk(-53, -48) {
+		t.Error("one walks through the hut")
+	}
+	for _, way := range [][2]sim.GridPoint{{crib, ladder}, {ladder, behind}} {
+		if path := sim.FindPath(grid, way[0], way[1]); len(path) == 0 || len(path) > 12 {
+			t.Errorf("from %v to %v: %v", way[0], way[1], path)
+		}
+	}
 	if err := SaveWorld(t.Context(), NewRepository(f.Pool), w.BuildCheckpointSnapshot()); err != nil {
 		t.Fatal(err)
 	}

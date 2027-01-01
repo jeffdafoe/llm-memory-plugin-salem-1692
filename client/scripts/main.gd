@@ -310,8 +310,8 @@ var _pc_http_outhouse: HTTPRequest = null
 var _pc_http_watch_hut: HTTPRequest = null
 var _watch_hut_asked := ""
 var _watch_hut_next := []
-## Seconds until the engine is told once more that a watch is over.
-const WATCH_HUT_AGAIN := 5.0
+## Seconds until the engine is told once more what got lost on the way. A test sets it.
+var watch_hut_again := 5.0
 ## The hut the player is up in while their game is open.
 var _my_watch_hut := ""
 ## The thing to look at closely once the walk to it ends (LLM-1563).
@@ -2302,17 +2302,22 @@ func _on_watch_hut_answer(_r: int, code: int, _h: PackedStringArray, body: Packe
         _close_night_watch()
     elif asked == "play" and code < 200 and not is_up:
         # No answer. If it got there after all, the engine's word brings the player up.
-        Toast.warning("Could not reach the village just now — try again.")
-    elif asked == "over" and (code < 200 or code >= 500) and _watch_hut_next.is_empty():
-        get_tree().create_timer(WATCH_HUT_AGAIN).timeout.connect(_say_watch_is_over)
+        if not night_watch_layer.visible:
+            Toast.warning("Could not reach the village just now — try again.")
+    if asked != "down" and (code < 200 or code >= 500) and _watch_hut_next.is_empty():
+        get_tree().create_timer(watch_hut_again).timeout.connect(_make_up_for_a_lost_answer)
     if not _watch_hut_next.is_empty():
         var next := _watch_hut_next
         _watch_hut_next = []
         _post_watch_hut(next[0], next[1])
 
-## The watch is over, and the player still sits there: the engine must know, for the fall.
-func _say_watch_is_over() -> void:
-    if _my_watch_hut != "" and _watch_hut_asked == "" and night_watch_layer.visible and not night_watch_layer.is_on():
+## An open game has its place in the hut, and of a watch that is over the engine knows, for the
+## fall. Either may have been lost on the way.
+func _make_up_for_a_lost_answer() -> void:
+    if _my_watch_hut == "" or _watch_hut_asked != "" or not night_watch_layer.visible:
+        return
+    _settle_watch_hut()
+    if _my_watch_hut != "" and _watch_hut_asked == "" and not night_watch_layer.is_on():
         _post_watch_hut(_my_watch_hut, "over")
 
 ## Put the game away for somebody who is not up there: the engine is not told.
