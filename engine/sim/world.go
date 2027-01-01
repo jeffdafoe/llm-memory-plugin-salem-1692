@@ -38,6 +38,7 @@ type WorldEnvironment struct {
 	TownChest               int             // coin the estate rate (LLM-652) has taken out of purses and not yet spent back. Durable — persisted in world_state.town_chest_coins: the coin has left the purses, so losing it on restart would destroy it.
 	TownWood                int             // bundles of firewood on the town's pile by the Meeting House (LLM-1580, town_wood.go). Durable — persisted in world_state.town_wood: the chest has paid for them.
 	TownShare               TownShare       // the town's firewood for the houses in want (LLM-1581, town_share.go). Durable — persisted in world_state.town_share.
+	WatchDay                WatchDay        // what today's night watches have paid and cost (LLM-1623, watch_pay.go). Durable — persisted in world_state.watch_day.
 	InputShortages          []InputShortage // standing input shortages the daily sweep found (LLM-656), sorted by (keeper, item). Durable — persisted in world_state.input_shortages: the peddler threshold is counted in game-days and the village restarts several times a day, so an in-memory count would rarely reach it.
 	LastWellRepairAt        time.Time       // when a broken well was last mended (damage.go), the min-gap anchor for the next well break; zero = none yet. Transient — restart-lossy by design: losing it only lets the next break come a little sooner.
 	LastBusinessRepairAt    time.Time       // the same anchor for business damage (LLM-675), kept apart so a well repair never holds off a shop break or the reverse. Transient.

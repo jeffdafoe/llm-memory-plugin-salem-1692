@@ -316,6 +316,7 @@ func _test_everything_is_on_the_screen() -> void:
         _panel._eaten_in = {3: 2, 14: 11}
         w._end(Watch.State.WON)
         _panel._on_over(true)
+        _panel.tell_outcome("The town pays for one watch a day, and you have had yours.\n3 baskets of corn are gone from the crib.")
         await _settle()
         _fits(s[0] + ", the end")
     root.get_node("OrientationGuard")._screen_held = ""
@@ -956,10 +957,16 @@ func _test_the_end() -> void:
     w.sheaves = 11
     _tick()
     _press(_at(5, 5), true)
+    var left := []
+    _panel.ended.connect(func(sheaves: int) -> void: left.append(sheaves))
+    _check("no outcome before the end", _panel.tell_outcome("too early"), false)
     w._end(Watch.State.WON)
     _panel._on_over(true)
+    _check("it says what is left", left, [11])
     _check("won", [_panel.end_card.visible, _panel.end_title.text], [true, "The corn is safe"])
     _check("what is left, and where it went", _panel.end_text.text, "Moses has 11 of his 20 sheaves.\nYou have 0 points.\nMost of it went in wave 5: 7 sheaves.")
+    var words: String = _panel.end_text.text
+    _check("what it brought comes after it", [_panel.tell_outcome("You get 7 coins."), _panel.end_text.text], [true, words + "\nYou get 7 coins."])
     _press(_at(5, 5), false)
     _tap(_at(2, 2))
     _tap_on(_panel.cards["dog"])
@@ -967,7 +974,7 @@ func _test_the_end() -> void:
     _check("no pause, no wave", [_panel.pause_button.disabled, _panel.send_button.disabled], [true, true])
     await _settle()
     _tap_on(_panel.end_close)
-    _check("shut", _panel.is_open(), false)
+    _check("shut, and nobody reads an outcome there", [_panel.is_open(), _panel.tell_outcome("too late")], [false, false])
     _panel.open()
     _hold()
     _check("one that is over is not kept", [_panel.watch() == w, _panel.end_card.visible], [false, false])

@@ -60,7 +60,7 @@ func NewEnvironmentRepo(pool Pool) *EnvironmentRepo {
 const loadWorldStateSQL = `
 SELECT phase, last_transition_at, last_rotation_at, weather, atmosphere, last_needs_tick_at,
        town_chest_coins, input_shortages, last_carter_at, omens, snow_cover_x100, sightings_since,
-       durable_log_seq, market_prices, carts, last_cider_trader_at, save_number, town_wood, town_share
+       durable_log_seq, market_prices, carts, last_cider_trader_at, save_number, town_wood, town_share, watch_day
   FROM world_state
  WHERE id = 1`
 
@@ -85,9 +85,9 @@ const upsertWorldStateSQL = `
 INSERT INTO world_state (
     id, phase, last_transition_at, last_rotation_at,
     weather, atmosphere, last_needs_tick_at, town_chest_coins, input_shortages, last_carter_at, omens,
-    snow_cover_x100, sightings_since, durable_log_seq, market_prices, carts, last_cider_trader_at, save_number, town_wood, town_share
+    snow_cover_x100, sightings_since, durable_log_seq, market_prices, carts, last_cider_trader_at, save_number, town_wood, town_share, watch_day
 ) VALUES (
-    1, $1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9, $10::jsonb, $11, $12, $13, $14::jsonb, $15::jsonb, $16, $17, $18, $19::jsonb
+    1, $1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9, $10::jsonb, $11, $12, $13, $14::jsonb, $15::jsonb, $16, $17, $18, $19::jsonb, $20::jsonb
 )
 ON CONFLICT (id) DO UPDATE SET
     phase              = EXCLUDED.phase,
@@ -108,7 +108,8 @@ ON CONFLICT (id) DO UPDATE SET
     last_cider_trader_at = EXCLUDED.last_cider_trader_at,
     save_number        = EXCLUDED.save_number,
     town_wood          = EXCLUDED.town_wood,
-    town_share         = EXCLUDED.town_share`
+    town_share         = EXCLUDED.town_share,
+    watch_day          = EXCLUDED.watch_day`
 
 // Load reads the world_state singleton + every setting row, returning
 // a fully populated (env, phase, settings) triple. Missing setting rows
@@ -155,12 +156,13 @@ func (r *EnvironmentRepo) loadWorldState(ctx context.Context) (sim.WorldEnvironm
 		saveNumber          int64
 		townWood            int
 		townShare           []byte
+		watchDay            []byte
 	)
 	err := r.pool.QueryRow(ctx, loadWorldStateSQL).Scan(
 		&phase, &lastTransitionAt, &lastRotationAt,
 		&weather, &atmosphere, &lastNeedsTickAt,
 		&townChest, &inputShortages, &lastCarterAt, &omens, &snowCoverX100, &sightingsSince,
-		&durableLogSeq, &marketPrices, &carts, &lastCiderTraderAt, &saveNumber, &townWood, &townShare,
+		&durableLogSeq, &marketPrices, &carts, &lastCiderTraderAt, &saveNumber, &townWood, &townShare, &watchDay,
 	)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -248,6 +250,16 @@ func (r *EnvironmentRepo) loadWorldState(ctx context.Context) (sim.WorldEnvironm
 			log.Printf("pg environment Load: world_state.town_share unreadable (%v); starting with none", err)
 		} else {
 			env.TownShare = share
+		}
+	}
+	// Today's night watches (LLM-1623): a jsonb object, '{}' when none. An unreadable one is
+	// logged and read as none: somebody may be paid twice that day, and the boot goes on.
+	if len(watchDay) > 0 {
+		var day sim.WatchDay
+		if err := json.Unmarshal(watchDay, &day); err != nil {
+			log.Printf("pg environment Load: world_state.watch_day unreadable (%v); starting with none", err)
+		} else {
+			env.WatchDay = day
 		}
 	}
 	// Now and LastAtmosphereRefreshAt are restart-lossy / live-clock —
@@ -1053,6 +1065,10 @@ func (r *EnvironmentRepo) SaveSnapshot(ctx context.Context, tx sim.Tx, env sim.W
 	if err != nil {
 		return fmt.Errorf("pg environment SaveSnapshot: encode town_share: %w", err)
 	}
+	watchDayJSON, err := json.Marshal(env.WatchDay)
+	if err != nil {
+		return fmt.Errorf("pg environment SaveSnapshot: encode watch_day: %w", err)
+	}
 	// Carter cooldown anchor (carter.go): zero = never, stored NULL.
 	var lastCarterArg any
 	if !env.LastCarterAt.IsZero() {
@@ -1091,6 +1107,7 @@ func (r *EnvironmentRepo) SaveSnapshot(ctx context.Context, tx sim.Tx, env sim.W
 		env.SaveNumber,        // $17 save_number (LLM-1546)
 		env.TownWood,          // $18 town_wood (LLM-1580)
 		string(shareJSON),     // $19 town_share (LLM-1581)
+		string(watchDayJSON),  // $20 watch_day (LLM-1623)
 	); err != nil {
 		return fmt.Errorf("pg environment SaveSnapshot: upsert: %w", err)
 	}
