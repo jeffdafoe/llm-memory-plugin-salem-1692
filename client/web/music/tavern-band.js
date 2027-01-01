@@ -257,12 +257,9 @@
     function arrange(plan, j, here) {
         const {tune, eighth} = plan, g = tune.group, out = [];
         const loose = chance(plan.seed, "loose" + j);
-        // Strictly in time, as the rendered tunes were: the beat comes from the accents.
-        const lean = g === 3 ? [0, 1, 2, 3] : [0, 1, 2, 3, 4];
-        const when = e => {
-            const beat = Math.floor(e / g) * g, x = e - beat, i = Math.floor(x);
-            return LEAD_IN + (beat + lean[i] + (x - i) * ((lean[i + 1] ?? g) - lean[i])) * eighth;
-        };
+        // Even eighths, as in the rendered tunes: the beat comes from the accents. Each note is
+        // then a few thousandths of a second early or late (loose, below), as a hand is.
+        const when = e => LEAD_IN + e * eighth;
         const put = (part, e, n, k, v, o = {}) => {
             const t = when(e) + (o.late || 0) + loose.near(o.loose ?? 0.006);
             out.push({part, inst: o.inst || part, t: Math.max(0, t), len: Math.max(0.05, (when(e + n) - when(e)) * (o.hold ?? 0.92)),

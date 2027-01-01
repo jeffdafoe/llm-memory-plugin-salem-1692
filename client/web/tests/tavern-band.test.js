@@ -80,6 +80,30 @@ test("a fiddle alone has a low note under the tune in every bar, a reel on both 
     for (const tune of band.TUNES) assert.ok(own[tune.name].filter(Boolean).length > 0.7 * own[tune.name].length, tune.name);
 });
 
+test("as written, a fiddle alone plays the tune's own notes and its low note, and nothing else", () => {
+    for (let seed = 1; seed <= 220; seed++) {
+        const plan = band.perform(seed, -1, {which: seed % band.TUNES.length, key: 0, ornaments: 0, changes: 0}), g = plan.tune.group;
+        plan.strains.forEach((s, j) => {
+            // The very last note is held by everyone, which is another rule.
+            const written = plan.tune.strains[s.part].notes.slice(0, s.last ? -1 : undefined);
+            const last = written[written.length - 1], place = n => (n.t - band.LEAD_IN) / plan.eighth - s.at;
+            const rest = band.arrange(plan, j, FIDDLE).notes.filter(n => place(n) < last.e + last.n - 0.5);
+            const where = `seed ${seed}, ${plan.tune.name}, strain ${s.part + 1}`;
+            for (const x of written) {
+                const i = rest.findIndex(n => n.k === x.k && Math.abs(place(n) - x.e) < 0.1);
+                assert.ok(i >= 0, `${where}: the note at ${x.e} is missing`);
+                rest.splice(i, 1);
+            }
+            assert.ok(rest.length > 0, `${where}: no low note`);
+            for (const n of rest) {
+                const e = Math.round(place(n)), rubs = written.some(x => x.e < e + g && x.e + x.n > e && [1, 11].includes((x.k - plan.tune.lowKey + 24) % 12));
+                assert.ok(Math.abs(place(n) - e) < 0.1 && e % g === 0, `${where}: a note beside the beat, at ${place(n)}`);
+                assert.ok(n.k === plan.tune.lowKey || rubs, `${where}: ${n.k} at ${e} is not the tune's low note`);
+            }
+        });
+    }
+});
+
 test("the notes that sound together on a beat agree", () => {
     // Two parts a semitone apart, which sounds wrong. Between the beats it passes by.
     let beats = 0;
