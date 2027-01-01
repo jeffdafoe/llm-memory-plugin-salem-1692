@@ -556,7 +556,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/village/pc/camp/strike", s.playerAction(s.handlePCCampStrike))
 	mux.HandleFunc("POST /api/village/pc/camp/light", s.playerAction(s.handlePCCampLight))
 	// LLM-892: the player closed a story popup.
-	mux.HandleFunc("GET /api/village/pc/look", s.playerAction(s.handlePCLook)) // LLM-1563
+	mux.HandleFunc("GET /api/village/pc/look", s.playerAction(s.handlePCLook))  // LLM-1563
+	mux.HandleFunc("POST /api/village/pc/tray", s.playerAction(s.handlePCTray)) // LLM-1702
 	mux.HandleFunc("POST /api/village/pc/story/seen", s.playerAction(s.handlePCStorySeen))
 	// LLM-1642: the list "For your attention" and the letters — see pc_attention.go. The
 	// GET is a pure snapshot read.

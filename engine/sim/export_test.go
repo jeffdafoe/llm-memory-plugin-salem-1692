@@ -835,3 +835,8 @@ func ErrandFollowUps(w *World, id ErrandID) int { return w.SummonErrands[id].Fol
 func ReadNoticeForTest(kind NoticeKind, data string) (NoticeData, error) {
 	return readNotice(kind, data)
 }
+
+// SetActorInsideForTest puts an actor into a building without a walk.
+func (w *World) SetActorInsideForTest(a *Actor, structureID StructureID) {
+	setActorInsideStructure(w, a, structureID)
+}

@@ -165,6 +165,7 @@ func TestIntegration_RecurringVisitor_EpisodicMemoryRoundTrip(t *testing.T) {
 	acq := w.RecurringVisitors["rvis-0000abcd"].Acquaintances["pc-jeff"]
 	acq.SummaryText = "Jeff bought a bundle of nails last visit and fretted over his fence line."
 	acq.LastConsolidatedAt = &consolidatedAt
+	acq.TalesTold, acq.AllTold = 3, true
 	acq.SalientFacts = []sim.SalientFact{
 		sim.NewSalientFact(now.Add(-2*time.Hour), sim.InteractionHeard, "The fence along the north field still won't hold."),
 		sim.NewSalientFact(now.Add(-1*time.Hour), sim.InteractionSpoke, "I've a fresh bundle of nails that'll do the job."),
@@ -181,6 +182,9 @@ func TestIntegration_RecurringVisitor_EpisodicMemoryRoundTrip(t *testing.T) {
 	got := rvs["rvis-0000abcd"].Acquaintances["pc-jeff"]
 	if got == nil {
 		t.Fatal("acquaintance did not round-trip")
+	}
+	if got.TalesTold != 3 || !got.AllTold {
+		t.Errorf("tales told = %d, all %v, want 3 and true", got.TalesTold, got.AllTold)
 	}
 	if got.SummaryText != acq.SummaryText {
 		t.Errorf("SummaryText = %q, want %q", got.SummaryText, acq.SummaryText)

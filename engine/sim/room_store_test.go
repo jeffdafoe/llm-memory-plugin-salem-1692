@@ -26,6 +26,7 @@ func storeWorld(t *testing.T) *World {
 	st := w.Structures[upTavern]
 	st.Rooms = append(st.Rooms, &Room{ID: storeRoom, StructureID: upTavern, Kind: RoomKindStore, Name: "store"})
 	w.Settings.TestGames = "tray:ann, night-watch:*"
+	w.Huddles, w.actorsByHuddle = map[HuddleID]*Huddle{}, map[HuddleID]map[ActorID]struct{}{}
 	for _, id := range []ActorID{"ann", "ben", "guest", "lewis"} {
 		setActorInsideStructure(w, w.Actors[id], upTavern)
 	}

@@ -278,6 +278,14 @@ func Render(p Payload, cfg RenderConfig) RenderedPrompt {
 		return false
 	}
 
+	if p.StoreGuest != nil {
+		renderStoreGuest(&ephemeral, p)
+		renderWarrants(&durable, nonStandingCueWarrants(p.Warrants), nameOf, placeNameOf, placeKeeperOf, eatHereKind, buyRedundancy, restockingShown, forageShown, quoteAbility(p), p.RenderedAt, cfg, &out, p.ItemNouns)
+		out.Text = p.Names.SeenText(durable.String())
+		out.EphemeralText = p.Names.SeenText(ephemeral.String())
+		return out
+	}
+
 	// Pay offers render as an actionable decision section (renderPayOffers)
 	// so the seller gets the ledger_id it must echo into accept_pay/
 	// decline_pay/counter_pay. Sourced from the standing ledger scan
@@ -600,6 +608,13 @@ func renderTravelerPreface(b *strings.Builder, v *TravelerSelfView) {
 	}
 	b.WriteString("You are ")
 	b.WriteString(name)
+	if v.Character != "" {
+		b.WriteString(".\n\n")
+		b.WriteString(v.Character)
+		renderTravelerMemory(b, v, "\n\n")
+		b.WriteString("\n\n")
+		return
+	}
 	if v.Archetype != "" {
 		fmt.Fprintf(b, ", %s making your way through %s", sanitizeInline(sim.WithIndefiniteArticle(v.Archetype)), v.Village)
 	}
@@ -654,13 +669,19 @@ func renderTravelerPreface(b *strings.Builder, v *TravelerSelfView) {
 	// tiered by visit count and by how recently it last saw a known player, never a
 	// raw count or date (scenes-not-stats). Only present for a repeat visit
 	// (VisitCount >= 2), so a first-time traveler never claims to have been here.
-	if v.VisitCount >= 2 {
-		fmt.Fprintf(b, " %s", returnerVisitClause(v.VisitCount, v.Village))
-		if known := renderReturnerKnownClause(v.KnownHere); known != "" {
-			fmt.Fprintf(b, " %s", known)
-		}
-	}
+	renderTravelerMemory(b, v, " ")
 	b.WriteString("\n\n")
+}
+
+// renderTravelerMemory says that he was here before and whom he knows, after before.
+func renderTravelerMemory(b *strings.Builder, v *TravelerSelfView, before string) {
+	if v.VisitCount < 2 {
+		return
+	}
+	fmt.Fprintf(b, "%s%s", before, returnerVisitClause(v.VisitCount, v.Village))
+	if known := renderReturnerKnownClause(v.KnownHere); known != "" {
+		fmt.Fprintf(b, " %s", known)
+	}
 }
 
 // returnerVisitClause tiers how many times a returner has passed through the village

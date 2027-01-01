@@ -73,6 +73,8 @@ signal floor_tapped(square: Vector2i)
 ## A tap on a door or the stairs (LLM-801): main.gd asks the engine to take the
 ## player's character through to `to` ("hall", "bedroom_2", "common").
 signal room_tapped(to: String)
+## The player has sat down at the game on the table in the store room (LLM-1702).
+signal tray_tapped
 ## A tap on the bed of the room upstairs the player's character is in
 ## (LLM-801): main.gd puts them to bed.
 signal bed_tapped
@@ -501,6 +503,9 @@ var my_room := ""
 ## decides; by this the blanket is not drawn aside for somebody it will turn away.
 var behind_blanket := false
 var _blanket: StageBlanket = null
+## In _after_walk: to the game on the table, no room of its own.
+const TRAY := "the tray"
+var _tray: Node2D = null
 ## The glow of the room's one candle (_draw_candle), null in every other room.
 var _candle_glow: Sprite2D = null
 ## Where the last tap on a door or the stairs fell (room art px): a refusal's
@@ -1664,6 +1669,8 @@ func refresh() -> void:
     if world == null or room.is_empty():
         return
     _hang_blanket()
+    if _tray != null and is_instance_valid(_tray):
+        _tray.visible = _tray_lies()
     var cast := occupants()
     var sig := JSON.stringify(cast) + "|%d" % k
     if sig == _signature:
@@ -4233,6 +4240,10 @@ func _tap(local: Vector2) -> void:
             _way_tap = art
             _walk_there_then(InteriorRooms.way_square(room, way), way)
             return
+        if _at_tray(art):
+            _way_tap = art
+            _walk_there_then(_tray_seat(), TRAY)
+            return
         if (room_name != "" or _in_own_home()) and InteriorRooms.bed_at(room, art):
             _after_walk = {}
             _way_tap = art
@@ -4370,6 +4381,9 @@ func _go_now() -> void:
     _after_walk = {}
     if to == "":
         bed_tapped.emit()
+    elif to == TRAY:
+        if _tray_lies():
+            tray_tapped.emit()
     else:
         room_tapped.emit(to)
 
@@ -4471,6 +4485,40 @@ func _draw_blanket() -> void:
     _blanket.setup(room["blanket"], cloth, light, _density())
     _anims.add_child(_blanket)
     _hang_blanket()
+
+
+## The game on the table in the store room (LLM-1702): it lies there while somebody of the
+## village is in the room, whose it is.
+func _draw_tray() -> void:
+    _tray = null
+    var sheet := _texture(str(room["tray"]["sheet"])) if room.has("tray") else null
+    if sheet == null:
+        return
+    _tray = _piece(sheet, int(room["tray"]["x"]), int(room["tray"]["y"]), int(room["tray"]["sort_y"]))
+    _people.add_child(_tray)
+    _tray.visible = _tray_lies()
+
+
+func _tray_lies() -> bool:
+    return room.has("tray") and world != null and world.placed_npcs.values().any(func(c: Variant) -> bool:
+        return is_instance_valid(c) and bool(c.get_meta("inside", false)) and str(c.get_meta("room", "")) == room_name \
+            and str(c.get_meta("inside_structure_id", "")) == structure_id and str(c.get_meta("actor_kind", "")) != "pc")
+
+
+func _at_tray(art: Vector2) -> bool:
+    return room.has("tray") and (room["tray"]["tap"] as Rect2).has_point(art) and _tray_lies()
+
+
+## Where the player sits at it: where they sit already, else the first free seat.
+func _tray_seat() -> Vector2i:
+    var held := _held_squares()
+    for seat: Vector2i in room["tray"]["seats"]:
+        if _standing_on(seat):
+            return seat
+    for seat: Vector2i in room["tray"]["seats"]:
+        if not held.has(seat):
+            return seat
+    return Vector2i(-1, -1)
 
 
 ## The room's one candle (LLM-1702): a round glow over its flame, under everyone.
@@ -4795,7 +4843,7 @@ func _way_tag(local: Vector2) -> Dictionary:
     if is_stall():
         return {}
     var art := _art_at(local)
-    var text := way_label(InteriorRooms.way_at(room, art), room_name)
+    var text := "A tray with tiles" if _at_tray(art) else way_label(InteriorRooms.way_at(room, art), room_name)
     if text == "":
         return {}
     return {"kind": "line", "text": text, "at": art}
@@ -5197,6 +5245,7 @@ func _draw_anims() -> void:
         if child.has_meta("bed"):
             _tuck_in(child)
     _draw_blanket()
+    _draw_tray()
     _draw_candle()
     _draw_open_doors()
     # The player's own room (LLM-847): a pointer on its door (LLM-855), its tip

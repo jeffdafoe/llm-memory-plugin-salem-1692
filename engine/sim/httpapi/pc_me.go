@@ -77,7 +77,10 @@ type pcMeResponse struct {
 	// TestGames are the games in test that this player may open, for which the client shows a
 	// way in (LLM-1699). By the login name, with or without a PC, and left out when there is none.
 	TestGames []string `json:"test_games,omitempty"`
-	Exists    bool     `json:"exists"`
+	// TrayInStore: the game called tray lies on the table in the store room (LLM-1702), and is
+	// no longer opened from the menu.
+	TrayInStore bool `json:"tray_in_store,omitempty"`
+	Exists      bool `json:"exists"`
 	// ActorID is the PC's actor id, surfaced so the client can recognize its
 	// own PC in WS broadcasts (npc_arrived etc., which carry actor id, not
 	// login). Empty when the PC hasn't been created yet.
@@ -279,6 +282,7 @@ func (s *Server) handlePCMe(w http.ResponseWriter, r *http.Request) {
 		CanEdit:       hasPermission(user, permResourcePlugins, permActionAdminister),
 		Admin:         publishedAdmin(snap, user.Username),
 		TestGames:     sim.TestGamesOf(snap.TestGames, user.Username),
+		TrayInStore:   snap.StoreGuestHasCome(),
 		HuddleMembers: []pcHuddleMember{},
 		Inventory:     []pcInventoryEntry{},
 		Needs:         map[string]int{},
@@ -690,11 +694,16 @@ func structureSleepingOccupants(snap *sim.Snapshot, structureID string, selfID s
 // loiter-stall roster.
 func structureConversationalOccupants(snap *sim.Snapshot, structureID string, selfID sim.ActorID, now time.Time, staleAfter time.Duration) []pcHuddleMember {
 	var out []pcHuddleMember
+	// Who is in another room is not in this talk: upstairs, or behind the blanket.
+	scope := sim.RoomID(0)
+	if self := snap.Actors[selfID]; self != nil && string(self.InsideStructureID) == structureID {
+		scope = sim.RoomScopeIn(snap.Structures, self.InsideStructureID, self.InsideRoomID)
+	}
 	for id, a := range snap.Actors {
 		if a == nil || id == selfID {
 			continue
 		}
-		if string(a.InsideStructureID) != structureID {
+		if string(a.InsideStructureID) != structureID || sim.RoomScopeIn(snap.Structures, a.InsideStructureID, a.InsideRoomID) != scope {
 			continue
 		}
 		if a.CurrentHuddleID != "" {

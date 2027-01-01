@@ -25,7 +25,8 @@ import (
 // one until somebody writes the words. So a village without texts of its own has
 // gravestones that simply do not open.
 //
-// Villagers know nothing of either: no perception reads them.
+// Villagers know nothing of either: no perception reads them, but for the group StoreGuestTexts,
+// which is the character of a guest (store_guest.go).
 
 // DefaultLanguage is the language a text is shown in, and the one that stands in
 // for a language it does not have.

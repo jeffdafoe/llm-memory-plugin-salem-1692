@@ -61,10 +61,13 @@ import "time"
 // Reads live world state; MUST run on the world goroutine.
 func tickScopeKey(w *World, a *Actor) string {
 	if a.CurrentHuddleID != "" {
-		if h, ok := w.Huddles[a.CurrentHuddleID]; ok && h.StructureID != "" {
+		if h, ok := w.Huddles[a.CurrentHuddleID]; ok && h.StructureID != "" && h.RoomID == 0 {
 			return "structure:" + string(h.StructureID)
 		}
 		return "huddle:" + string(a.CurrentHuddleID)
+	}
+	if storeRoomOf(w, a) != 0 {
+		return "" // no part in the building's conversation, and alone in there
 	}
 	if sid := conversationalScopeStructure(w, a); sid != "" {
 		return "structure:" + string(sid)

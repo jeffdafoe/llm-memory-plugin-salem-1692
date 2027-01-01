@@ -32,6 +32,7 @@ func _run_once() -> void:
     _test_drawn_aside()
     _test_a_player_goes_in()
     _test_nothing_says_it_is_a_way()
+    _test_the_tray_on_the_table()
     _test_by_candle()
     _clear_people()
     _panel.free()
@@ -173,6 +174,43 @@ func _test_nothing_says_it_is_a_way() -> void:
     _check("the fiddler's place is not", InteriorRooms.way_at(_panel.room, Vector2(12, 66)), "")
     _check("it has no tag", _panel.way_label("store", ""), "")
     _check("out of the store", _panel.way_label("common", "store"), "Back to the Tavern")
+    _panel.close()
+
+
+## The game on the table in the store: there while somebody of the village is, and played from a
+## seat at it.
+func _test_the_tray_on_the_table() -> void:
+    _clear_people()
+    var guest := _somebody("guest", "store", Vector2i(4, 4))
+    _somebody("pc", "store", Vector2i(1, 6))
+    _world.placed_npcs["pc"].set_meta("actor_kind", "pc")
+    _panel.open(_sid, "store")
+    _panel.refresh()
+    var sat := [0]
+    var walked := []
+    var on_sat := func(): sat[0] += 1
+    var on_walk := func(to: Vector2i): walked.append(to)
+    _panel.tray_tapped.connect(on_sat)
+    _panel.floor_tapped.connect(on_walk)
+    var table: Vector2 = (_panel.room["tray"]["tap"] as Rect2).get_center()
+    _check("it lies there", [_panel._tray.visible, _panel._at_tray(table)], [true, true])
+    _check("and is no larger than its picture", _panel._tray.texture.get_size(), Vector2(_panel.room["tray"]["w"], _panel.room["tray"]["h"]) * 2.0)
+    _panel._walk_there_then(_panel._tray_seat(), _panel.TRAY)
+    _check("first they walk to the seat across from him", [walked, sat[0]], [[Vector2i(6, 4)], 0])
+    _panel._go_now()
+    _check("then they sit at it", sat[0], 1)
+    _somebody("other", "store", Vector2i(6, 4))
+    _panel.refresh()
+    _check("that seat taken, the near one", _panel._tray_seat(), Vector2i(5, 5))
+    for who in ["guest", "other"]:
+        _world.placed_npcs[who].set_meta("actor_kind", "pc")
+    _panel.refresh()
+    _check("with him it is gone", [_panel._tray.visible, _panel._at_tray(table)], [false, false])
+    _panel._after_walk = {"to": _panel.TRAY}
+    _panel._go_now()
+    _check("gone while they walked: no game", sat[0], 1)
+    _panel.tray_tapped.disconnect(on_sat)
+    _panel.floor_tapped.disconnect(on_walk)
     _panel.close()
 
 

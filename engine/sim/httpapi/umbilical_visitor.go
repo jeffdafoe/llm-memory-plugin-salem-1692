@@ -77,7 +77,7 @@ func (s *Server) handleUmbilicalDepartVisitor(w http.ResponseWriter, r *http.Req
 // spawnVisitorRequest is the body of POST /api/village/umbilical/visitor/spawn
 // (LLM-790).
 type spawnVisitorRequest struct {
-	Kind string `json:"kind"` // "passer" (the default) | "buyer" | "seller"
+	Kind string `json:"kind"` // "passer" (the default) | "buyer" | "seller" | "store" (the guest of the store room)
 }
 
 type spawnVisitorResponse struct {

@@ -780,6 +780,7 @@ func run(rt runtime, stop stopSignals) error {
 	sim.RegisterAcquaintanceSubscriber(rt.World)
 	sim.RegisterVisitorReturnerSubscriber(rt.World)       // LLM-372: promote a traveler who meets a player to a durable returner + record familiarity
 	sim.RegisterRoomWalkSubscriber(rt.World)              // LLM-768: walk a stoker to the hearth (keeper back after) and a diner to a seat, inside rooms
+	sim.RegisterStoreGuest(rt.World)                      // LLM-1702: the guest of the store room goes to his seat
 	sim.RegisterSummonSubscriber(rt.World)                // ZBBS-HOME-311: advance summon errands on arrival + arrival-warrant suppression hook
 	sim.RegisterTravel(rt.World)                          // LLM-1551: a villager who walks to a sign to go to another village
 	sim.RegisterJourneys(rt.World)                        // LLM-1546: a guest who walks to the sign for his village goes home

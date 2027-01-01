@@ -1798,6 +1798,10 @@ type World struct {
 	// count; transient (never checkpointed, cleared at boot — chatter is restart-
 	// lossy by design). World-goroutine only.
 	carryoverByStructure map[StructureID]*conversationCarryover
+
+	// storeGuestSaid: what the guest of the store room said at his tray in this visit
+	// (store_guest.go). In memory only.
+	storeGuestSaid map[storeSaid]bool
 	// outdoorActors tracks every actor with InsideStructureID == "". Hot-
 	// path optimization for the arrival-encounter subscriber
 	// (handleArrivalEncounter): at 200+ actors, scanning w.Actors
@@ -3122,6 +3126,7 @@ func (w *World) buildPublishedSnapshot() *Snapshot {
 		ZoomMinRegular:                w.Settings.ZoomMinRegular,
 		NightColor:                    w.Settings.NightColor,
 		TestGames:                     w.Settings.TestGames,
+		StoreGuestKnown:               w.storeGuestKnown(),
 		SnowTier:                      SnowTierNow(w),
 		Music:                         w.music,
 

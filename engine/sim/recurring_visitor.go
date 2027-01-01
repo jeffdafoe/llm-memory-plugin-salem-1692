@@ -112,6 +112,10 @@ type RecurringAcquaintance struct {
 	SalientFacts       []SalientFact
 	SummaryText        string
 	LastConsolidatedAt *time.Time
+	// What the guest of the store room told this player at the tray (store_guest.go,
+	// LLM-1702): how many of his tales, and that there are no more.
+	TalesTold int
+	AllTold   bool
 }
 
 // Returner episodic-memory bounds (LLM-383). These are DELIBERATELY smaller than

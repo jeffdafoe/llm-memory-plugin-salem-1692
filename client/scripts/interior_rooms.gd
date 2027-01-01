@@ -596,6 +596,10 @@ const ROOMS := {
             {"x": 92, "y": 75, "w": 35, "h": 23, "sort_y": 96, "piece": "crates"},
         ],
         "candle": {"at": Vector2(89, 56), "flame": Vector2(89, 50)},
+        # A game lies on the table while somebody of the village sits at it. A tap on the table
+        # takes the player to a seat at it, the first that is free.
+        "tray": {"x": 71, "y": 51, "w": 25, "h": 15, "sort_y": 68, "sheet": "res://assets/interiors/tavern_store_tray.png",
+            "tap": Rect2(69, 47, 30, 20), "seats": [Vector2i(6, 4), Vector2i(5, 5)]},
     },
     # The player's tent (LLM-798): the Traveler's Camp interior, the bedroll
     # along the left (its front layer the sleeper's cover) and a small pack.

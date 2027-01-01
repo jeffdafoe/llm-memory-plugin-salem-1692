@@ -24,6 +24,10 @@ type Huddle struct {
 	ID          HuddleID
 	Members     map[ActorID]struct{}
 	StructureID StructureID
+	// RoomID is the store room that this conversation is in (LLM-1702), 0 for the one that
+	// everybody in the building hears. It is apart from the building's: findActiveHuddleAt
+	// does not find it. In memory only; it ends with a restart.
+	RoomID      RoomID
 	StartedAt   time.Time
 	ConcludedAt *time.Time
 

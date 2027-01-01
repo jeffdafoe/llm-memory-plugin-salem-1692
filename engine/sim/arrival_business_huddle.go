@@ -64,6 +64,10 @@ func EnsureArrivalBusinessHuddle(actorID ActorID, structureID StructureID, now t
 			if structureID == "" || conversationalScopeStructure(w, actor) != structureID {
 				return nil, nil
 			}
+			// He goes straight through to the store room (store_guest.go).
+			if IsStoreGuest(actor.ID) {
+				return nil, nil
+			}
 			// The structure's own keeper returning to post greets no one.
 			if actor.BusinessownerState != nil && actor.WorkStructureID == structureID {
 				return nil, nil
