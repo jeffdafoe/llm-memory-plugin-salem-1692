@@ -201,8 +201,16 @@ func _test_fences_join() -> void:
     s.watch._put("fence", _cell(s, s.watch.cols - 1, 7), 0)
     s.watch._put("fence", _cell(s, 0, 8), 0)
     _check("not round the edge", _all(s, "fence").map(func(p: Stage.Picture) -> String: return p.move), ["0", "0"])
+    # But along every edge of the field two that touch at a corner are joined.
+    var right := s.watch.cols - 1
+    var low := s.watch.rows - 1
+    for pair in [[0, 4, 1, 5, "se", "nw"], [right, 4, right - 1, 5, "sw", "ne"], [6, 0, 7, 1, "se", "nw"], [6, low - 1, 7, low, "se", "nw"]]:
+        s.watch.pieces.clear()
+        s.watch._put("fence", _cell(s, pair[0], pair[1]), 0)
+        s.watch._put("fence", _cell(s, pair[2], pair[3]), 0)
+        _check("at the edge %s" % [pair], [_fence_at(s, pair[0], pair[1]), _fence_at(s, pair[2], pair[3])], [pair[4], pair[5]])
     s.watch.pieces.clear()
-    s.watch._put("fence", _cell(s, s.watch.cols - 1, 6), 0)
+    s.watch._put("fence", _cell(s, right, 6), 0)
     s.watch._put("fence", _cell(s, 0, 8), 0)
     _check("nor across a corner there", _all(s, "fence").map(func(p: Stage.Picture) -> String: return p.move), ["0", "0"])
     s.free()
