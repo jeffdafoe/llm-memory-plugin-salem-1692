@@ -312,6 +312,11 @@ var _watch_hut_asked := ""
 var _watch_hut_next := []
 ## Seconds until the engine is told once more what got lost on the way. A test sets it.
 var watch_hut_again := 5.0
+## The story step of a player's first watch (LLM-1716), which is a short one, and whether the
+## player is at it.
+const FIRST_WATCH_MISSION := "useful-1"
+const NO_ROOM_FOR_IT := "This screen is too small to show you the corn. You sit there and listen, and nothing gets past you."
+var _first_watch := false
 ## The hut the player is up in while their game is open.
 var _my_watch_hut := ""
 ## The thing to look at closely once the walk to it ends (LLM-1563).
@@ -2261,7 +2266,9 @@ func _look_at(id: String) -> void:
 func _ask_to_watch(id: String) -> void:
     if camera != null and camera.modal_open:
         return
-    if not NightWatchPanelScript.playable():
+    # On a phone there is no game. The story step is not to stop a player there, so they keep
+    # that one watch without it.
+    if not NightWatchPanelScript.playable() and not _first_watch:
         Toast.notice(NightWatchPanelScript.TOO_SMALL)
         return
     var owner := str(world.placed_objects[id].get_meta("owner", ""))
@@ -2345,6 +2352,11 @@ func _settle_watch_hut() -> void:
 func _on_hut_climbed(who_id: String) -> void:
     if who_id == _pc_actor_id and _pc_actor_id != "":
         _my_watch_hut = world.watch_hut.hut_of(who_id)
+        if not NightWatchPanelScript.playable():
+            Toast.notice(NO_ROOM_FOR_IT)
+            _post_watch_hut(_my_watch_hut, "over")
+            _post_watch_hut(_my_watch_hut, "down")
+            return
         subgame_window.bring("night-watch", "The Night Watch", night_watch_layer.open)
 
 ## The player's character is no longer up there. Their game closes; a watch that goes on waits.
@@ -2504,6 +2516,10 @@ func _on_story(story: Dictionary) -> void:
         top_bar.menu.set_story(story)
     if story_panel_layer != null:
         story_panel_layer.set_story(story)
+    var mission = story.get("mission")
+    _first_watch = mission is Dictionary and str(mission.get("id", "")) == FIRST_WATCH_MISSION
+    if night_watch_layer != null:
+        night_watch_layer.watch_name = "first" if _first_watch else "short"
 
 
 ## "For your attention" (LLM-1642). Modal tier, and over the editor too.

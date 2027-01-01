@@ -47,7 +47,8 @@ func TestStoryHoursMigration_Integration(t *testing.T) {
 	const chain = "1:arrival-1>arrival-2 2:arrival-2>arrival-3 3:arrival-3>arrival-4 4:arrival-4>arrival-5 5:arrival-5>signs-1"
 	const oldWords = "No one in Salem knows who you are yet. Find one of the villagers and talk with them."
 
-	// Later migrations are undone first: LLM-1541 put {village} into the words.
+	// Later migrations are undone first: LLM-1716 put a chapter behind this one, and LLM-1541 put {village} into the words.
+	exec("down LLM-1716", readMigrationsFile(t, "LLM-1716-useful-hands_down.sql"))
 	exec("down LLM-1541", readMigrationsFile(t, "LLM-1541-village-identity_down.sql"))
 	newWords := one(wordsSQL)
 	if got := one(chainSQL); got != byHour || newWords == oldWords {

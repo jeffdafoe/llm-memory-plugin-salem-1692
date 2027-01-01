@@ -1664,6 +1664,9 @@ type World struct {
 	// outhouseVisits holds each outhouse a player is in (LLM-806, outhouse.go).
 	// Transient and lazy-allocated; a restart loses at most one stay.
 	outhouseVisits map[VillageObjectID]outhouseVisit
+	// storyBrokenTold is the broken thing each player with a beat to mend something was last
+	// told of (LLM-1716, tendStoryMending). Transient and lazy-allocated.
+	storyBrokenTold map[ActorID]VillageObjectID
 	// watchHutStays holds each watch hut a player is up in (LLM-1623, watch_hut.go).
 	// Transient and lazy-allocated.
 	watchHutStays map[VillageObjectID]watchHutStay
@@ -3260,7 +3263,7 @@ func (w *World) buildPublishedSnapshot() *Snapshot {
 			if snap.StoryViews == nil {
 				snap.StoryViews = make(map[ActorID]StoryView, len(w.StoryProgress))
 			}
-			snap.StoryViews[actorID] = BuildStoryView(w.StoryMissions, rows, actor.Standing, actor.StandingRankSeen, ranks, w.Environment.Omens.Popups[actorID]).inVillage(w.Settings.VillageName)
+			snap.StoryViews[actorID] = BuildStoryView(w.StoryMissions, rows, actor.Standing, actor.StandingRankSeen, ranks, w.Environment.Omens.Popups[actorID]).inVillage(w.Settings.VillageName).withPlaces(w)
 		}
 	}
 	return snap
