@@ -11,7 +11,7 @@ extends SceneTree
 
 const TESTS := ["_test_the_walk", "_test_the_words", "_test_not_over_another_window", "_test_not_on_a_phone",
     "_test_up_and_the_game", "_test_down", "_test_fall", "_test_the_engine_takes_them_back", "_test_another_player",
-    "_test_who_was_up_before", "_test_refused", "_test_the_engine_starts_anew", "_test_the_front"]
+    "_test_who_was_up_before", "_test_refused", "_test_lost_answers", "_test_the_engine_starts_anew", "_test_the_front"]
 const SHEET := "res://assets/structures/watch-hut.png"
 const HUT := "hut"
 const AT := Vector2(400, 400)
@@ -33,6 +33,9 @@ var _clock := 0.0
 class Game extends CanvasLayer:
     signal closed()
     var waiting := false
+    var on := true
+    func is_on() -> bool:
+        return on
     func open() -> void:
         visible = true
     func close() -> void:
@@ -271,7 +274,19 @@ func _test_the_engine_takes_them_back() -> void:
     _up()
     _me().position = Vector2(100, 100)
     _run(0.1)
-    _check("moved: let go, and left where they are", [_me().position, _world.watch_hut.holder(HUT), _me().z_index], [Vector2(100, 100), "", _world.OBJECT_Z])
+    _check("moved far off: drawn there, until the engine says that they are down", [_me().position, _game.visible, _me().z_index], [Vector2(100, 100), true, _world.OBJECT_Z])
+    _says("down")
+    _check("then the game is away", [_game.visible, _main._my_watch_hut, _world.watch_hut.holder(HUT), _me().position], [false, "", "", Vector2(100, 100)])
+    _main._pc_http_watch_hut.cancel_request() if _main._pc_http_watch_hut != null else null
+    _main._watch_hut_asked = ""
+    _me().position = HOME
+    _up()
+    _me().position = HOME + Vector2(32, 0)
+    _run(0.1)
+    _check("put a step to the side: still up there", [_me().position, _game.visible], [AT + _world.watch_hut.UP, true])
+    _says("down")
+    _run(8.0)
+    _check("and comes down to there", _me().position, HOME + Vector2(32, 0))
 
     _me().position = HOME
     _says("up")
@@ -325,6 +340,36 @@ func _test_refused() -> void:
     _completed["_test_refused"] = true
 
 
+func _test_lost_answers() -> void:
+    var answer := func(code: int) -> void:
+        _main._pc_http_watch_hut.cancel_request()
+        _main._on_watch_hut_answer(HTTPRequest.RESULT_TIMEOUT if code == 0 else HTTPRequest.RESULT_SUCCESS, code, PackedStringArray(), PackedByteArray())
+    _main._post_watch_hut(HUT, "play")
+    _up()
+    answer.call(0)
+    _check("up there before the answer was lost: the game goes on", [_game.visible, _said()], [true, []])
+    # The refusal of another watch: somebody else has the hut. Nothing more is said of it.
+    _main._post_watch_hut(HUT, "play")
+    _main._post_watch_hut(HUT, "over")
+    _world.watch_hut.meet(HUT, "ben")
+    answer.call(422)
+    _check("refused: the game is away, and no word more", [_game.visible, _main._watch_hut_asked, _main._watch_hut_next], [false, "", []])
+    # The end of a watch got lost: it is said again while the player sits there.
+    _world.watch_hut.meet(HUT, "me")
+    _main._my_watch_hut = HUT
+    _game.visible = true
+    _game.on = false
+    _main._post_watch_hut(HUT, "over")
+    answer.call(0)
+    _main._say_watch_is_over()
+    _check("said again", _main._watch_hut_asked, "over")
+    answer.call(0)
+    _game.on = true
+    _main._say_watch_is_over()
+    _check("not in another watch", _main._watch_hut_asked, "")
+    _completed["_test_lost_answers"] = true
+
+
 func _test_the_engine_starts_anew() -> void:
     _up()
     _main._watch_hut_asked = ""
@@ -335,6 +380,16 @@ func _test_the_engine_starts_anew() -> void:
     _check("the game goes on, and the hut is asked for again", [_game.visible, _main._watch_hut_asked], [true, "play"])
     _up()
     _check("up there again", _me().position, AT + _world.watch_hut.UP)
+
+    # The watch was over already: no place up there any more.
+    _main._pc_http_watch_hut.cancel_request()
+    _main._watch_hut_asked = ""
+    _game.on = false
+    _world.reset_world_state()
+    _place()
+    _person("me", HOME)
+    _main._on_world_ready()
+    _check("a watch that is over is put away", [_game.visible, _main._watch_hut_asked], [false, ""])
 
     # The page was loaded anew: no game, and the engine still has them up there.
     _game.visible = false

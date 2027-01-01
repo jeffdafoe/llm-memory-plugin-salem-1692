@@ -310,6 +310,8 @@ var _pc_http_outhouse: HTTPRequest = null
 var _pc_http_watch_hut: HTTPRequest = null
 var _watch_hut_asked := ""
 var _watch_hut_next := []
+## Seconds until the engine is told once more that a watch is over.
+const WATCH_HUT_AGAIN := 5.0
 ## The hut the player is up in while their game is open.
 var _my_watch_hut := ""
 ## The thing to look at closely once the walk to it ends (LLM-1563).
@@ -2273,6 +2275,7 @@ func _post_watch_hut(hut: String, moment: String) -> void:
     if _pc_http_watch_hut == null:
         _pc_http_watch_hut = HTTPRequest.new()
         _pc_http_watch_hut.accept_gzip = false
+        _pc_http_watch_hut.timeout = 15.0
         add_child(_pc_http_watch_hut)
         _pc_http_watch_hut.request_completed.connect(_on_watch_hut_answer)
     if _watch_hut_asked != "":
@@ -2288,16 +2291,35 @@ func _on_watch_hut_answer(_r: int, code: int, _h: PackedStringArray, body: Packe
     Auth.check_response(code)
     var asked := _watch_hut_asked
     _watch_hut_asked = ""
-    if asked == "play" and (code < 200 or code >= 300):
-        # Somebody else is up there, or the player is not at the ladder: no game.
+    var is_up: bool = world.watch_hut.hut_of(_pc_actor_id) != ""
+    if asked == "play" and code >= 400 and not is_up:
+        # Somebody else is up there, or the player is not at the ladder: no game, and nothing
+        # more to say of it.
         var parsed = JSON.parse_string(body.get_string_from_utf8())
         var why := str(parsed.get("error", "")) if parsed is Dictionary else ""
         Toast.warning(why if why != "" else "You cannot climb up just now.")
-        night_watch_layer.close()
+        _watch_hut_next = []
+        _close_night_watch()
+    elif asked == "play" and code < 200 and not is_up:
+        # No answer. If it got there after all, the engine's word brings the player up.
+        Toast.warning("Could not reach the village just now — try again.")
+    elif asked == "over" and (code < 200 or code >= 500) and _watch_hut_next.is_empty():
+        get_tree().create_timer(WATCH_HUT_AGAIN).timeout.connect(_say_watch_is_over)
     if not _watch_hut_next.is_empty():
         var next := _watch_hut_next
         _watch_hut_next = []
         _post_watch_hut(next[0], next[1])
+
+## The watch is over, and the player still sits there: the engine must know, for the fall.
+func _say_watch_is_over() -> void:
+    if _my_watch_hut != "" and _watch_hut_asked == "" and night_watch_layer.visible and not night_watch_layer.is_on():
+        _post_watch_hut(_my_watch_hut, "over")
+
+## Put the game away for somebody who is not up there: the engine is not told.
+func _close_night_watch() -> void:
+    _my_watch_hut = ""
+    subgame_window.close()
+    night_watch_layer.close()
 
 ## The engine and this page can differ on who is up in the hut, after either was started anew:
 ## a game that goes on takes its place again, and somebody with no game climbs down.
@@ -2307,8 +2329,10 @@ func _settle_watch_hut() -> void:
     var hut: String = world.watch_hut.hut_of(_pc_actor_id)
     if hut == _my_watch_hut or world.watch_hut.is_busy(_pc_actor_id):
         return
-    if _my_watch_hut != "":
+    if _my_watch_hut != "" and night_watch_layer.is_on():
         _post_watch_hut(_my_watch_hut, "play")
+    elif _my_watch_hut != "":
+        _close_night_watch()     # their watch is over, and so is their time up there
     else:
         _post_watch_hut(hut, "down")
 
@@ -2322,9 +2346,7 @@ func _on_hut_climbed(who_id: String) -> void:
 func _on_hut_left(who_id: String, fell: bool) -> void:
     if who_id != _pc_actor_id or _pc_actor_id == "":
         return
-    _my_watch_hut = ""
-    subgame_window.close()
-    night_watch_layer.close()
+    _close_night_watch()
     if fell:
         Toast.notice("You sat up there so long that you nodded off and fell out of the watch hut.")
 

@@ -7,7 +7,7 @@ extends RefCounted
 ## Somebody up there is drawn over the hut's own picture, and the hut's front over them: the
 ## roof, the near posts and the rail. That front lies in the same sheet, FRONT_ON frames on.
 
-## The player has reached the platform, or the engine says that they are no longer up.
+## The player has reached the platform, or the engine says that they are no longer up there.
 signal climbed(who_id: String)
 signal left(who_id: String, fell: bool)
 
@@ -198,6 +198,9 @@ func tick() -> void:
         _take_hold(stay, hut)
         if stay["who"] == null:
             continue     # not drawn yet
+        if stay["stage"] == IS_UP and not _holds(stay, hut):
+            _wait(id, stay, hut)
+            continue
         if not _holds(stay, hut):
             _let_go(id)
             continue
@@ -205,6 +208,18 @@ func tick() -> void:
         if _stays.has(id):
             stay["who"].z_index = _world.OBJECT_Z + 1
             _draw(id, hut)
+
+
+## The engine has moved somebody who is up there. Whether they still are is for the engine to
+## say (it does within seconds), so until then they are drawn where it has them, and up there
+## again when that is at the hut.
+func _wait(id: String, stay: Dictionary, hut: Node2D) -> void:
+    var who: Node2D = stay["who"]
+    who.z_index = _world.OBJECT_Z
+    _undraw(id)
+    if not who.has_meta("walking") and who.position.distance_to(hut.position) <= NEAR:
+        stay["home"] = who.position
+        _put_up(stay, hut)
 
 
 ## Somebody who was up there already when the village was drawn, or whose picture was made anew.

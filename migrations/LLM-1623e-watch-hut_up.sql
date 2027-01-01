@@ -1,4 +1,5 @@
--- LLM-1623: the watch hut at the head of Moses James's fields, beside his corn crib. A player
+-- LLM-1623: the watch hut at the head of Moses James's fields, behind the corner of his corn crib.
+-- It leaves room for a fence round the wheat and the carrots. A player
 -- climbs up in it to keep watch over the corn (engine/sim/watch_hut.go).
 --
 -- The art is ours: tools/structure-art/watch_hut.py packs client/assets/structures/watch-hut.png,
@@ -54,21 +55,21 @@ BEGIN
        OR NOT EXISTS (SELECT 1 FROM village_object WHERE id = crib AND x = -58 * 32 + 16 AND y = -46 * 32 + 16) THEN
         RETURN;
     END IF;
-    -- Its tiles are (-54, -47) to (-52, -46), and the ladder's foot is on (-52, -45).
+    -- Its tiles are (-54, -49) to (-52, -48), and the ladder's foot is on (-52, -47).
     SELECT count(*) INTO n FROM village_object o JOIN asset a ON a.id = o.asset_id
      WHERE o.attached_to IS NULL
        AND floor(o.x / 32) - a.footprint_left <= -52 AND floor(o.x / 32) + a.footprint_right >= -54
-       AND floor(o.y / 32) - a.footprint_top <= -45 AND floor(o.y / 32) + a.footprint_bottom >= -47;
+       AND floor(o.y / 32) - a.footprint_top <= -47 AND floor(o.y / 32) + a.footprint_bottom >= -49;
     IF n > 0 THEN
         RAISE EXCEPTION 'LLM-1623: % other thing(s) stand where the watch hut goes', n;
     END IF;
     -- snapshot_gen rides the newest, so the first checkpoint keeps the row.
     INSERT INTO village_object (id, x, y, placed_by, current_state, display_name, asset_id, owner_actor_id, entry_policy, loiter_offset_x, loiter_offset_y, tags, snapshot_gen)
-    SELECT hut, -53 * 32 + 16, -46 * 32 + 16, 'home', 'default', '', '16230000-0000-4000-8000-000000000007', owner_actor_id, 'closed', 1, 1,
+    SELECT hut, -53 * 32 + 16, -48 * 32 + 16, 'home', 'default', '', '16230000-0000-4000-8000-000000000007', owner_actor_id, 'closed', 1, 1,
            '{watch-hut}', (SELECT max(snapshot_gen) FROM village_object)
       FROM village_object WHERE id = crib;
     -- Whoever stands where it goes steps before it.
-    UPDATE actor SET current_y = -45 WHERE inside_structure_id IS NULL AND floor(current_x) BETWEEN -54 AND -52 AND floor(current_y) BETWEEN -47 AND -46;
+    UPDATE actor SET current_y = -47 WHERE inside_structure_id IS NULL AND floor(current_x) BETWEEN -54 AND -52 AND floor(current_y) BETWEEN -49 AND -48;
 END $$;
 
 COMMIT;

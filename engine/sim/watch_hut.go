@@ -74,6 +74,17 @@ func watchHutHolder(w *World, objectID VillageObjectID, now time.Time) ActorID {
 	return stay.ActorID
 }
 
+// endAbandonedWatchHutStays ends the stay of everybody who is no longer there, and tells the
+// clients. Without it they would be up there again as soon as they came back. Runs with the
+// presence sweep, every PCPresenceSweepInterval.
+func endAbandonedWatchHutStays(w *World, now time.Time) {
+	for id := range w.watchHutStays { // Go allows deleting from a map while ranging over it
+		if watchHutHolder(w, id, now) == "" {
+			leaveWatchHut(w, id, WatchHutDown, now)
+		}
+	}
+}
+
 // watchHutHolders gives every hut with somebody in it, nil when there is none.
 func watchHutHolders(w *World, now time.Time) map[VillageObjectID]ActorID {
 	var out map[VillageObjectID]ActorID

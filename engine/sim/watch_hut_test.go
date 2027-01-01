@@ -141,7 +141,22 @@ func TestWatchHut_WhoIsGoneHoldsNothing(t *testing.T) {
 			h.moved("ann up", "ann down", "ben up")
 		})
 	}
-	// Nobody waits for the hut: she is let go without a fall.
+	// Nobody waits for the hut: the sweep ends her stay, and coming back does not put her up again.
+	s := newWatchHut(t)
+	s.do(sim.PlayInWatchHut, "ann", nil)
+	sweep := func() {
+		if _, err := sim.SweepStalePCPresence(s.now).Fn(s.w); err != nil {
+			t.Fatal(err)
+		}
+	}
+	sweep()
+	s.moved("ann up")
+	s.w.Actors["ann"].Pos.X = 40
+	sweep()
+	s.w.Actors["ann"].Pos.X = 10
+	s.do(sim.PlayInWatchHut, "ben", nil)
+	s.moved("ann down", "ben up")
+	// She is let go without a fall.
 	h := newWatchHut(t)
 	h.do(sim.PlayInWatchHut, "ann", nil)
 	h.do(sim.EndWatchInHut, "ann", nil)

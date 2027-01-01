@@ -63,6 +63,14 @@ func TestNightWatchForAllMigration_Integration(t *testing.T) {
 			}
 		}
 	}
+	// Somebody was named since: the down still opens it to everybody.
+	if _, err := f.Pool.Exec(ctx, `UPDATE setting SET value = 'night-watch:ann' WHERE key = 'test_games'`); err != nil {
+		t.Fatal(err)
+	}
+	run("LLM-1623d-night-watch-for-all_down.sql")
+	if got := value(); got != "night-watch:ann, night-watch:*" {
+		t.Errorf("with a name there: %q", got)
+	}
 	// A village that never had the setting.
 	if _, err := f.Pool.Exec(ctx, `DELETE FROM setting WHERE key = 'test_games'`); err != nil {
 		t.Fatal(err)

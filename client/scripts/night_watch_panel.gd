@@ -169,7 +169,12 @@ func watch() -> Watch:
 
 ## Whether the player left a watch that has begun and can go on with it.
 func is_waiting() -> bool:
-    return not _open and watch() != null and watch().state == Watch.State.ON and watch().wave > 0
+    return not _open and is_on() and watch().wave > 0
+
+
+## Whether there is a watch that is not over.
+func is_on() -> bool:
+    return watch() != null and watch().state == Watch.State.ON
 
 
 ## Not on a phone (Jeff, 2026-12-29): a cell there is too small for a finger. Whoever makes
