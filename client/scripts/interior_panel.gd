@@ -3980,13 +3980,13 @@ func _on_npc_spoke(npc_id: String, _name: String, text: String, _kind: String, _
     say(npc_id, text)
 
 
-## A line draws eyes to its speaker (LLM-1712): of whoever heard it (its `heard` ids;
-## everyone when there are none), and of the whole room while the court sits. The speaker
-## looks at the one it is said to, else still at whoever spoke to them last.
+## A line draws eyes to its speaker (LLM-1712): of whoever heard it (its `heard` ids),
+## and of the whole room while the court sits. The speaker looks at the one it is said
+## to, else goes on looking where they did: at whoever spoke before them.
 func _draw_eyes(speaker: String, addressee: String, heard: Array) -> void:
     if is_stall() or _holder(speaker) == null:
         return
-    var all := heard.is_empty() or _magistrate() != null
+    var all := _magistrate() != null
     for entry in _hits:
         var id := str(entry["id"])
         if id != speaker and (all or heard.has(id)):
@@ -3995,7 +3995,7 @@ func _draw_eyes(speaker: String, addressee: String, heard: Array) -> void:
         _look_at(speaker, addressee)
 
 
-## The player's own character looks where the player left it.
+## The player's own character turns to no speaker: it looks as its place has it.
 func _look_at(id: String, to: String) -> void:
     if id != pc_actor_id:
         _attention[id] = {"to": to, "left": _attend_rng.randf_range(ATTEND_MIN, ATTEND_MAX)}
@@ -4007,7 +4007,8 @@ func _look_at(id: String, to: String) -> void:
 func _attend(delta: float) -> void:
     for id in _attention.keys():
         _attention[id]["left"] = float(_attention[id]["left"]) - delta
-        if float(_attention[id]["left"]) <= 0.0 or _holder(str(_attention[id]["to"])) == null:
+        # Gone too when either of them has left the room.
+        if float(_attention[id]["left"]) <= 0.0 or _holder(str(_attention[id]["to"])) == null or _holder(id) == null:
             _attention.erase(id)
     var judge := _magistrate()
     var idle := {}

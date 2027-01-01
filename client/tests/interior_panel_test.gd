@@ -7877,6 +7877,8 @@ func _test_the_court_is_faced() -> void:
     _stood("back", [5, 8])
     _stood("west", [1, 5])
     _stood("east", [9, 6])
+    _stood("pc", [3, 9])
+    _panel._attend_rng.seed = 7
     _panel.open(MEETING)
     _check("no court: as open floor has them", ["back", "west", "east"].map(_look_of), ["south", "south", "south"])
     var him := _person("court-magistrate", _farmer(), MEETING)
@@ -7896,6 +7898,7 @@ func _test_the_court_is_faced() -> void:
     _check("then one turns, the others not yet", ["back", "west", "east"].map(_look_of).count("south"), 2)
     _panel._attend(_panel.TURN_MAX)
     _check("all look at him", ["back", "west", "east"].map(_look_of), ["north", "east", "west"])
+    _check("the player's character too", _look_of("pc"), "north")
     _check("he looks at the room", _look_of("court-magistrate"), "south")
     _panel.close()
     _panel.open(MEETING)
@@ -7942,6 +7945,14 @@ func _test_eyes_go_to_the_speaker() -> void:
     _world.placed_npcs.erase("west")
     _panel.refresh()
     _check("nobody looks after one who left", _panel._attention.values().any(func(a): return a["to"] == "west"), false)
+    _spoke("east")
+    _check("they look at the one who speaks", _panel._attention.has("middle"), true)
+    var middle: Node2D = _world.placed_npcs["middle"]
+    _world.placed_npcs.erase("middle")
+    _panel.refresh()
+    _check("who leaves forgets it", _panel._attention.has("middle"), false)
+    _world.placed_npcs["middle"] = middle
+    _check("the others do not", _panel._attention.is_empty(), false)
     _panel.close()
     _check("a shut window forgets", _reopened_attention(), {})
     _panel.close()
@@ -7964,6 +7975,7 @@ func _test_who_keeps_looking_their_own_way() -> void:
     _stood("mender", [9, 5], {"source_activity_object_id": MEETING, "source_activity_kind": "repair"})
     _stood("dog", [5, 8], {"actor_kind": "decorative"})
     _stood("walker", [3, 9])
+    var all := ["sitter", "pc", "mender", "dog", "walker"]
     _panel.open(MEETING)
     _panel._mend(0.0)
     var before := {}
@@ -7972,12 +7984,18 @@ func _test_who_keeps_looking_their_own_way() -> void:
     _world.apply_npc_room_square_change({"id": "walker", "structure_id": MEETING, "square": [7, 9], "path": [[3, 9], [4, 9], [5, 9], [6, 9], [7, 9]]})
     _panel.refresh()
     _panel._mend(0.0)
-    _spoke("speaker")
+    _spoke("speaker", all)
     _panel._attend(0.0)
     _panel._attend(_panel.TURN_MAX)
     for id in before:
         _check("the %s keeps their way" % id, _anim(_panel._holder(id)), before[id])
     _check("the walker walks on", String(_anim(_panel._holder("walker"))).ends_with("_walk"), true)
+    # Drawn anew in the middle of it, and a frame of the window after.
+    _stood("late", [1, 5])
+    _panel.refresh()
+    _check("a redraw does not turn the mender to the speaker", _panel._looks.has("mender"), false)
+    _panel._process(0.01)
+    _check("who is at it again within the frame", _anim(_panel._holder("mender")), before["mender"])
     _finish_walk(_panel._holder("walker"))
     _panel._attend(0.0)
     _check("and looks at the speaker once there", _look_of("walker"), "west")
@@ -7998,6 +8016,22 @@ func _test_only_hearers_turn_outside_a_court() -> void:
     _panel._attend(0.0)
     _panel._attend(_panel.TURN_MAX)
     _check("the hearer turns, the other does not", [_look_of("hearer"), _look_of("other")], ["west", "south"])
+    _spoke("speaker")
+    _check("nobody heard it: no eyes drawn", _panel._attention.has("other"), false)
+    _panel.close()
+
+    # Someone at a chore, in its pauses too: the chore has a rule of its own (_chores).
+    _clear_people()
+    var inn := "019d98af-ac9b-7833-8e03-5a7015bb5b0c"
+    _person("hand", _salem(), inn).set_meta("room_square", [5, 4])
+    _world.placed_npcs["hand"].set_meta("room_chore", "pot")
+    _person("guest", _salem(), inn)
+    _panel.open(inn)
+    _panel._chores(0.1)
+    _spoke("guest", ["hand"], "", inn)
+    for i in 80:
+        _panel._process(0.25)
+    _check("a hand at the pot is not turned", _panel._looks.has("hand"), false)
     _panel.close()
     _done()
 
