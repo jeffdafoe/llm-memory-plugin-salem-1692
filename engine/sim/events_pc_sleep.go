@@ -13,8 +13,8 @@ import "time"
 // PCSleepStarted is emitted on a fresh PC bed-down (idle auto-bed or the
 // explicit /pc/sleep route) after SleepingUntil is stamped. An already-sleeping
 // PC is a no-op that emits nothing, so every PCSleepStarted is a real
-// transition. WakeAt is the end of the sleep window, which is set again when it
-// runs out (TendPCSleepers): it says that the player sleeps, not when they wake.
+// transition. WakeAt is the end of the sleep window, which is set again
+// before it runs out (TendPCSleepers): it says that the player sleeps, not when they wake.
 // At is the bed-down instant. Both UTC.
 type PCSleepStarted struct {
 	EventBase

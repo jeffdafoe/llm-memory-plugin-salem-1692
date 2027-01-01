@@ -789,9 +789,10 @@ func UpdateCampFires(now time.Time) Command {
 // TentRestFloor, or TentRestFloorFire when their camp fire was burning or dying
 // down when they lay down. Bed-down is read back off the sleep
 // window (executePCSleep sets SleepingUntil = bed-down + 12 h), so the answer holds
-// across a restart without a stamp of its own. After 12 h the window is set again
-// (TendPCSleepers) and the answer is taken anew; they are at their floor long
-// before that, and a higher one never raises their tiredness. The fire cannot be lit again
+// across a restart without a stamp of its own. After 11 h the window is set again
+// (TendPCSleepers) and the answer is taken anew. At the usual rate (2.4 an hour)
+// even the most tired are at their floor by then, and a higher floor never raises
+// their tiredness. The fire cannot be lit again
 // while the player sleeps, as any action wakes them first.
 func pcRestFloor(w *World, pc *Actor) int {
 	if pc == nil || pc.SleepingUntil == nil || pc.InsideStructureID == "" || pc.InsideStructureID != pc.HomeStructureID {

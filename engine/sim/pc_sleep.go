@@ -36,10 +36,15 @@ import (
 
 const (
 	// DefaultPCSleepMaxDurationHours is how far ahead SleepingUntil is set at
-	// bed-down. It does not wake anybody: TendPCSleepers sets it again when it
+	// bed-down. It does not wake anybody: TendPCSleepers sets it again before it
 	// runs out. Much of the engine reads "asleep" as SleepingUntil in the future,
 	// so a sleeper needs one.
 	DefaultPCSleepMaxDurationHours = 12
+
+	// pcSleepRenewBefore is how long before its end TendPCSleepers sets a
+	// sleeper's window again: well over the sweep's minute, so a sleeper never
+	// reads as awake between two sweeps.
+	pcSleepRenewBefore = time.Hour
 
 	// DefaultPCIdleSleepMinutes is how long a lodger PC must go without a
 	// stamped action (LastPCInputAt) before the idle-auto-bed sweep beds them.
@@ -325,9 +330,10 @@ func TouchPCInput(w *World, actorID ActorID, now time.Time) {
 //     slept (it shouldn't, under the LLM-14 invariant), wake to surface it rather
 //     than leave a sleeper inconsistent with its grant.
 //
-// Nobody else is woken: a player stays in bed until they act (LLM-1715). When
-// the 12-hour window runs out it is set again, with no event, and the recovery
-// cursor with it if the recovery sweep dropped it at the old window's end.
+// Nobody else is woken: a player stays in bed until they act (LLM-1715). In the
+// last hour of the 12-hour window it is set again, with no event. A window that
+// ran out while the engine was down is set again on the first sweep, and the
+// recovery cursor with it if the recovery sweep dropped it.
 //
 // PC-only (Kind == KindPC); NPC sleepers are handled by WakeExpiredNPCSleepers,
 // which has the shift-boundary semantics PCs lack. Run from the sleep ticker.
@@ -342,7 +348,7 @@ func TendPCSleepers(now time.Time) Command {
 				}
 				room, canSleepHere := pcCanSleepHere(w, a, now)
 				if canSleepHere && a.InsideRoomID == room {
-					if !a.SleepingUntil.After(now) {
+					if a.SleepingUntil.Sub(now) < pcSleepRenewBefore {
 						until := now.Add(DefaultPCSleepMaxDurationHours * time.Hour)
 						a.SleepingUntil = &until
 						if a.LastTirednessRecoveryAt == nil {

@@ -378,7 +378,24 @@ func TestTendPCSleepers(t *testing.T) {
 		}
 	})
 
-	t.Run("the 12-hour window runs out: it is set again, and rest goes on", func(t *testing.T) {
+	t.Run("the window is set again before it runs out", func(t *testing.T) {
+		a := lodgerPC("p", now.Add(72*time.Hour))
+		w := pcSleepWorld(a)
+		executePCSleep(w, a, 1, now)
+		end := *a.SleepingUntil
+
+		TendPCSleepers(end.Add(-2 * time.Hour)).Fn(w)
+		if !a.SleepingUntil.Equal(end) {
+			t.Errorf("2 h before the end: until %v, want %v untouched", a.SleepingUntil, end)
+		}
+		at := end.Add(-30 * time.Minute)
+		TendPCSleepers(at).Fn(w)
+		if want := at.Add(DefaultPCSleepMaxDurationHours * time.Hour); a.SleepingUntil == nil || !a.SleepingUntil.Equal(want) {
+			t.Errorf("in the last hour: until %v, want %v", a.SleepingUntil, want)
+		}
+	})
+
+	t.Run("a window that ran out while the engine was down is set again, and rest goes on", func(t *testing.T) {
 		a := lodgerPC("p", now.Add(72*time.Hour))
 		w := pcSleepWorld(a)
 		w.Settings.TirednessRecoveryPerMinuteX100 = 100 // 1 a minute
