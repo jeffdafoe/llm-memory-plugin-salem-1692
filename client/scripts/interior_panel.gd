@@ -1021,6 +1021,7 @@ func open(sid: String, in_room := "") -> void:
     if not visible or sid != structure_id or in_room != room_name:
         zoom_steps = 0
         _kegs = 0     # not what stood here last time: the engine says in a moment
+        _tapped = ""
     if sid != structure_id or in_room != room_name:
         _assigned = {}
         _assigned_hands = {}
@@ -1492,7 +1493,7 @@ func is_stall() -> bool:
 ## Whether the window reads what the keepers here have: a stall its shelf, the cider
 ## mill its rack (LLM-1561).
 func _asks_wares() -> bool:
-    return is_stall() or room.get("anims", []).any(func(anim): return anim.has("kegs_each"))
+    return is_stall() or room.has("tapped_keg") or room.get("anims", []).any(func(anim): return anim.has("kegs_each"))
 
 
 ## The player closes the window: hide it and say so (dismissed).
@@ -5359,6 +5360,7 @@ func _draw_anims() -> void:
                 spr.set_meta("sort_y", int(p.get("sort_y", 0)))
             _people.add_child(spr)
     _draw_flap()
+    _draw_tapped_keg()
     _draw_court_pieces()
     _set_for_occasion()
     _draw_seats()
@@ -5556,6 +5558,32 @@ func _keg_frame(spr: Sprite2D) -> int:
     return clampi(ceili(_kegs / float(spr.get_meta("kegs_each"))), 0, int(spr.get_meta("frames")) - 1)
 
 var _kegs := 0
+
+## The keg that cider is drawn from here (pc/stall `tapped`): "full" while there is cider,
+## "empty" when it has run out and only the stand is left, "" where none is tapped.
+func _set_tapped(tapped: String) -> void:
+    if tapped == _tapped:
+        return
+    _tapped = tapped
+    _draw_tapped_keg()
+
+
+func _draw_tapped_keg() -> void:
+    if _tapped_keg != null and is_instance_valid(_tapped_keg):
+        _tapped_keg.free()
+    _tapped_keg = null
+    var at: Dictionary = StallScenes.TAPPED_KEG if is_stall() else room.get("tapped_keg", {})
+    var sheet := _texture(InteriorRooms.TAPPED_KEG) if _tapped != "" and not at.is_empty() else null
+    if sheet == null:
+        return
+    _tapped_keg = _piece(sheet, int(at["x"]), int(at["y"]), int(at["sort_y"]))
+    _tapped_keg.name = "TappedKeg"
+    _tapped_keg.hframes = 2
+    _tapped_keg.frame = 0 if _tapped == "full" else 1
+    _people.add_child(_tapped_keg)
+
+var _tapped := ""
+var _tapped_keg: Sprite2D = null
 ## chore id -> how far its piece is, kept when the room is drawn again.
 var _worked_time := {}
 var _worked_frame := {}
@@ -5640,7 +5668,7 @@ func _draw_goods() -> void:
     var sheet := _texture(StallScenes.GOODS_SHEET)
     if sheet == null:
         return
-    for slot in StallScenes.lay_out(_wares, room):
+    for slot in StallScenes.lay_out(_wares, room, _tapped != ""):
         var cell := AtlasTexture.new()
         cell.atlas = sheet
         cell.region = StallScenes.cell_rect(int(slot["cell"]))
@@ -6468,6 +6496,7 @@ func _request_wares(fresh := false) -> void:
             _making_progress = got.get("making_progress", {})
             _last_made = got.get("last_made", {})
             _set_kegs(int(got.get("kegs", 0)))
+            _set_tapped(str(got.get("tapped", "")))
             set_wares(got.get("wares", []))
         else:
             set_wares(got)
@@ -6503,6 +6532,7 @@ func _on_wares(result: int, code: int, _headers: PackedStringArray, body: Packed
         _last_made = data["last_made"]
     if data is Dictionary:
         _set_kegs(int(data.get("kegs", 0)))
+        _set_tapped(str(data.get("tapped", "")))
     if data is Dictionary and data.get("wares", null) is Array:
         set_wares(data["wares"])
 

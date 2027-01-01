@@ -1,6 +1,7 @@
 package perception
 
 import (
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -59,6 +60,101 @@ const (
 	ciderMillID   = sim.StructureID("cider_mill")
 	ciderKeeperID = sim.ActorID("reuben")
 )
+
+// The packhorse (LLM-1713): who taps cider orders a keg at the mill and it is brought.
+func init() {
+	scene := func(name, summary string, who sim.ActorID, change func(*sim.Snapshot)) {
+		perceptionScenarios = append(perceptionScenarios, perceptionScenario{name: name, summary: summary,
+			build: func() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
+				s := kegSnapshot()
+				change(s)
+				return s, who, nil
+			}})
+	}
+	ordered := func(s *sim.Snapshot) {
+		at := s.PublishedAt.Add(-time.Minute)
+		s.PayLedger = map[sim.LedgerID]*sim.PayLedgerEntry{42: {ID: 42, State: sim.PayLedgerStateAccepted, BuyerID: "john", SellerID: ciderKeeperID, ItemKind: sim.CiderKeg, Qty: 1, Amount: 42, CartFee: 2, CreatedAt: at, ResolvedAt: at, HuddleID: "h1"}}
+		s.Orders = map[sim.OrderID]*sim.Order{42: {ID: 42, LedgerID: 42, State: sim.OrderStateReady, BuyerID: "john", SellerID: ciderKeeperID, Item: sim.CiderKeg, Qty: 1, Amount: 42, CartFee: 2,
+			ConsumerIDs: []sim.ActorID{"john"}, CreatedAt: at, ReadyBy: s.LocalDateUTC, ExpiresAt: at.Add(48 * time.Hour)}}
+	}
+	scene("tavernkeeper_low_on_cider", "LLM-1713: John Ellis alone in the Tavern with 4 mugs and no keg. His restocking names the Cider Mill for one keg.", "john", func(s *sim.Snapshot) {
+		john := s.Actors["john"]
+		john.InsideStructureID, john.CurrentHuddleID = "tavern", ""
+		s.Huddles = nil
+	})
+	scene("tavernkeeper_orders_a_keg", "LLM-1713: John at the mill with Reuben. One way to buy: a keg, brought by the packhorse, coins alone, 2 of them for it.", "john", func(*sim.Snapshot) {})
+	scene("tavernkeeper_has_a_keg_coming", "LLM-1713: his keg is paid for. He reads what brings it and where, and is not sent for another.", "john", ordered)
+	scene("tavernkeeper_has_a_keg_to_tap", "LLM-1713: the keg is there and the mugs are nearly out. '## Your trade' offers twenty mugs out of it.", "john", func(s *sim.Snapshot) {
+		john := s.Actors["john"]
+		john.InsideStructureID, john.CurrentHuddleID = "tavern", ""
+		john.Goods.Set(sim.CiderKeg, 1)
+		s.Huddles = nil
+	})
+	scene("cider_keeper_has_a_keg_ordered", "LLM-1713: Reuben has sold John a keg. He reads that the packhorse takes it, with nothing to hand over.", ciderKeeperID, ordered)
+	scene("keeper_of_both_a_packhorse_and_an_ox_cart", "LLM-1713: one yard with both. Each load is named with what brings it.", ciderKeeperID, func(s *sim.Snapshot) {
+		ordered(s)
+		s.Environment.Carts["ox-cart"] = &sim.Cart{ID: "ox-cart", Kind: sim.CartKindOx, Owner: ciderKeeperID, Facing: "west"}
+		s.ItemKinds["firewood"] = &sim.ItemKindDef{Name: "firewood", DisplayLabel: "Firewood", DisplayLabelSingular: "bundle of firewood", DisplayLabelPlural: "bundles of firewood", Category: sim.ItemCategoryMaterial, Capabilities: []string{"portable"}, CarryMax: 5}
+		s.Actors[ciderKeeperID].Goods.Set("firewood", 20)
+		wood := *s.Orders[42]
+		wood.ID, wood.LedgerID, wood.Item, wood.Qty, wood.Amount = 43, 43, "firewood", 10, 8
+		s.Orders[43] = &wood
+	})
+	scene("cider_keepers_daughter_leads_the_packhorse", "LLM-1713: Jerusha has set down the Tavern's keg. She reads what comes next, of a horse and cider and not of a cart and wood.", "jerusha", func(s *sim.Snapshot) {
+		s.Actors["jerusha"].CartRound = &sim.CartRoundView{Pack: true, Brought: "1 keg of cider at the Tavern", Next: []string{"the Inn"}}
+	})
+}
+
+// kegSnapshot is the mill at 10:00 with its packhorse, and John Ellis in it, who taps cider at
+// the Tavern and is down to 4 mugs.
+func kegSnapshot() *sim.Snapshot {
+	s := ciderSnapshot(map[sim.ItemKind]int{"cider": 14, "cider_keg": 28, "apples": 12}, true)
+	s.LocalDateUTC = time.Date(2026, 12, 28, 0, 0, 0, 0, time.UTC)
+	s.Environment.Carts = map[sim.CartID]*sim.Cart{"packhorse": {ID: "packhorse", Kind: sim.CartKindPack, Owner: ciderKeeperID, Facing: "west", Home: &sim.CartStand{Facing: "west"}}}
+	s.ItemKinds[sim.CiderKeg].CarryMax = 1
+	john := s.Actors["lewis"]
+	delete(s.Actors, "lewis")
+	s.Actors["john"] = john
+	john.DisplayName, john.Role, john.WorkStructureID, john.Coins = "John Ellis", "tavernkeeper", "tavern", 208
+	john.Goods = sim.GoodsOf(map[sim.ItemKind]int{"cider": 4})
+	john.RestockPolicy = &sim.RestockPolicy{Restock: []sim.RestockEntry{{Item: "cider", Source: sim.RestockSourceProduce, Max: 25}, {Item: sim.CiderKeg, Source: sim.RestockSourceBuy, Max: 1}}}
+	john.Acquaintances = map[string]sim.Acquaintance{"Reuben Winslade": {}}
+	s.Actors[ciderKeeperID].Acquaintances = map[string]sim.Acquaintance{"John Ellis": {}}
+	s.Structures["tavern"] = plainStructure("tavern", "Tavern")
+	s.VillageObjects["tavern"] = &sim.VillageObject{ID: "tavern", Pos: sim.WorldPos{X: 1640, Y: 640}, Tags: []string{sim.TagBusiness}, OwnerActorID: "john"}
+	s.Huddles = map[sim.HuddleID]*sim.Huddle{"h1": {ID: "h1", Members: map[sim.ActorID]struct{}{ciderKeeperID: {}, "john": {}}, StartedAt: s.PublishedAt.Add(-5 * time.Minute)}}
+	s.Actors["jerusha"] = &sim.ActorSnapshot{Kind: sim.KindNPCStateful, DisplayName: "Jerusha Winslade", State: sim.StateIdle, Needs: map[sim.NeedKey]int{}, Coins: 6}
+	return s
+}
+
+func TestGoldensKegs(t *testing.T) {
+	for name, tc := range map[string]struct{ says, never []string }{
+		"tavernkeeper_low_on_cider":                  {[]string{"## Restocking", "Cider Mill", "room for 1 more at the most"}, []string{"ox cart"}},
+		"tavernkeeper_orders_a_keg":                  {[]string{"To have it brought to your business by the packhorse", "a qty of 1, and coins alone (amount), 2 of them for the packhorse"}, []string{"ox cart", "carry it off yourself", "You carry all you can"}},
+		"tavernkeeper_has_a_keg_coming":              {[]string{"the packhorse brings it to the Tavern"}, []string{"## Restocking", "ox cart", "at 4 in the afternoon"}},
+		"tavernkeeper_has_a_keg_to_tap":              {[]string{"## Your trade"}, []string{"## Restocking"}},
+		"cider_keeper_has_a_keg_ordered":             {[]string{"## The packhorse", "1 keg of cider for John Ellis, paid for: the packhorse takes it to the Tavern"}, []string{"ox cart", "## Orders to deliver"}},
+		"keeper_of_both_a_packhorse_and_an_ox_cart":  {[]string{"## The ox cart\n- 10 bundles of firewood for John Ellis, paid for: the cart takes it", "- 1 keg of cider for John Ellis, paid for: the packhorse takes it"}, nil},
+		"cider_keepers_daughter_leads_the_packhorse": {[]string{"## Your round with the packhorse", "You have just set down 1 keg of cider at the Tavern. The rest is for the Inn, and then you bring the horse home."}, []string{"oxen", "cart", "wood"}},
+	} {
+		i := slices.IndexFunc(perceptionScenarios, func(sc perceptionScenario) bool { return sc.name == name })
+		if i < 0 {
+			t.Errorf("no scenario %s", name)
+			continue
+		}
+		page := renderScenario(perceptionScenarios[i])
+		for _, want := range tc.says {
+			if !strings.Contains(page, want) {
+				t.Errorf("%s does not say %q:\n%s", name, want, page)
+			}
+		}
+		for _, no := range tc.never {
+			if strings.Contains(page, no) {
+				t.Errorf("%s says %q:\n%s", name, no, page)
+			}
+		}
+	}
+}
 
 // ciderSnapshot is the village at 10:00 with live pricing: Reuben Winslade at the mill
 // with inv, Prudence Ward at her shop with apples, Hannah Boggs at the Inn, and, when

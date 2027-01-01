@@ -226,7 +226,7 @@ func firstActionableLowEntry(a *Actor, w *World, pct int, now time.Time, conserv
 				continue
 			}
 			// What the ox cart is still to bring counts as here, as in the cue (LLM-1578).
-			if RestockReorderThresholdMet(OwnedQty(w, a, e.Item)+loads.OnOrder(a.ID, e.Item), e.Cap(), pct, floors[e.Item]) && actorHasBuyPath(w, a, e.Item, now) {
+			if RestockDue(policy, e, func(k ItemKind) int { return OwnedQty(w, a, k) }, loads.OnOrder(a.ID, e.Item), pct, floors[e.Item]) && actorHasBuyPath(w, a, e.Item, now) {
 				return e, RestockSourceBuy, true
 			}
 		}

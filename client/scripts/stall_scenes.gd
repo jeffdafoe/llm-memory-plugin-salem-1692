@@ -115,6 +115,9 @@ const SPOTS := [
 ## side door's (LLM-1164).
 const FLOOR_SLOTS := [2, 18, 34, 76, 92]
 const FLOOR_Y := 62
+## The tapped keg of cider (LLM-1713) of a stall that draws from one: it takes the last
+## place on the floor, and the mugs are not shown a second time among the goods.
+const TAPPED_KEG := {"x": 91, "y": 42, "sort_y": FLOOR_Y}
 const COUNTER_SLOTS := [4, 20, 36, 76, 92, 108]
 const COUNTER_Y := 76
 ## The second of a few sits this far right and down of the first.
@@ -262,8 +265,11 @@ static func stall_at(world: Node, assets: Dictionary, tile: Vector2i) -> String:
 ## given); the rest lie on its counter slots — piles past the floor first, as
 ## a few — two of a good for a few, one for one. Goods past the last slot are
 ## not drawn. A scene without slots takes the plain stall's.
-static func lay_out(wares: Array, scene: Dictionary = {}) -> Array:
+static func lay_out(wares: Array, scene: Dictionary = {}, tapped := false) -> Array:
     var floor_slots: Array = scene.get("floor_slots", FLOOR_SLOTS)
+    if tapped:
+        floor_slots = floor_slots.slice(0, -1)
+        wares = wares.filter(func(w): return str(w.get("item", "")) != "cider")
     var counter_slots: Array = scene.get("counter_slots", COUNTER_SLOTS)
     var piles: Array = []
     var loose: Array = []

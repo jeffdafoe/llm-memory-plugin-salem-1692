@@ -23,6 +23,7 @@ func _run_once() -> void:
     _panel.pc_actor_id = "pc"
     _test_the_sheets()
     _test_the_press_is_worked()
+    _test_the_tapped_keg()
     _clear_people()
     _panel.free()
     _world.free()
@@ -113,3 +114,30 @@ func _test_the_press_is_worked() -> void:
     for i in 30:
         _panel._process(0.1)
     _check("and stays so", press.frame, stood)
+
+
+## The tapped keg (LLM-1713): where one is drawn from, full and run out, in a room and at a
+## stall, and never at a place that the engine does not name one for.
+func _test_the_tapped_keg() -> void:
+    var art: Texture2D = load(InteriorRooms.TAPPED_KEG)
+    _check("two pictures side by side", [art.get_width() % 2, art.get_width() / 2 <= 64], [0, true])
+    for sid in ["019dbcd2-c0b1-7bf9-98c2-0610cfb7f5e9", "019d98af-ac9b-7833-8e03-5a7015bb5b0c"]:
+        var entry: Dictionary = InteriorRooms.ROOMS[sid]
+        var at: Dictionary = entry["tapped_keg"]
+        var size: Vector2i = entry["size"]
+        var foot := Vector2i(int(at["x"]) + art.get_width() / 4, int(at["y"]) + art.get_height() / 2)
+        _check("%s: the keg is inside the room" % entry["title"], Rect2i(Vector2i.ZERO, size).has_point(foot), true)
+        for state in ["", "full", "empty", ""]:
+            _panel.wares_hook = func(_s: String) -> Dictionary: return {"wares": [], "tapped": state}
+            _panel.open(sid)
+            _panel._request_wares(true)
+            var keg: Sprite2D = _panel._tapped_keg
+            _check("%s, %s" % [entry["title"], state], -1 if keg == null else keg.frame, {"": -1, "full": 0, "empty": 1}[state])
+    _panel.wares_hook = Callable()
+    var wares := [{"item": "cider", "stock": "plenty"}, {"item": "flour", "stock": "plenty"}, {"item": "bread", "stock": "few"}]
+    var goods := func(slots: Array) -> Array: return slots.map(func(s): return s["item"])
+    _check("a stall without one shows its mugs", goods.call(StallScenes.lay_out(wares)), ["cider", "flour", "bread"])
+    _check("with one the keg stands for them", goods.call(StallScenes.lay_out(wares, {}, true)), ["flour", "bread"])
+    var many := range(6).map(func(_i): return {"item": "flour", "stock": "plenty"})
+    var last: int = StallScenes.FLOOR_SLOTS[-1]
+    _check("and nothing else stands in its place", StallScenes.lay_out(many, {}, true).any(func(s): return s["at"].x == last and s["at"].y < StallScenes.COUNTER_Y - StallScenes.CELL.y), false)

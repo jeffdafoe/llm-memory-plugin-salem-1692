@@ -804,6 +804,8 @@ type Payload struct {
 	// LoadsToHouse has those of them that the ox cart would bring to the subject's house, and not
 	// to a business (LLM-1581).
 	LoadsToHouse map[sim.QuoteID]bool
+	// QuoteCarriers is what brings those that are brought (LLM-1713).
+	QuoteCarriers map[sim.QuoteID]sim.Carrier
 
 	// QuoteShorts says, for each lot whose price the subject cannot pay, what is still open
 	// to them (LLM-1598). A lot that they can pay for has no entry.
@@ -1228,6 +1230,7 @@ type OrderView struct {
 	// seller hands nothing over: his side is in CartLoads.
 	ByCart bool
 	CartTo string
+	CartBy sim.Carrier
 	// ServiceWork (LLM-1092) is set on the buyer side for an order for one of
 	// the wright's services: the work he is to do ("mend the Blacksmith"). The
 	// line then says he will come and do it, and that any balance comes out of
@@ -1394,6 +1397,7 @@ type ResolvedOfferView struct {
 	// brings it to CartTo.
 	ByCart bool
 	CartTo string
+	CartBy sim.Carrier
 	// BalanceDue is what the buyer still owes on that undelivered order when they
 	// paid only a deposit; 0 otherwise (LLM-1124).
 	BalanceDue int

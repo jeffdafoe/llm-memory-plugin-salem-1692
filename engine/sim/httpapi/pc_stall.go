@@ -52,6 +52,9 @@ type pcStallResponse struct {
 	// Kegs is how many kegs of cider stand there (sim.KegsKept, LLM-1561): the rack in
 	// the cider mill's room shows them.
 	Kegs int `json:"kegs"`
+	// Tapped is the keg that cider is drawn from there (sim.TappedKeg, LLM-1713): "full",
+	// "empty", or "" where none is tapped.
+	Tapped string `json:"tapped"`
 }
 
 // stallStockTier maps a spare count (>= 1) to its shelf tier.
@@ -79,7 +82,7 @@ func (s *Server) handlePCStall(w http.ResponseWriter, r *http.Request) {
 	}
 	resp := pcStallResponse{StructureID: string(structureID), Wares: []pcStallWareDTO{}, Making: []string{},
 		MakingProgress: map[string]float64{}, LastMade: map[string]int64{},
-		Kegs: sim.KegsKept(snap, structureID)}
+		Kegs: sim.KegsKept(snap, structureID), Tapped: sim.TappedKeg(snap, structureID)}
 	for _, kind := range sim.StallMaking(snap, structureID) {
 		resp.Making = append(resp.Making, string(kind))
 	}

@@ -597,15 +597,15 @@ func TestCartRoundDriver(t *testing.T) {
 		return &c
 	}
 	abel.WorkStructureID = "mill"
-	if got := cartRoundDriver(w, own("abel")); got == nil || got.ID != "enos" {
+	if got := cartRoundDriver(w, own("abel"), time.Now().UTC()); got == nil || got.ID != "enos" {
 		t.Errorf("Abel's cart is driven by %+v", got)
 	}
 	abel.WorkStructureID = "inn"
 	delete(w.Actors, "enos")
-	if got := cartRoundDriver(w, own("jotham")); got == nil || got.ID != "jotham" {
+	if got := cartRoundDriver(w, own("jotham"), time.Now().UTC()); got == nil || got.ID != "jotham" {
 		t.Errorf("with no hand it is driven by %+v", got)
 	}
-	if got := cartRoundDriver(w, own("nobody")); got != nil {
+	if got := cartRoundDriver(w, own("nobody"), time.Now().UTC()); got != nil {
 		t.Errorf("a cart that is nobody's is driven by %+v", got)
 	}
 }

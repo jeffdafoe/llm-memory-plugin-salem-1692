@@ -71,6 +71,10 @@ const FLAP_FRAMES := 3
 const COURT_DOOR_FRAMES := 3
 const NEAR_DOOR_FRAME := Vector2i(32, 24)
 
+## The tapped keg that a place shows which draws cider from one (LLM-1713,
+## tools/interior-art/tapped_keg.py), two frames: with the keg, and the empty stand. Where
+## it stands is a room's `tapped_keg`, room px, and StallScenes.TAPPED_KEG at a stall.
+const TAPPED_KEG := "res://assets/interiors/tapped_keg.png"
 ## Where the cider press's bar is on each frame of its pressing, room px from the first
 ## (tools/interior-art/cider_mill.py; its --check holds this).
 const CIDER_PRESS_HOLD := [Vector2(0.0, 0.0), Vector2(0.0, 0.5), Vector2(-1.0, 2.0), Vector2(-2.0, 4.0), Vector2(-4.0, 5.5), Vector2(-5.5, 6.5), Vector2(-6.0, 7.0), Vector2(-3.0, 5.0), Vector2(-1.0, 2.5), Vector2(0.0, 1.0), Vector2(0.0, 1.0), Vector2(-0.5, 2.0), Vector2(-1.5, 4.0), Vector2(-3.0, 5.5), Vector2(-5.0, 7.0), Vector2(-6.0, 8.0), Vector2(-4.0, 7.0), Vector2(-1.5, 5.0), Vector2(0.0, 2.5), Vector2(0.0, 2.0), Vector2(0.0, 2.5), Vector2(-1.0, 4.0), Vector2(-2.0, 6.0), Vector2(-4.0, 7.5), Vector2(-5.5, 8.5), Vector2(-6.0, 9.0), Vector2(-3.0, 7.0), Vector2(-1.0, 4.5), Vector2(0.0, 3.0), Vector2(0.0, 3.0), Vector2(-0.5, 4.0), Vector2(-1.5, 6.0), Vector2(-3.0, 7.5), Vector2(-5.0, 9.0), Vector2(-6.0, 10.0), Vector2(-4.0, 9.0), Vector2(-1.5, 6.5), Vector2(0.0, 4.5), Vector2(0.0, 4.0), Vector2(0.0, 4.5), Vector2(-1.0, 6.0), Vector2(-2.0, 7.5), Vector2(-4.0, 9.5), Vector2(-5.5, 10.5), Vector2(-6.0, 11.0), Vector2(-3.0, 9.0), Vector2(-1.0, 6.5), Vector2(0.0, 5.0)]
@@ -105,6 +109,8 @@ const ROOMS := {
         # drawn over the gap the bar leaves at the wall.
         "flap_sheet": "res://assets/interiors/tavern_flap.png",
         "flap": {"x": 268, "y": 64, "sort_y": 99},
+        # The tapped keg of cider (LLM-1713, TAPPED_KEG), on the corner of the bar.
+        "tapped_keg": {"x": 240, "y": 40, "sort_y": 78},
         "flap_square": Vector2i(17, 6),
         # Where feet go on these squares, in place of their middles: the
         # keeper's own place, and through the gap clear of the lifted leaf.
@@ -167,6 +173,8 @@ const ROOMS := {
         # The keeper's way out along the back of the desk: level with their
         # place, where the square's middle is inside the desk.
         "feet": {Vector2i(3, 4): Vector2(60, 66)},
+        # The tapped keg of cider (LLM-1713), on the far end of the guests' table.
+        "tapped_keg": {"x": 101, "y": 58, "sort_y": 103},
         "pieces": [
             # The desk; the keeper stands behind it.
             {"x": 20, "y": 54, "w": 48, "h": 36, "sort_y": 89, "piece": "desk"},

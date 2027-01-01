@@ -104,10 +104,13 @@ func yardOf(w *World, c *Cart) StructureID {
 
 // cartRoundDriver picks who goes: a hand of the yard, and its owner only when there is
 // none.
-func cartRoundDriver(w *World, c *Cart) *Actor {
+func cartRoundDriver(w *World, c *Cart, now time.Time) *Actor {
 	yard := yardOf(w, c)
 	if yard == "" {
 		return nil
+	}
+	if c.Kind == CartKindPack {
+		return packhorseLeader(w, c, now)
 	}
 	var best *Actor
 	for _, a := range w.Actors {
@@ -119,6 +122,47 @@ func cartRoundDriver(w *World, c *Cart) *Actor {
 		best = w.Actors[c.Owner]
 	}
 	return best
+}
+
+// ofTheHouse reports whether somebody lives in the owner's house.
+func ofTheHouse(owner, a *Actor) bool {
+	return owner.HomeStructureID != "" && owner.HomeStructureID == a.HomeStructureID
+}
+
+// packhorseLeader picks who leads the packhorse: somebody of the owner's house without a
+// workplace of their own who is free now, so that the owner stays at his work, else a hand of
+// the mill, else the owner.
+func packhorseLeader(w *World, c *Cart, now time.Time) *Actor {
+	owner := w.Actors[c.Owner]
+	best, rank := owner, 2
+	for _, a := range w.Actors {
+		if a.ID == c.Owner || !freeForRound(w, a, now) {
+			continue
+		}
+		of := 2
+		switch {
+		case a.WorkStructureID == "" && ofTheHouse(owner, a):
+			of = 0
+		case a.WorkStructureID == owner.WorkStructureID:
+			of = 1
+		}
+		if of < rank || of == rank && of < 2 && a.ID < best.ID {
+			best, rank = a, of
+		}
+	}
+	return best
+}
+
+// packhorseTakes is how many of these orders, oldest first, hang on the horse at once. Never
+// none: no order is for more than it carries (Loads.Judge).
+func packhorseTakes(loads []*Order) int {
+	kegs := 0
+	for i, o := range loads {
+		if kegs += o.Qty; kegs > packhorseKegs {
+			return max(i, 1)
+		}
+	}
+	return len(loads)
 }
 
 // freeForRound reports whether a man can be sent now. One who is asleep, at a job or in
@@ -148,7 +192,7 @@ func cartLoads(w *World, c *Cart, onRound bool) []*Order {
 		return nil
 	}
 	for _, o := range w.Orders {
-		if o == nil || o.State != OrderStateReady || o.CartFee == 0 || o.GoodsReadyAt == nil {
+		if o == nil || o.State != OrderStateReady || o.CartFee == 0 || o.GoodsReadyAt == nil || CarrierOf(o.Item).Kind != c.Kind {
 			continue
 		}
 		seller, buyer := w.Actors[o.SellerID], w.Actors[o.BuyerID]
@@ -158,7 +202,7 @@ func cartLoads(w *World, c *Cart, onRound bool) []*Order {
 		if place, _ := loads.BoundFor(o); buyer == nil || w.VillageObjects[VillageObjectID(place)] == nil {
 			continue
 		}
-		if onRound && o.GoodsReadyAt.After(c.SetOut) {
+		if onRound && (o.GoodsReadyAt.After(c.SetOut) || c.Kind == CartKindPack && !slices.Contains(c.Aboard, o.ID)) {
 			continue
 		}
 		out = append(out, o)
@@ -178,17 +222,17 @@ func cartLoadIsOut(w *World, id OrderID, now time.Time) bool {
 	return false
 }
 
-// yardCarts lists the carts that go on rounds, one for each yard: with two, both would set
+// yardCarts lists the carts that go on rounds, one of a kind for each yard: with two, both would set
 // out with the same loads. One that is out stays the yard's until it is home, whatever is
 // put beside it meanwhile.
 func yardCarts(w *World) []*Cart {
 	var out []*Cart
 	for _, c := range cartsInOrder(w) {
 		yard := yardOf(w, c)
-		if c.Home == nil || c.Kind != CartKindOx || yard == "" {
+		if c.Home == nil || c.Kind != CartKindOx && c.Kind != CartKindPack || yard == "" {
 			continue
 		}
-		i := slices.IndexFunc(out, func(other *Cart) bool { return yardOf(w, other) == yard })
+		i := slices.IndexFunc(out, func(other *Cart) bool { return yardOf(w, other) == yard && other.Kind == c.Kind })
 		switch {
 		case i < 0:
 			out = append(out, c)
@@ -227,9 +271,11 @@ func cartStops(w *World, c *Cart, onRound bool) []VillageObjectID {
 
 // loadShown is what is seen on the cart with these loads and this much of the town's wood.
 func loadShown(loads []*Order, townWood int) CartLoad {
-	wood, boards := townWood, 0
+	wood, boards, kegs := townWood, 0, 0
 	for _, o := range loads {
-		if o.Item == BoardItemKind {
+		if o.Item == CiderKeg {
+			kegs += o.Qty
+		} else if o.Item == BoardItemKind {
 			boards += o.Qty
 		} else {
 			wood += o.Qty
@@ -249,6 +295,9 @@ func loadShown(loads []*Order, townWood int) CartLoad {
 		shown["boards"] = 2
 	case boards > 0:
 		shown["boards"] = 1
+	}
+	if kegs > 0 {
+		shown["keg"] = min(kegs, packhorseKegs)
 	}
 	return shown
 }
@@ -287,6 +336,11 @@ func roundDue(w *World, c *Cart, now time.Time) bool {
 	dusk := 19 * 60
 	if _, minute, ok := worldDawnDuskMinutes(w); ok {
 		dusk = minute
+	}
+	if c.Kind == CartKindPack {
+		minute := localMinuteOfDay(w, now)
+		return minute >= PackhorseMinute && minute < dusk-packhorseLastBefore && w.Phase != PhaseNight &&
+			strings.TrimSpace(w.Environment.Weather) != WeatherStorm && !now.Before(c.SetOut.Add(packhorseRests))
 	}
 	today, last := now.In(loc), c.SetOut.In(loc)
 	return localMinuteOfDay(w, now) >= CartRoundMinute && localMinuteOfDay(w, now) < dusk && w.Phase != PhaseNight &&
@@ -331,6 +385,7 @@ func tendCartRound(w *World, id CartID, now time.Time) {
 	if r == nil {
 		if r = beginCartRound(w, c, now); r == nil {
 			// In the yard at night only the cart stands there.
+			// A packhorse is led in for the night.
 			if alone := c.atHome() && !c.Out && c.Driver == "" && w.Phase == PhaseNight; alone != c.Unhitched {
 				changed := *c
 				changed.Unhitched = alone
@@ -392,6 +447,13 @@ func tendCartRound(w *World, id CartID, now time.Time) {
 			endCartRound(w, id, now)
 			return
 		}
+		laden.Aboard = nil
+		if c.Kind == CartKindPack {
+			loads = loads[:packhorseTakes(loads)]
+			for _, o := range loads {
+				laden.Aboard = append(laden.Aboard, o.ID)
+			}
+		}
 		r.loaded, r.looked, r.until = true, true, now.Add(cartRoundLoads)
 		laden.SetOut, laden.Out, laden.Load = now, true, loadShown(loads, laden.TownsWood())
 		setCart(w, id, &laden, now)
@@ -413,7 +475,7 @@ func beginCartRound(w *World, c *Cart, now time.Time) *cartRound {
 	if c.Driver != "" || now.Before(w.cartRoundRests[c.ID]) || idle && !roundDue(w, c, now) {
 		return nil
 	}
-	a := cartRoundDriver(w, c)
+	a := cartRoundDriver(w, c, now)
 	if !freeForRound(w, a, now) {
 		return nil
 	}
@@ -437,7 +499,7 @@ func beginCartRound(w *World, c *Cart, now time.Time) *cartRound {
 func endCartRound(w *World, id CartID, now time.Time) {
 	delete(w.cartRounds, id)
 	c := *w.Environment.Carts[id]
-	c.Load, c.Out = nil, false
+	c.Load, c.Out, c.Aboard = nil, false, nil
 	if n := c.TownsWood(); n > 0 {
 		c.Load = loadShown(nil, n)
 	}
@@ -578,10 +640,11 @@ func handOverCartLoad(w *World, o *Order, buyer, driver *Actor, now time.Time) e
 	}
 	// Closed before anything is said about it, as in handOverOrder.
 	o.broughtBy = driver.ID
+	by := CarrierOf(o.Item)
 	finalizeOrderTerminal(w, o, OrderStateDelivered, now)
 	change := CartLoadBroughtChange{
 		Role: OrderRoleBuyer, DriverName: driver.DisplayName, SellerName: seller.DisplayName, BuyerName: buyer.DisplayName,
-		Goods: countGood(w.ItemKinds, o.Item, o.Qty), Place: WithDefiniteArticle(structureLabel(w, place)), Coins: o.Amount - o.CartFee, ToHouse: toHouse,
+		Goods: countGood(w.ItemKinds, o.Item, o.Qty), Place: WithDefiniteArticle(structureLabel(w, place)), Coins: o.Amount - o.CartFee, ToHouse: toHouse, Carrier: by.Name,
 	}
 	emitSummonSpoke(w, driver.ID, driver.CurrentHuddleID, []ActorID{buyer.ID}, change.Spoken(), now)
 	RecordChangeNotice(w, buyer, change, now)
@@ -592,8 +655,8 @@ func handOverCartLoad(w *World, o *Order, buyer, driver *Actor, now time.Time) e
 		kind      InteractionKind
 		text      string
 	}{
-		{seller.ID, buyer.ID, InteractionDelivered, fmt.Sprintf("%s took %s to %s for me with the ox cart.", driver.DisplayName, change.Goods, buyer.DisplayName)},
-		{buyer.ID, seller.ID, InteractionReceived, fmt.Sprintf("%s's ox cart brought me the %s I had paid for.", seller.DisplayName, change.Goods)},
+		{seller.ID, buyer.ID, InteractionDelivered, fmt.Sprintf("%s took %s to %s for me with the %s.", driver.DisplayName, change.Goods, buyer.DisplayName, by.Name)},
+		{buyer.ID, seller.ID, InteractionReceived, fmt.Sprintf("%s's %s brought me the %s I had paid for.", seller.DisplayName, by.Name, change.Goods)},
 	} {
 		if _, err := RecordInteraction(f.of, f.about, f.kind, f.text, now).Fn(w); err != nil {
 			log.Printf("sim/cart_round: RecordInteraction %q about %q: %v", f.of, f.about, err)
@@ -613,6 +676,14 @@ type CartLoadBroughtChange struct {
 	Place      string `json:"place"`
 	Coins      int    `json:"coins"`              // the seller's part of the price
 	ToHouse    bool   `json:"to_house,omitempty"` // on the pile of the buyer's house (LLM-1581)
+	Carrier    string `json:"carrier,omitempty"`  // "packhorse"; empty on a saved notice from before it: the ox cart
+}
+
+func (c CartLoadBroughtChange) by() string {
+	if c.Carrier == "" {
+		return oxCartCarrier.Name
+	}
+	return c.Carrier
 }
 
 func (CartLoadBroughtChange) isNoticeData()    {}
@@ -622,15 +693,15 @@ func (CartLoadBroughtChange) Kind() NoticeKind { return NoticeKindCartLoadBrough
 // closed.
 func (c CartLoadBroughtChange) Line() string {
 	if c.Role == OrderRoleSeller {
-		return fmt.Sprintf("%s brought %s to %s with the ox cart, and %s of what they paid are in your purse now. That order is settled.",
-			c.DriverName, c.Goods, c.BuyerName, coinCount(c.Coins))
+		return fmt.Sprintf("%s brought %s to %s with the %s, and %s of what they paid are in your purse now. That order is settled.",
+			c.DriverName, c.Goods, c.BuyerName, c.by(), coinCount(c.Coins))
 	}
 	if c.ToHouse {
 		return fmt.Sprintf("%s brought %s to your house with the ox cart: the load you ordered from %s. It lies on the woodpile there now, and you owe nothing more.",
 			c.DriverName, c.Goods, c.SellerName)
 	}
-	return fmt.Sprintf("%s brought %s to %s with the ox cart: the load you ordered from %s. You have it in your stock now, and you owe nothing more.",
-		c.DriverName, c.Goods, c.Place, c.SellerName)
+	return fmt.Sprintf("%s brought %s to %s with the %s: the load you ordered from %s. You have it in your stock now, and you owe nothing more.",
+		c.DriverName, c.Goods, c.Place, c.by(), c.SellerName)
 }
 
 // Spoken is what the driver calls in at the door.
@@ -640,6 +711,7 @@ func (c CartLoadBroughtChange) Spoken() string {
 
 // CartRoundView is a round as the one who drives it reads it, on his snapshot.
 type CartRoundView struct {
+	Pack    bool     // it is the packhorse, with kegs on it
 	ToCart  bool     // he has yet to get to the cart
 	Brought string   // what he has just set down here
 	Next    []string // the places that still wait, "the Inn"; none: home
@@ -652,7 +724,7 @@ func cartRoundViewOf(w *World, id ActorID) *CartRoundView {
 		if r.driver != id || c == nil {
 			continue
 		}
-		v := &CartRoundView{ToCart: !r.loaded, Brought: r.brought}
+		v := &CartRoundView{Pack: c.Kind == CartKindPack, ToCart: !r.loaded, Brought: r.brought}
 		for _, stop := range cartStops(w, c, r.loaded) {
 			place := WithDefiniteArticle(structureLabel(w, StructureID(stop)))
 			if !slices.Contains(v.Next, place) && !slices.Contains(r.left, stop) {

@@ -167,7 +167,7 @@ func SendOrderMessenger(sellerID ActorID, orderID OrderID, say string, now time.
 				return refuse("send_messenger: order %d is not an open order of yours.", orderID)
 			}
 			if o.CartFee > 0 {
-				return refuse("send_messenger: order %d goes to them by the ox cart, and they need no word of it.", orderID)
+				return refuse("send_messenger: order %d goes to them by the %s, and they need no word of it.", orderID, CarrierOf(o.Item).Name)
 			}
 			if !isGoodsOrder(w, o) {
 				return refuse("send_messenger: order %d is not for goods you made.", orderID)

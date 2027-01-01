@@ -671,6 +671,10 @@ func buildTradeValue(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.Act
 		valueGood(e.Item, false)
 	}
 	for _, e := range actorSnap.RestockPolicy.BuyEntries() {
+		// A keg that he taps himself is no ware of his (LLM-1713).
+		if sim.AlwaysBrought(e.Item) && actorSnap.RestockPolicy.Produces(sim.CiderItemKind) {
+			continue
+		}
 		// LLM-710: the distributor carries a buy line for each of the twenty
 		// wardrobe-only goods, but one he holds none of has nothing to sell, and
 		// twenty empty lines would ride every turn he spends in company. Held

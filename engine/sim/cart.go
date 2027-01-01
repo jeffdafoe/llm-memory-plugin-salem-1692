@@ -68,7 +68,7 @@ var (
 	ErrCartNoYard     = errors.New("the cart belongs to no yard, and goes on no round")
 	ErrCartNoLoads    = errors.New("there is no load for the cart to bring")
 	ErrCannotDriveNow = errors.New("cannot take the cart now")
-	ErrOnCartRound    = errors.New("you are out with the ox cart, and the loads on it are paid for — see the round through first")
+	ErrOnCartRound    = errors.New("you are out bringing loads that are paid for — see the round through first")
 	ErrLeadsCart      = errors.New("you are leading a cart, and cannot leave it on the road — see it to its place first")
 )
 
@@ -81,6 +81,8 @@ type CartKind string
 const (
 	CartKindOx    CartKind = "ox"
 	CartKindHorse CartKind = "horse"
+	// CartKindPack is a horse that carries its load on its back (LLM-1713): a cart without one.
+	CartKindPack CartKind = "pack"
 )
 
 // cartBuild is what one kind of cart is. The client draws the team and the cart by the
@@ -111,6 +113,13 @@ var cartBuilds = map[CartKind]*cartBuild{
 		stepDivisor: 1, rounding: 64, reach: 65,
 		teamHalfLength: 28, teamHalfWidth: 12, cartHalfLength: 28, cartHalfWidth: 18,
 		goods: map[string]int{"basket": 4, "keg": 4, "sack": 4, "bundle": 4, "crate": 4}, room: 4,
+	},
+	// The axle is the horse itself: it has to lie somewhere behind the team, or there is no
+	// way that it faces.
+	CartKindPack: {
+		stepDivisor: 1, rounding: 64, reach: 8,
+		teamHalfLength: 28, teamHalfWidth: 14, cartHalfLength: 8, cartHalfWidth: 8,
+		goods: map[string]int{"keg": packhorseKegs}, room: packhorseKegs,
 	},
 }
 
@@ -143,6 +152,9 @@ type Cart struct {
 	Home   *CartStand
 	SetOut time.Time
 	Out    bool
+	// Aboard names the orders that a packhorse has taken on this round: not all that were ready
+	// hang on it. REPLACED whole. Nil for an ox cart, which takes them all.
+	Aboard []OrderID
 	// TownWood is how many bundles of firewood on it are the town's (town_wood.go). They
 	// stay on it until it stands at the Meeting House, also over a night in the yard.
 	TownWood int
@@ -377,7 +389,7 @@ func PlaceCart(c Cart, now time.Time) Command {
 			if c.Home == nil {
 				c.Home = was.Home
 			}
-			c.SetOut, c.Out, c.TownWood, c.ShareWood, c.HouseWood = was.SetOut, was.Out, was.TownWood, was.ShareWood, was.HouseWood
+			c.SetOut, c.Out, c.Aboard, c.TownWood, c.ShareWood, c.HouseWood = was.SetOut, was.Out, was.Aboard, was.TownWood, was.ShareWood, was.HouseWood
 		}
 		build := cartBuilds[c.Kind]
 		switch {
@@ -485,13 +497,14 @@ func driveCartToBlock(w *World, id ActorID, cart CartID, block Position, post Vi
 	})
 }
 
-// mayTakeCart: the owner, and those who work at the owner's place.
+// mayTakeCart: the owner, and those who work at the owner's place; a packhorse also those of
+// the owner's house.
 func mayTakeCart(w *World, a *Actor, c *Cart) bool {
 	if c.Owner == "" || c.Owner == a.ID {
 		return true
 	}
 	owner := w.Actors[c.Owner]
-	return owner != nil && owner.WorkStructureID != "" && owner.WorkStructureID == a.WorkStructureID
+	return owner != nil && (owner.WorkStructureID != "" && owner.WorkStructureID == a.WorkStructureID || c.Kind == CartKindPack && ofTheHouse(owner, a))
 }
 
 func driveCart(w *World, id ActorID, cart CartID, post VillageObjectID, now time.Time, goalsOf func(*cartGround, *WalkGrid) map[GridPoint]int) (CartTrip, error) {

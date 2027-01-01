@@ -41,7 +41,7 @@ func buildHandsFull(snap *sim.Snapshot, id sim.ActorID, a *sim.ActorSnapshot) st
 	var goods []string
 	for _, e := range sim.EffectiveBuyEntries(snap.Recipes, a.RestockPolicy) {
 		// Short of it, or he would not be sent for more anyway: the test of buildRestocking.
-		short := sim.RestockReorderThresholdMet(owned.Count(e.Item)+loads.OnOrder(id, e.Item), e.Cap(), snap.RestockReorderPct, floors[e.Item])
+		short := sim.RestockDue(a.RestockPolicy, e, owned.Count, loads.OnOrder(id, e.Item), snap.RestockReorderPct, floors[e.Item])
 		if short && loads.HandsFull(id, e.Item) {
 			goods = append(goods, sanitizeInline(orderCountNoun(snap, e.Item, 2)))
 		}

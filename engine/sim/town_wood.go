@@ -98,7 +98,7 @@ func (p townWoodPurchase) use(w *World) string {
 func townWoodWanted(w *World, c *Cart, now time.Time) townWoodPurchase {
 	seller := w.Actors[c.Owner] // nil too while he is in another village
 	unit := townWoodPrice(w)
-	if seller == nil || townHearth(w) == nil || unit <= 0 {
+	if c.Kind != CartKindOx || seller == nil || townHearth(w) == nil || unit <= 0 {
 		return townWoodPurchase{}
 	}
 	// All that he owns, on his shelf too: he may be out.
