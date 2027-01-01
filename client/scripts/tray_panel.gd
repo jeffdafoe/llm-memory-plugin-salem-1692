@@ -224,7 +224,11 @@ func open_with(whom: Callable) -> void:
         return
     open()
     tell = whom
-    _tell("sat", func(line: String) -> void: say_label.text = line)
+    var used := board.tray.used
+    _tell("sat", func(line: String) -> void:
+        # Not over what the next move says.
+        if board.tray != null and board.tray.used == used:
+            say_label.text = line)
 
 
 func open() -> void:

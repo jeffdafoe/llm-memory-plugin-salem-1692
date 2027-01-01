@@ -4,6 +4,8 @@ import (
 	"slices"
 	"testing"
 	"time"
+
+	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim/roomlayout"
 )
 
 // store_guest_test.go — LLM-1702. The guest of the store room: his days, his talk apart from the
@@ -97,6 +99,12 @@ func TestStoreTalkIsApartFromTheTavern(t *testing.T) {
 	guest := w.Actors[StoreGuestID]
 	if sq := guest.RoomSquare; sq == nil || sq.X != 4 || sq.Y != 4 {
 		t.Errorf("he sits at %v, want his stool (4, 4)", sq)
+	}
+	// A restart put him elsewhere: the next tick he is on his stool again.
+	setRoomSquare(w, guest, &roomlayout.Square{X: 6, Y: 4})
+	tendStoreGuest(w, now, nil)
+	if sq := guest.RoomSquare; sq == nil || sq.X != 4 || sq.Y != 4 {
+		t.Errorf("after a restart he sits at %v, want his stool (4, 4)", sq)
 	}
 	// Ben talks in the Tavern: Ann and Lewis hear him, the guest does not.
 	if _, err := EnsureColocatedHuddle("ben", now).Fn(w); err != nil {

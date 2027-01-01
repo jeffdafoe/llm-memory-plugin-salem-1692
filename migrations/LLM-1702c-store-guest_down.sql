@@ -1,5 +1,5 @@
 -- Takes back LLM-1702c-store-guest. What he has told each player is lost. Run it with the engine
--- stopped, and only after going back to an engine that does not read the two columns.
+-- stopped, when the guest is not in the village (/umbilical/visitor/depart), and only after going back to an engine that does not read the two columns.
 
 BEGIN;
 

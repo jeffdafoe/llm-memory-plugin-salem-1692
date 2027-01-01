@@ -174,7 +174,11 @@ func tendStoreGuest(w *World, now time.Time, r *rand.Rand) {
 	for key := range a.Needs {
 		a.Needs[key] = 0
 	}
-	if a.MoveIntent != nil || storeRoomOf(w, a) != 0 {
+	if a.MoveIntent != nil {
+		return
+	}
+	if storeRoomOf(w, a) != 0 {
+		takeStoreSeat(w, a) // a restart gives everybody a square, not each his own
 		return
 	}
 	// A shut door, or a restart on his way.
@@ -268,14 +272,22 @@ func seatStoreGuest(w *World, a *Actor, now time.Time) bool {
 		leaveCurrentHuddle(w, a, now)
 	}
 	setActorRoom(w, a, store.ID)
-	if plan := actorRoomPlan(w, a); plan != nil {
-		taken := takenRoomSquares(w, at, store.Name, a.ID)
-		if i := slices.IndexFunc(plan.Stations, func(s roomlayout.Station) bool { return s.ID == storeGuestSeat }); i >= 0 && !taken[plan.Stations[i].Square] {
-			sq := plan.Stations[i].Square
-			setRoomSquare(w, a, &sq)
-		}
-	}
+	takeStoreSeat(w, a)
 	return true
+}
+
+// takeStoreSeat puts him on his stool, unless somebody else sits on it.
+func takeStoreSeat(w *World, a *Actor) {
+	plan := actorRoomPlan(w, a)
+	if plan == nil {
+		return
+	}
+	i := slices.IndexFunc(plan.Stations, func(s roomlayout.Station) bool { return s.ID == storeGuestSeat })
+	if i < 0 || takenRoomSquares(w, a.InsideStructureID, actorPlanRoom(w, a), a.ID)[plan.Stations[i].Square] {
+		return
+	}
+	sq := plan.Stations[i].Square
+	setRoomSquare(w, a, &sq) // nothing happens when he is there already
 }
 
 // RegisterStoreGuest takes him to his room as soon as he is in the building.
