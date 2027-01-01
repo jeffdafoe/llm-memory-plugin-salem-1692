@@ -59,7 +59,7 @@ var noticeKindSamples = map[sim.NoticeKind]struct {
 		stored: `{"inn_name":"the Tavern","room_id":7,"expires_at":"2026-12-16T11:00:00Z"}`,
 	},
 	sim.NoticeKindOrderLapsed: {
-		data:   sim.OrderLapsedChange{Role: sim.OrderRoleBuyer, Lot: "5 shovels", CounterpartyName: "Ezekiel Crane", Amount: 10, Refunded: 6, Deposit: true, Forfeited: true, Service: true, NotNeeded: true, ByCart: true},
+		data:   sim.OrderLapsedChange{Role: sim.OrderRoleBuyer, Lot: "5 shovels", CounterpartyName: "Ezekiel Crane", Amount: 10, Refunded: 6, Deposit: true, Forfeited: true, Service: true, NotNeeded: true, ByCart: true, Carrier: "packhorse"},
 		stored: `{"role":"buyer","lot":"5 shovels","counterparty_name":"Ezekiel Crane","amount":10,"refunded":6,"deposit":true,"forfeited":true,"service":true,"not_needed":true,"by_cart":true}`,
 	},
 	sim.NoticeKindOrderReady: {
@@ -83,7 +83,7 @@ var noticeKindSamples = map[sim.NoticeKind]struct {
 		stored: `{"goods":"10 bundles of firewood"}`,
 	},
 	sim.NoticeKindCartLoadBrought: {
-		data:   sim.CartLoadBroughtChange{Role: sim.OrderRoleBuyer, DriverName: "Enos Garrick", SellerName: "Jotham Garrick", BuyerName: "Hannah Boggs", Goods: "12 bundles of firewood", Place: "the Inn", Coins: 6, ToHouse: true},
+		data:   sim.CartLoadBroughtChange{Role: sim.OrderRoleBuyer, DriverName: "Enos Garrick", SellerName: "Jotham Garrick", BuyerName: "Hannah Boggs", Goods: "12 bundles of firewood", Place: "the Inn", Coins: 6, ToHouse: true, Carrier: "packhorse"},
 		stored: `{"role":"buyer","driver_name":"Enos Garrick","seller_name":"Jotham Garrick","buyer_name":"Hannah Boggs","goods":"12 bundles of firewood","place":"the Inn","coins":6,"to_house":true}`,
 	},
 	sim.NoticeKindOrderBrought: {
