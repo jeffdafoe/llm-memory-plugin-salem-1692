@@ -22,6 +22,7 @@ const TESTS := [
     "_test_a_watch_that_is_carried_on",
     "_test_the_boy",
     "_test_nobody_is_at_home_and_out",
+    "_test_eyes_where_the_next_ones_wait",
     "_test_one_thought_at_a_time",
     "_test_an_acorn_for_each_one_sent_home",
     "_test_cells_under_the_finger",
@@ -349,6 +350,35 @@ func _test_nobody_is_at_home_and_out() -> void:
     _check("both have been out", out.size(), 2)
     s.free()
     _done()
+
+
+## A pair of eyes for each cell of the gap, until the wave comes.
+func _test_eyes_where_the_next_ones_wait() -> void:
+    var s := _stage()
+    var w := s.watch
+    _check("there from the beginning, in the middle", [_all(s, "eyes").size(), _rows_of_eyes(s)], [3, [4, 5, 6]])
+    w.send_next()
+    w.coming_from = [0, 2]
+    _play(s, 0.3)
+    var fading := _all(s, "eyes")
+    _check("they go out", [fading.size(), fading[0].tint.a > 0.0 and fading[0].tint.a < 1.0], [3, true])
+    _play(s, 0.4)
+    _check("none while they come out", _all(s, "eyes").size(), 0)
+    while not w._queue.is_empty():
+        s.advance(1.0 / 30.0)
+    _play(s, Stage.EYES_FADE + 0.1)
+    _check("then the next ones wait in both gaps", _rows_of_eyes(s), [1, 2, 8, 9])
+    _check("and are all there", _all(s, "eyes").all(func(p: Stage.Picture) -> bool: return p.tint.a == 1.0), true)
+    w._end(Watch.State.WON)
+    _play(s, Stage.EYES_FADE + 0.1)
+    _check("none after the end", _all(s, "eyes").size(), 0)
+    _done()
+
+
+func _rows_of_eyes(s: Stage) -> Array:
+    var rows := _all(s, "eyes").map(func(p: Stage.Picture) -> int: return floori(p.at.get_center().y / Stage.CELL))
+    rows.sort()
+    return rows
 
 
 func _test_one_thought_at_a_time() -> void:

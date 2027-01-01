@@ -20,6 +20,8 @@ const TESTS := [
     "_test_unknown_names_make_no_watch",
     "_test_open_field_is_walked_straight",
     "_test_last_way_is_never_closed",
+    "_test_no_gap_in_the_woods_is_walled_off",
+    "_test_each_wave_comes_out_where_it_was_seen",
     "_test_slanting_wall_is_a_wall",
     "_test_nothing_is_built_in_woods_or_corn",
     "_test_nothing_is_built_on_an_animal",
@@ -238,6 +240,10 @@ func _test_fields_and_tables_are_sound() -> void:
         var w: Watch = Watch.start(f, "short", 1)
         _check("%s — has woods" % f, w.woods.is_empty(), false)
         _check("%s — has corn" % f, w.corn.is_empty(), false)
+        var in_gaps: Array[int] = []
+        for gap in w.gaps:
+            in_gaps.append_array(gap)
+        _check("%s — every way out is in one gap" % f, in_gaps, w.woods)
         for c in w.woods:
             _check("%s — a way from the woods" % f, w._map(false, false)[c] < Watch.FAR, true)
         # The dogs depend on it: two places that reach the corn reach each other.
@@ -306,6 +312,64 @@ func _test_last_way_is_never_closed() -> void:
     _check("first before the corn", w.place("apples", _cell(w, 20, 6)), Why.OK)
     _check("second before the corn", w.place("apples", _cell(w, 20, 5)), Why.OK)
     _check("not the third there", w.place("apples", _cell(w, 20, 4)), Why.CLOSES)
+    _done()
+
+
+## Each of the three needs its way, the two where nobody is coming from too.
+func _test_no_gap_in_the_woods_is_walled_off() -> void:
+    for closed: Array in [[1, 2], [4, 5, 6], [8, 9]]:
+        var w := _watch()
+        _check("three gaps", w.gaps.map(func(g: PackedInt32Array) -> Array: return Array(g).map(func(c: int) -> int: return c / w.cols)), [[1, 2], [4, 5, 6], [8, 9]])
+        var refused := 0
+        for y: int in closed:
+            if w.place("fence", _cell(w, 1, y)) == Why.CLOSES:
+                refused += 1
+        _check("the last piece before the gap in rows %s" % [closed], refused, 1)
+    _done()
+
+
+## The first waves out of the middle, each later one out of another gap than the one before it,
+## and the last ones out of two. Where they wait is where they come out.
+func _test_each_wave_comes_out_where_it_was_seen() -> void:
+    var singles := {}
+    var pairs := {}
+    for rng_seed in 12:
+        var w := _watch(rng_seed)
+        var before: Array[int] = []
+        while w.wave < w.waves_total():
+            var seen := w.awaited().duplicate()
+            var n := w.wave + 1
+            if n <= Watch.MIDDLE_WAVES:
+                _check("wave %d comes out of the middle" % n, seen, [1])
+            elif n < Watch.TWO_GAPS_FROM:
+                _check("wave %d: one gap, and not the same again" % n, [seen.size(), seen == before], [1, false])
+                singles[seen[0]] = true
+            else:
+                _check("wave %d: two gaps" % n, [seen.size(), seen[0] < seen[-1]], [2, true])
+                pairs[str(seen)] = true
+            before = seen
+            w.send_next()
+            _check("wave %d is on its way, and nobody waits yet" % n, w.awaited(), [])
+            var out := {}
+            var known := 0
+            while not w._queue.is_empty():
+                w.step()
+                for a in w.animals.slice(known):
+                    for gap in w.gaps.size():
+                        if w.gaps[gap].has(a.cell):
+                            out[gap] = true
+                known = w.animals.size()
+                # Nobody gets anywhere: this is about where they begin.
+                for a in w.animals:
+                    a.pos = w.middle(a.cell)
+                    a.next = -1
+            _check("wave %d comes out there and nowhere else" % n, out.keys().all(func(gap: int) -> bool: return seen.has(gap)), true)
+            w.animals.clear()
+        _check("after the last one nobody waits", w.awaited(), [])
+    _check("every gap has its turn", singles.size(), 3)
+    _check("and every two", pairs.size(), 3)
+    # Somebody's first watch has five waves and never two gaps at once.
+    _check("a beginner has one at a time", Watch.WATCHES["first"].size() < Watch.TWO_GAPS_FROM, true)
     _done()
 
 
@@ -1630,6 +1694,7 @@ func _test_put_away_and_carry_on() -> void:
     _check("the same maze", back.ground, w.ground)
     _check("the same ways", back._map(false, false), w._map(false, false))
     _check("the same luck", back._rng.state, w._rng.state)
+    _check("the next ones wait in the same place", [back.awaited(), back.awaited().is_empty()], [w.awaited(), false])
     _check("the levels too", back.pieces[-1].level, 1)
     _check("whole numbers stay whole", back.acorns is int and back.wave is int, true)
     var again: Watch = Watch.carry_on(JSON.parse_string(text))
@@ -1676,7 +1741,7 @@ func _test_bad_data_makes_no_watch() -> void:
         _check("without %s" % key, Watch.carry_on(without), null)
     var bad := {
         "version": 1, "field": "moon", "watch": 7, "rng": "abc", "wave": 15, "to_next": -1.0,
-        "clock": INF, "sheaves": 0, "acorns": "many", "points": NAN, "pieces": "none",
+        "clock": INF, "sheaves": 0, "acorns": "many", "points": NAN, "pieces": "none", "gaps": 1,
     }
     for key: String in bad:
         var one := good.duplicate(true)
@@ -1699,6 +1764,10 @@ func _test_bad_data_makes_no_watch() -> void:
     var more := good.duplicate(true)
     more["sheaves"] = Watch.SHEAVES + 1
     _check("more corn than there is", Watch.carry_on(more), null)
+    for gaps: Array in [[], [3], [-1], [0.5], ["north"], [1, 1], [2, 0], [0, 1, 2]]:
+        var one := good.duplicate(true)
+        one["gaps"] = gaps
+        _check("out of the gaps %s" % [gaps], Watch.carry_on(one), null)
     # Mazes that could not have been built.
     var closed: Array = []
     for y in range(1, 10):
