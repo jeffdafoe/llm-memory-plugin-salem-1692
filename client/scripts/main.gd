@@ -1333,6 +1333,7 @@ func _show_login_screen(message: String) -> void:
         get_tree().call_group("dialog_windows", "reset")
     if night_watch_layer != null:
         night_watch_layer.reset()
+    _watch_hut_next = []     # the next one to log in did not keep that watch
     if credits_scroll_layer != null:
         credits_scroll_layer.close()
     if village_map_layer != null:
