@@ -696,7 +696,7 @@ func _build_top_bar() -> void:
         bar.menu.set_coordinator(_words.has("admin"), false)
         bar.menu.toggle()
     if _words.has("asleep"):
-        bar.set_sleep_state(true, "the Hannah Boggs Inn", "2026-12-22T12:00:00Z")
+        bar.set_sleep_state(true, "the Hannah Boggs Inn")
 
 
 func _tick() -> void:

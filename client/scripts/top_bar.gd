@@ -45,7 +45,7 @@ var coins_label: Label = null
 ## local PC is sleeping. While visible, the purse / needs / inventory
 ## chips are hidden — they read oddly mid-dream, and the sleep
 ## state is the player's only relevant signal until they wake.
-## Format: "Sleeping — wake 07:00 [Wake up]". Hidden by default.
+## Format: "Sleeping [Wake up]". Hidden by default.
 var sleep_chip: HBoxContainer = null
 var sleep_label: Label = null
 var wake_button: Button = null
@@ -281,7 +281,7 @@ func _fit() -> void:
         button.custom_minimum_size = Vector2(button_height if upright \
             else row.get_combined_minimum_size().x + 2.0 * OrientationGuard.text_size(10), button_height)
     if _sleeping:
-        set_sleep_state(true, _sleep_place, _sleep_wake_at)
+        set_sleep_state(true, _sleep_place)
 
 
 ## Menu looks pressed while its panel is open.
@@ -378,7 +378,6 @@ func set_purse(coins: int, _inventory_lines: Array) -> void:
 
 ## What the sleep chip was last told, to write it again when the phone turns.
 var _sleep_place := ""
-var _sleep_wake_at := ""
 
 
 ## Update the body-needs chip (ZBBS-123). `needs` is a Dictionary keyed by
@@ -500,22 +499,19 @@ func set_cursor_tile_visible(show: bool) -> void:
         cursor_tile_label.text = ""
 
 ## Show or hide the sleep marker (ZBBS-WORK-204 Stage B). When
-## sleeping=true, displays "Sleeping — wake HH:MM" + the Wake-up
+## sleeping=true, displays "Sleeping" + the Wake-up
 ## button, and hides the per-PC chips (purse, needs, pack)
 ## that would otherwise read oddly mid-dream. When sleeping=false,
 ## hides the marker; the next set_purse / set_needs
 ## poll restores the chips.
 ##
 ## structure_label is optional period-flavor — when non-empty we
-## render "Sleeping at <label> — wake HH:MM". Most callers can pass
+## render "Sleeping at <label>". Most callers can pass
 ## "" today; the structure name surfaces once /pc/me threads it
 ## through the talk_panel signal chain.
 ##
-## wake_at_iso is the ISO-8601 timestamp from the engine's
-## pc_sleep_started broadcast. Empty / unparseable falls back to
-## "Sleeping" with no time on the right — defensive against a
-## broadcast shape change.
-func set_sleep_state(sleeping: bool, structure_label: String, wake_at_iso: String) -> void:
+## No wake time: they sleep until the player acts (LLM-1715).
+func set_sleep_state(sleeping: bool, structure_label: String) -> void:
     if sleep_chip == null:
         return
     _sleeping = sleeping
@@ -534,15 +530,9 @@ func set_sleep_state(sleeping: bool, structure_label: String, wake_at_iso: Strin
             needs_label.visible = true
         return
     _sleep_place = structure_label
-    _sleep_wake_at = wake_at_iso
-    var wake_str := _format_wake_time(wake_at_iso)
-    var subject := "Sleeping"
+    sleep_label.text = "Sleeping"
     if structure_label != "" and not OrientationGuard.is_upright():
-        subject = "Sleeping at %s" % structure_label
-    if wake_str != "":
-        sleep_label.text = "%s — wake %s" % [subject, wake_str]
-    else:
-        sleep_label.text = subject
+        sleep_label.text = "Sleeping at %s" % structure_label
     sleep_chip.visible = true
     # Hide the per-PC chips immediately rather than waiting for the
     # next set_purse / set_needs poll (~10s cadence). The chips' state
@@ -553,23 +543,6 @@ func set_sleep_state(sleeping: bool, structure_label: String, wake_at_iso: Strin
         pack_button.visible = false
     if needs_label != null:
         needs_label.visible = false
-
-
-## Parse a wake-at ISO-8601 timestamp into "HH:MM" wall-clock.
-## Engine broadcasts time.RFC3339 (always UTC, trailing 'Z'). We
-## convert UTC → local so the readout reads as the player's
-## morning rather than a UTC offset they have to mentally adjust.
-## Empty / malformed input returns "" so the caller falls back to a
-## no-time framing.
-func _format_wake_time(iso: String) -> String:
-    if iso == "":
-        return ""
-    var unix_utc := Time.get_unix_time_from_datetime_string(iso)
-    if unix_utc <= 0.0:
-        return ""
-    var bias_minutes: int = Time.get_time_zone_from_system().get("bias", 0)
-    var local := Time.get_datetime_dict_from_unix_time(int(unix_utc) + bias_minutes * 60)
-    return "%02d:%02d" % [int(local.get("hour", 0)), int(local.get("minute", 0))]
 
 
 func _on_wake_pressed() -> void:

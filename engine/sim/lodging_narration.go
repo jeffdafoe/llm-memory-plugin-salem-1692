@@ -6,19 +6,15 @@ import (
 )
 
 // lodging_narration.go — pooled brown-panel narration for the PC lodging
-// day-cycle relocations (checkout eviction and, from ZBBS-HOME-312 Part 2,
-// natural morning descent). Replaces the single frozen EvictedNarration const
-// with small phrase pools so the same relocation does not read identically
+// day-cycle relocation (checkout eviction). Replaces the single frozen
+// EvictedNarration const with small phrase pools so the same relocation does not read identically
 // every time. The LLM-on-exhaustion expansion is a separate future task
 // (salem-narration-pool-llm-expansion); this is only the static-pool substrate
 // that task will later top up.
 
 // Lodging-relocation reasons. Carried on PCRelocatedToCommon.Reason and reused
 // verbatim as the client room_event `kind`.
-const (
-	LodgingReasonCheckout = "lodging_checkout"
-	LodgingReasonMorning  = "lodging_morning_descent"
-)
+const LodgingReasonCheckout = "lodging_checkout"
 
 // lodgingNarrationPools maps a relocation reason to its phrase pool.
 var lodgingNarrationPools = map[string][]string{
@@ -27,17 +23,11 @@ var lodgingNarrationPools = map[string][]string{
 		"Checkout has come; you gather your things and step down to the common room.",
 		"Your lodging is up for the day, and you make your way down to the common area.",
 	},
-	LodgingReasonMorning: {
-		"Morning has come, and you stir from bed and make your way down to the common room.",
-		"You wake rested, and head down to the common area to start the day.",
-		"The day is begun — you rise and stroll down to the common room.",
-	},
 }
 
 // lodgingNarrationRand is seeded once and read ONLY from the world goroutine
-// (the eviction sweep command and, in Part 2, the morning-descent subscriber
-// both run there), so it needs no synchronization. Narration choice is cosmetic
-// and never persisted, so a wall-clock seed is fine.
+// (the eviction sweep command runs there), so it needs no synchronization.
+// Narration choice is cosmetic and never persisted, so a wall-clock seed is fine.
 var lodgingNarrationRand = rand.New(rand.NewSource(time.Now().UnixNano()))
 
 // pickLodgingNarration returns a random phrase from the pool for reason, or ""

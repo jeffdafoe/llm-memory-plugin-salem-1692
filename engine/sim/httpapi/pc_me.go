@@ -122,9 +122,9 @@ type pcMeResponse struct {
 	// bootstrap rather than waiting for client-side decrease detection.
 	DwellingAttributes []string `json:"dwelling_attributes,omitempty"`
 
-	// SleepingUntil is when the PC wakes at the latest (pc_sleep_started's
-	// wake_at, RFC3339), so a client that connects during the sleep shows it.
-	// Omitted when awake.
+	// SleepingUntil is set while the PC sleeps (pc_sleep_started's wake_at,
+	// RFC3339), so a client that connects during the sleep shows it. It is no
+	// wake time: they sleep until the player acts (LLM-1715). Omitted when awake.
 	SleepingUntil string `json:"sleeping_until,omitempty"`
 	// SpriteID is nil until the player picks one — the client uses the nil
 	// state to open the sprite picker on first login. Sprite inlines the

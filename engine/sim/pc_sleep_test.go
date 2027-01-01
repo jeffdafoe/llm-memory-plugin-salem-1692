@@ -354,70 +354,72 @@ func TestTouchPCInput(t *testing.T) {
 	})
 }
 
-func TestWakeExpiredPCSleepers(t *testing.T) {
+func TestTendPCSleepers(t *testing.T) {
 	now := time.Date(2026, 5, 25, 22, 0, 0, 0, time.UTC)
 
-	t.Run("fully rested PC wakes (auto)", func(t *testing.T) {
+	// LLM-1715: rested and with the player at the screen, they used to be got up
+	// by the next sweep — seconds after lying down when they were not tired.
+	t.Run("a rested player who is present stays in bed", func(t *testing.T) {
 		a := lodgerPC("p", now.Add(72*time.Hour))
-		// Present online player: a live socket keeps presence fresh at the wake
-		// instant (now+1h below). The rested-wake is suppressed only for OFFLINE
-		// PCs (LLM-450), so this one wakes normally.
 		seen := now.Add(time.Hour)
 		a.LastPCSeenAt = &seen
 		w := pcSleepWorld(a)
 		executePCSleep(w, a, 1, now)
-		a.Needs["tiredness"] = 0 // recovery has brought them to rested
+		a.Needs["tiredness"] = 0
 		rec := &pcEventRecorder{}
 		w.Subscribe(SubscriberFunc(rec.handle))
 
-		WakeExpiredPCSleepers(now.Add(time.Hour)).Fn(w)
-		if a.SleepingUntil != nil {
-			t.Error("a rested PC should wake")
+		TendPCSleepers(now.Add(time.Hour)).Fn(w)
+		if a.SleepingUntil == nil || a.State != StateSleeping || a.InsideRoomID != 1 {
+			t.Errorf("until %v, state %s, room %d — want asleep in bedroom 1", a.SleepingUntil, a.State, a.InsideRoomID)
 		}
-		// LLM-14: the normal (non-checkout) wake clears the room scope immediately,
-		// independent of any morning-descent subscriber (none registered here), so
-		// an awake PC is never left bedroom-scoped.
-		if a.InsideRoomID != 0 {
-			t.Errorf("InsideRoomID = %d, want 0 (non-checkout wake clears the room scope)", a.InsideRoomID)
-		}
-		if len(rec.events) != 1 || rec.events[0].(*PCSleepEnded).Reason != "auto" {
-			t.Errorf("want one PCSleepEnded(auto), got %v", rec.events)
+		if len(rec.events) != 0 {
+			t.Errorf("events %v, want none", rec.events)
 		}
 	})
 
-	t.Run("offline rested PC stays asleep (LLM-450)", func(t *testing.T) {
-		a := lodgerPC("p", now.Add(72*time.Hour)) // LastPCSeenAt nil => offline
-		w := pcSleepWorld(a)
-		executePCSleep(w, a, 1, now)
-		a.Needs["tiredness"] = 0 // fully rested, but the player is away
-		// Within the cap, grant active, in its room — only the rested condition
-		// could wake it, and that is suppressed while offline so it doesn't
-		// wake→re-bed every tick.
-		WakeExpiredPCSleepers(now.Add(time.Hour)).Fn(w)
-		if a.SleepingUntil == nil {
-			t.Error("an OFFLINE rested PC should stay asleep until it reconnects")
-		}
-	})
-
-	t.Run("safety cap fires", func(t *testing.T) {
+	t.Run("the window is set again before it runs out", func(t *testing.T) {
 		a := lodgerPC("p", now.Add(72*time.Hour))
 		w := pcSleepWorld(a)
 		executePCSleep(w, a, 1, now)
-		// Still tired, but the cap instant has passed.
+		end := *a.SleepingUntil
+
+		TendPCSleepers(end.Add(-2 * time.Hour)).Fn(w)
+		if !a.SleepingUntil.Equal(end) {
+			t.Errorf("2 h before the end: until %v, want %v untouched", a.SleepingUntil, end)
+		}
+		at := end.Add(-30 * time.Minute)
+		TendPCSleepers(at).Fn(w)
+		if want := at.Add(DefaultPCSleepMaxDurationHours * time.Hour); a.SleepingUntil == nil || !a.SleepingUntil.Equal(want) {
+			t.Errorf("in the last hour: until %v, want %v", a.SleepingUntil, want)
+		}
+	})
+
+	t.Run("a window that ran out while the engine was down is set again, and rest goes on", func(t *testing.T) {
+		a := lodgerPC("p", now.Add(72*time.Hour))
+		w := pcSleepWorld(a)
+		w.Settings.TirednessRecoveryPerMinuteX100 = 100 // 1 a minute
+		executePCSleep(w, a, 1, now)
 		past := now.Add(DefaultPCSleepMaxDurationHours*time.Hour + time.Minute)
-		WakeExpiredPCSleepers(past).Fn(w)
-		if a.SleepingUntil != nil {
-			t.Error("the safety cap should wake a still-tired PC")
+		RecoverTiredness(past).Fn(w) // the window is over: the sweep drops its cursor
+		if a.LastTirednessRecoveryAt != nil {
+			t.Fatal("setup: the recovery sweep should have dropped the cursor")
 		}
-	})
+		a.Needs["tiredness"] = 10
+		rec := &pcEventRecorder{}
+		w.Subscribe(SubscriberFunc(rec.handle))
 
-	t.Run("still tired and within cap -> stays asleep", func(t *testing.T) {
-		a := lodgerPC("p", now.Add(72*time.Hour))
-		w := pcSleepWorld(a)
-		executePCSleep(w, a, 1, now)
-		WakeExpiredPCSleepers(now.Add(time.Hour)).Fn(w)
-		if a.SleepingUntil == nil {
-			t.Error("a tired PC within the cap should stay asleep")
+		TendPCSleepers(past).Fn(w)
+		want := past.Add(DefaultPCSleepMaxDurationHours * time.Hour)
+		if a.SleepingUntil == nil || !a.SleepingUntil.Equal(want) || a.State != StateSleeping {
+			t.Fatalf("until %v, state %s — want asleep until %v", a.SleepingUntil, a.State, want)
+		}
+		if len(rec.events) != 0 {
+			t.Errorf("events %v, want none", rec.events)
+		}
+		RecoverTiredness(past.Add(4 * time.Minute)).Fn(w)
+		if a.Needs["tiredness"] != 6 {
+			t.Errorf("tiredness %d, want 6 after 4 more minutes asleep", a.Needs["tiredness"])
 		}
 	})
 
@@ -427,8 +429,8 @@ func TestWakeExpiredPCSleepers(t *testing.T) {
 		executePCSleep(w, a, 1, now) // asleep in bedroom 1
 		// Something moved the sleeper out of its granted room while the grant is
 		// still active — an inconsistent state the wake sweep repairs (movedOut).
-		a.InsideRoomID = 2                              // tavern floor
-		WakeExpiredPCSleepers(now.Add(time.Hour)).Fn(w) // not rested, within cap
+		a.InsideRoomID = 2 // tavern floor
+		TendPCSleepers(now.Add(time.Hour)).Fn(w)
 		if a.SleepingUntil != nil {
 			t.Error("a sleeper inconsistent with its granted room should be woken")
 		}
@@ -446,7 +448,7 @@ func TestWakeExpiredPCSleepers(t *testing.T) {
 		rec := &pcEventRecorder{}
 		w.Subscribe(SubscriberFunc(rec.handle))
 
-		WakeExpiredPCSleepers(now.Add(time.Hour)).Fn(w) // not rested, within cap
+		TendPCSleepers(now.Add(time.Hour)).Fn(w)
 		if a.SleepingUntil != nil {
 			t.Error("a checked-out (grant lapsed) sleeping PC should wake")
 		}
@@ -467,9 +469,9 @@ func TestWakeExpiredPCSleepers(t *testing.T) {
 		n.SleepingUntil = &capAt
 		n.Needs["tiredness"] = 0
 		w := sleepTestWorld(n)
-		WakeExpiredPCSleepers(now).Fn(w)
+		TendPCSleepers(now).Fn(w)
 		if n.SleepingUntil == nil {
-			t.Error("WakeExpiredPCSleepers must not touch NPC sleepers")
+			t.Error("TendPCSleepers must not touch NPC sleepers")
 		}
 	})
 }
@@ -670,49 +672,31 @@ func TestAutoBedOfflineLodgerPCs(t *testing.T) {
 	})
 }
 
-// TestStampConnectedPCsSeen_ReconnectWake — LLM-450. The heartbeat wakes a PC
-// that was offline-bedded when its client reconnects (stale->fresh transition),
-// but leaves a still-present online idle-sleeper alone.
-func TestStampConnectedPCsSeen_ReconnectWake(t *testing.T) {
+// TestStampConnectedPCsSeen_LeavesSleepersInBed — LLM-1715. A player asleep whose
+// client comes back (a reload, an engine restart) is still in bed.
+func TestStampConnectedPCsSeen_LeavesSleepersInBed(t *testing.T) {
 	nowReal := time.Now().UTC()
 
-	t.Run("reconnect after an offline bed-down wakes the PC", func(t *testing.T) {
+	t.Run("a sleeper whose client was gone stays asleep", func(t *testing.T) {
 		a := lodgerPC("p", nowReal.Add(72*time.Hour))
 		w := pcSleepWorld(a)
-		executePCSleep(w, a, 1, nowReal) // offline-bedded, asleep in bedroom 1
-		a.LastPCSeenAt = nil             // presence-stale: the client had dropped
+		executePCSleep(w, a, 1, nowReal)
+		a.Needs["tiredness"] = 0
+		a.LastPCSeenAt = nil // the client had dropped, or the engine restarted
 		rec := &pcEventRecorder{}
 		w.Subscribe(SubscriberFunc(rec.handle))
 
 		StampConnectedPCsSeen(map[string]struct{}{"p": {}}).Fn(w)
+		TendPCSleepers(time.Now().UTC()).Fn(w) // and the sweep that follows
 
-		if a.SleepingUntil != nil {
-			t.Error("reconnect should wake an offline-bedded PC")
-		}
-		if a.InsideRoomID != 0 {
-			t.Errorf("reconnect wake must clear the room scope; InsideRoomID = %d, want 0", a.InsideRoomID)
+		if a.SleepingUntil == nil || a.State != StateSleeping || a.InsideRoomID != 1 {
+			t.Errorf("until %v, state %s, room %d — want asleep in bedroom 1", a.SleepingUntil, a.State, a.InsideRoomID)
 		}
 		if a.LastPCSeenAt == nil {
 			t.Error("reconnect should refresh presence")
 		}
-		if len(rec.events) != 1 || rec.events[0].(*PCSleepEnded).Reason != "reconnect" {
-			t.Errorf("want one PCSleepEnded(reconnect), got %v", rec.events)
-		}
-	})
-
-	t.Run("a present idle-sleeper's heartbeat does NOT wake it", func(t *testing.T) {
-		a := lodgerPC("p", nowReal.Add(72*time.Hour))
-		w := pcSleepWorld(a)
-		executePCSleep(w, a, 1, nowReal)
-		// Seen 2s ago — unambiguously fresh (well under the 40s stale line) and
-		// robust to scheduler jitter, so the stale/fresh classification is
-		// deterministic without injecting a clock into the execution-time-stamping
-		// StampConnectedPCsSeen (its now() is deliberately internal — see R1).
-		fresh := time.Now().Add(-2 * time.Second).UTC()
-		a.LastPCSeenAt = &fresh // still present (an online idle-bedded player)
-		StampConnectedPCsSeen(map[string]struct{}{"p": {}}).Fn(w)
-		if a.SleepingUntil == nil {
-			t.Error("an online idle-sleeper must stay asleep across heartbeats")
+		if len(rec.events) != 0 {
+			t.Errorf("events %v, want none", rec.events)
 		}
 	})
 
@@ -736,8 +720,8 @@ func TestStampConnectedPCsSeen_ReconnectWake(t *testing.T) {
 
 // TestOfflinePCLifecycle_RecoversThenResumesOnReconnect — LLM-450 end-to-end:
 // an offline lodger is bedded, its hunger/thirst stay frozen while tiredness
-// recovers, it sleeps on when rested, then a reconnect wakes it and needs resume
-// accruing.
+// recovers, it sleeps on when rested and when its player comes back (LLM-1715),
+// needs resume accruing, and the player's first action wakes it.
 func TestOfflinePCLifecycle_RecoversThenResumesOnReconnect(t *testing.T) {
 	t0 := time.Date(2026, 5, 25, 2, 0, 0, 0, time.UTC)
 	a := lodgerPC("p", t0.Add(72*time.Hour)) // offline (LastPCSeenAt nil)
@@ -767,15 +751,15 @@ func TestOfflinePCLifecycle_RecoversThenResumesOnReconnect(t *testing.T) {
 	}
 
 	// 3. Rested AND offline => stays asleep, no wake/re-bed churn.
-	WakeExpiredPCSleepers(t0.Add(601 * time.Minute)).Fn(w)
+	TendPCSleepers(t0.Add(601 * time.Minute)).Fn(w)
 	if a.SleepingUntil == nil {
-		t.Error("a rested offline PC should stay asleep until it reconnects")
+		t.Error("a rested offline PC should stay asleep")
 	}
 
-	// 4. Reconnect: the heartbeat wakes the player, rested and back in control.
+	// 4. Reconnect: still in bed.
 	StampConnectedPCsSeen(map[string]struct{}{"p": {}}).Fn(w)
-	if a.SleepingUntil != nil {
-		t.Error("reconnect should wake the PC")
+	if a.SleepingUntil == nil {
+		t.Error("a reconnect should leave the PC in bed")
 	}
 
 	// 5. Present again => need accrual resumes (no longer frozen).
@@ -785,6 +769,12 @@ func TestOfflinePCLifecycle_RecoversThenResumesOnReconnect(t *testing.T) {
 	}
 	if a.Needs["hunger"] <= before {
 		t.Errorf("present hunger = %d, want > %d (accrual resumed after reconnect)", a.Needs["hunger"], before)
+	}
+
+	// 6. The player acts.
+	TouchPCInput(w, "p", time.Now().UTC())
+	if a.SleepingUntil != nil {
+		t.Error("an action should wake the PC")
 	}
 }
 

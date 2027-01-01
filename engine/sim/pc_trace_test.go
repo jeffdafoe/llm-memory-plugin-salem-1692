@@ -100,18 +100,6 @@ func TestPCTraceWakeReasons(t *testing.T) {
 		stale  bool
 		wake   func(w *World, jeff *Actor)
 	}{
-		{"rested while present", pcWokeRested, false, func(w *World, jeff *Actor) {
-			jeff.Needs["tiredness"] = 0
-			WakeExpiredPCSleepers(traceNow.Add(time.Hour)).Fn(w)
-		}},
-		{"12 h cap while away", pcWokeCap, true, func(w *World, jeff *Actor) {
-			jeff.LastPCSeenAt = nil
-			WakeExpiredPCSleepers(*jeff.SleepingUntil).Fn(w)
-		}},
-		{"reconnect", pcWokeReconnect, true, func(w *World, jeff *Actor) {
-			jeff.LastPCSeenAt = nil
-			StampConnectedPCsSeen(map[string]struct{}{"jeff": {}}).Fn(w)
-		}},
 		{"wake button", pcWokeManual, false, func(w *World, _ *Actor) {
 			WakePC("jeff", traceNow.Add(time.Hour)).Fn(w)
 		}},
@@ -145,26 +133,23 @@ func TestPCTraceWakeReasons(t *testing.T) {
 	}
 }
 
-// A bedroom with no plan: the wake drops them to the common room, and the morning
-// descent that follows is no second move (common by id is common by 0).
+// A bedroom with no plan: the wake drops them to the common room.
 func TestPCTraceWakeIntoCommonRoom(t *testing.T) {
 	jeff := lodgerPC("jeff", traceNow.Add(14*time.Hour))
 	seen := traceNow.Add(time.Hour)
 	jeff.LastPCSeenAt = &seen
 	w := pcSleepWorld(jeff)
-	RegisterLodgingMorningDescentSubscriber(w)
 	sink := traceSink(w)
 	SleepPC("jeff", traceNow).Fn(w)
 	sink.rows = nil
 
-	jeff.Needs["tiredness"] = 0
-	WakeExpiredPCSleepers(traceNow.Add(time.Hour)).Fn(w)
+	WakePC("jeff", traceNow.Add(time.Hour)).Fn(w)
 
 	moved := onlyTraceRow(t, sink, ActionTypePCRoomChanged)
 	if moved.Payload["cause"] != pcRoomWake || moved.Payload["from_room"] != "bedroom_1" || moved.Payload["to_room"] != "common" {
 		t.Errorf("pc_room_changed payload %v, want wake, bedroom_1 to common", moved.Payload)
 	}
-	if woke := onlyTraceRow(t, sink, ActionTypePCWoke); woke.Payload["reason"] != pcWokeRested || woke.Payload["to_room"] != "common" {
+	if woke := onlyTraceRow(t, sink, ActionTypePCWoke); woke.Payload["reason"] != pcWokeManual || woke.Payload["to_room"] != "common" {
 		t.Errorf("pc_woke payload %v", woke.Payload)
 	}
 }
@@ -175,7 +160,7 @@ func TestPCTraceCheckoutAndMovedOutWakes(t *testing.T) {
 		SleepPC("jeff", traceNow).Fn(w)
 		sink.rows = nil
 		later := traceNow.Add(15 * time.Hour) // past the grant's end
-		WakeExpiredPCSleepers(later).Fn(w)
+		TendPCSleepers(later).Fn(w)
 		if woke := onlyTraceRow(t, sink, ActionTypePCWoke); woke.Payload["reason"] != pcWokeCheckout {
 			t.Errorf("pc_woke payload %v, want checkout", woke.Payload)
 		}
@@ -192,7 +177,7 @@ func TestPCTraceCheckoutAndMovedOutWakes(t *testing.T) {
 		SleepPC("jeff", traceNow).Fn(w)
 		jeff.InsideRoomID = upBedroom3 // something moved the sleeper
 		sink.rows = nil
-		WakeExpiredPCSleepers(traceNow.Add(time.Minute)).Fn(w)
+		TendPCSleepers(traceNow.Add(time.Minute)).Fn(w)
 		if woke := onlyTraceRow(t, sink, ActionTypePCWoke); woke.Payload["reason"] != pcWokeMovedOut || woke.Payload["from_room"] != "bedroom_3" {
 			t.Errorf("pc_woke payload %v, want moved_out from bedroom_3", woke.Payload)
 		}

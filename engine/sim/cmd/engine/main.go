@@ -778,26 +778,25 @@ func run(rt runtime, stop stopSignals) error {
 	handlers.RegisterPayWithItemHandlers(rt.World)
 	handlers.RegisterLaborHandlers(rt.World) // LLM-187: wake the employer when a worker solicits work (accept_work/decline_work)
 	sim.RegisterAcquaintanceSubscriber(rt.World)
-	sim.RegisterVisitorReturnerSubscriber(rt.World)       // LLM-372: promote a traveler who meets a player to a durable returner + record familiarity
-	sim.RegisterRoomWalkSubscriber(rt.World)              // LLM-768: walk a stoker to the hearth (keeper back after) and a diner to a seat, inside rooms
-	sim.RegisterStoreGuest(rt.World)                      // LLM-1702: the guest of the store room goes to his seat
-	sim.RegisterSummonSubscriber(rt.World)                // ZBBS-HOME-311: advance summon errands on arrival + arrival-warrant suppression hook
-	sim.RegisterTravel(rt.World)                          // LLM-1551: a villager who walks to a sign to go to another village
-	sim.RegisterJourneys(rt.World)                        // LLM-1546: a guest who walks to the sign for his village goes home
-	sim.RegisterSleepSubscriber(rt.World)                 // ZBBS-HOME-284 #2: auto-sleep NPCs on arrival home
-	sim.RegisterClosedBusinessSubscriber(rt.World)        // ZBBS-HOME-353: remember a business found shut on arrival
-	sim.RegisterOutOfStockSubscriber(rt.World)            // ZBBS-HOME-363: remember a vendor-item found out of stock on a failed buy
-	sim.RegisterDeclinedWorkSubscriber(rt.World)          // LLM-198: remember an employer that declined a labor offer; drop it from the worker's seek-work directory for 12h
-	sim.RegisterSaleStandoffSubscriber(rt.World)          // LLM-525: remember a buy negotiation that dead-ended; drop that (shop, item) from the buy directory for 4h
-	sim.RegisterTradeReversalSubscriber(rt.World)         // LLM-555: remember selling an item to someone; refuse buying that good back off them for 3h
-	sim.RegisterNoHiringSubscriber(rt.World)              // LLM-210: remember a business whose keeper was on break (present but not hireable); drop it from the seek-work directory
-	sim.RegisterSeekWorkVisitedSubscriber(rt.World)       // LLM-563: remember a business called at while job-hunting; rank it after untried ones in the seek-work directory for 2h
-	sim.RegisterHelpedByWorkerSubscriber(rt.World)        // LLM-228: employer remembers a worker who completed a paid job; recall it at the decision section when they solicit again (36h)
-	sim.RegisterKnownPlaceSubscriber(rt.World)            // LLM-77: remember a place's affordance on gather/purchase (durable world-memory)
-	sim.RegisterGatherTargetSubscriber(rt.World)          // LLM-93: remember the bush an NPC walked to, so gather prefers it over the nearest
-	sim.RegisterLaborArrivalSubscriber(rt.World)          // LLM-229: start a hired worker's job when they (and the owner) reach the employer's workplace
-	sim.RegisterLodgingMorningDescentSubscriber(rt.World) // ZBBS-HOME-312 #2: walk a naturally-woken lodger PC down to the common room
-	sim.RegisterStoryWatcher(rt.World)                    // LLM-892: finish a player's story beat from the event that completes it
+	sim.RegisterVisitorReturnerSubscriber(rt.World) // LLM-372: promote a traveler who meets a player to a durable returner + record familiarity
+	sim.RegisterRoomWalkSubscriber(rt.World)        // LLM-768: walk a stoker to the hearth (keeper back after) and a diner to a seat, inside rooms
+	sim.RegisterStoreGuest(rt.World)                // LLM-1702: the guest of the store room goes to his seat
+	sim.RegisterSummonSubscriber(rt.World)          // ZBBS-HOME-311: advance summon errands on arrival + arrival-warrant suppression hook
+	sim.RegisterTravel(rt.World)                    // LLM-1551: a villager who walks to a sign to go to another village
+	sim.RegisterJourneys(rt.World)                  // LLM-1546: a guest who walks to the sign for his village goes home
+	sim.RegisterSleepSubscriber(rt.World)           // ZBBS-HOME-284 #2: auto-sleep NPCs on arrival home
+	sim.RegisterClosedBusinessSubscriber(rt.World)  // ZBBS-HOME-353: remember a business found shut on arrival
+	sim.RegisterOutOfStockSubscriber(rt.World)      // ZBBS-HOME-363: remember a vendor-item found out of stock on a failed buy
+	sim.RegisterDeclinedWorkSubscriber(rt.World)    // LLM-198: remember an employer that declined a labor offer; drop it from the worker's seek-work directory for 12h
+	sim.RegisterSaleStandoffSubscriber(rt.World)    // LLM-525: remember a buy negotiation that dead-ended; drop that (shop, item) from the buy directory for 4h
+	sim.RegisterTradeReversalSubscriber(rt.World)   // LLM-555: remember selling an item to someone; refuse buying that good back off them for 3h
+	sim.RegisterNoHiringSubscriber(rt.World)        // LLM-210: remember a business whose keeper was on break (present but not hireable); drop it from the seek-work directory
+	sim.RegisterSeekWorkVisitedSubscriber(rt.World) // LLM-563: remember a business called at while job-hunting; rank it after untried ones in the seek-work directory for 2h
+	sim.RegisterHelpedByWorkerSubscriber(rt.World)  // LLM-228: employer remembers a worker who completed a paid job; recall it at the decision section when they solicit again (36h)
+	sim.RegisterKnownPlaceSubscriber(rt.World)      // LLM-77: remember a place's affordance on gather/purchase (durable world-memory)
+	sim.RegisterGatherTargetSubscriber(rt.World)    // LLM-93: remember the bush an NPC walked to, so gather prefers it over the nearest
+	sim.RegisterLaborArrivalSubscriber(rt.World)    // LLM-229: start a hired worker's job when they (and the owner) reach the employer's workplace
+	sim.RegisterStoryWatcher(rt.World)              // LLM-892: finish a player's story beat from the event that completes it
 	cascade.RegisterProductionCascades(worldCtx, rt.World, rt.LLMClient)
 
 	// LLM-695: the magistrates' sittings. Reads the durable record through the

@@ -13,9 +13,9 @@ import "time"
 // PCSleepStarted is emitted on a fresh PC bed-down (idle auto-bed or the
 // explicit /pc/sleep route) after SleepingUntil is stamped. An already-sleeping
 // PC is a no-op that emits nothing, so every PCSleepStarted is a real
-// transition. WakeAt is the safety-cap instant the client renders as the
-// "wake by" time (the PC usually wakes earlier, when fully rested); At is the
-// bed-down instant. Both UTC.
+// transition. WakeAt is the end of the sleep window, which is set again
+// before it runs out (TendPCSleepers): it says that the player sleeps, not when they wake.
+// At is the bed-down instant. Both UTC.
 type PCSleepStarted struct {
 	EventBase
 	ActorID ActorID
@@ -29,23 +29,17 @@ func (PCSleepStarted) isSimEvent() {}
 // sleeping). Reason carries which path woke them, matching v1's three reasons:
 //
 //   - "manual" — the player hit Wake (the /pc/wake route, sim.WakePC).
-//   - "auto"   — the sleep sweep woke them: fully rested (tiredness <= 0, the
-//     normal case) or the safety cap fired (WakeExpiredPCSleepers).
+//   - "auto"   — the sleep sweep woke them, as the bed is not theirs any more:
+//     checkout, or something moved them out of the room (TendPCSleepers).
 //   - "input"  — the player took an action while asleep (touchPCInput), so the
 //     action both wakes them and proceeds.
 //
-// At is the wake instant (UTC). FromRoomID is the room the PC was sleeping in
-// (its bed-down InsideRoomID), captured BEFORE the wake clears it: the
-// morning-descent subscriber relocates the PC from this room to the common room
-// off the event rather than live actor state, because the wake clears
-// InsideRoomID immediately (LLM-14: an awake PC must never be bedroom-scoped). 0
-// when the PC held no room scope.
+// At is the wake instant (UTC).
 type PCSleepEnded struct {
 	EventBase
-	ActorID    ActorID
-	Reason     string
-	FromRoomID RoomID
-	At         time.Time
+	ActorID ActorID
+	Reason  string
+	At      time.Time
 }
 
 func (PCSleepEnded) isSimEvent() {}

@@ -405,7 +405,7 @@ func TestCampWork_WalkingOffUndoes(t *testing.T) {
 	})
 }
 
-// A player sleeps in their own tent and wakes stiff at the tent's rest floor —
+// A player sleeps in their own tent and rests down to the tent's rest floor only —
 // lower when their fire was lit as they lay down.
 func TestTentSleep_RestFloor(t *testing.T) {
 	sleepFrom := func(t *testing.T, light bool) int {
@@ -445,12 +445,12 @@ func TestTentSleep_RestFloor(t *testing.T) {
 			pc.LastPCSeenAt = &seen
 			tired = pc.Needs["tiredness"]
 		})
-		if _, err := w.Send(sim.WakeExpiredPCSleepers(later)); err != nil {
-			t.Fatalf("WakeExpiredPCSleepers: %v", err)
+		if _, err := w.Send(sim.TendPCSleepers(later)); err != nil {
+			t.Fatalf("TendPCSleepers: %v", err)
 		}
 		mustSend(t, w, func(world *sim.World) { asleep = world.Actors["pc"].SleepingUntil != nil })
-		if asleep {
-			t.Errorf("still asleep at the rest floor, want woken stiff")
+		if !asleep {
+			t.Errorf("woken at the rest floor, want asleep until the player acts")
 		}
 		return tired
 	}

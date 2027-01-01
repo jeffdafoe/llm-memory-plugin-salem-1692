@@ -287,7 +287,6 @@ func idleLodgerIsBeddedUpstairsAndWakesThere(t *testing.T, sid StructureID) {
 	jeff.LastPCInputAt = &idleSince
 	jeff.LastPCSeenAt = &now
 	w, _ := upstairsWorldAt(sid, jeff)
-	RegisterLodgingMorningDescentSubscriber(w)
 	setActorInsideStructure(w, jeff, sid)
 
 	if _, err := AutoBedIdleLodgerPCs(now).Fn(w); err != nil {
@@ -298,16 +297,24 @@ func idleLodgerIsBeddedUpstairsAndWakesThere(t *testing.T, sid StructureID) {
 		t.Fatalf("idle in the common room: state %s, square %v %q — want asleep in their bed", jeff.State, jeff.RoomSquare, jeff.RoomSquareRoom)
 	}
 
-	// Rested by morning: the sweep wakes them, and they stay in their room —
-	// no descent to the common room.
+	// Rested by morning, and the page is loaded anew: still in their bed
+	// (LLM-1715). They get up when the player acts, and stay in their room.
 	jeff.Needs["tiredness"] = 0
 	later := now.Add(8 * time.Hour)
-	jeff.LastPCSeenAt = &later
-	if _, err := WakeExpiredPCSleepers(later).Fn(w); err != nil {
+	jeff.LastPCSeenAt = nil
+	jeff.LoginUsername = "jeff"
+	if _, err := StampConnectedPCsSeen(map[string]struct{}{"jeff": {}}).Fn(w); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := TendPCSleepers(later).Fn(w); err != nil {
+		t.Fatal(err)
+	}
+	if jeff.State != StateSleeping || jeff.RoomSquare == nil || !guest.IsBed(*jeff.RoomSquare) {
+		t.Errorf("morning: state %s, square %v — want asleep in their bed", jeff.State, jeff.RoomSquare)
+	}
+	TouchPCInput(w, "jeff", later)
 	if jeff.State == StateSleeping || jeff.InsideRoomID != upBedroom2 {
-		t.Errorf("morning: state %s, room %d — want awake in bedroom 2", jeff.State, jeff.InsideRoomID)
+		t.Errorf("after acting: state %s, room %d — want awake in bedroom 2", jeff.State, jeff.InsideRoomID)
 	}
 }
 

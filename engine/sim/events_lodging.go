@@ -3,9 +3,8 @@ package sim
 import "time"
 
 // events_lodging.go — PCRelocatedToCommon: a PC was moved out of a private room
-// to its structure's common room by the lodging day-cycle. Two emitters:
-// checkout eviction (EvictExpiredOccupants, Reason LodgingReasonCheckout) and,
-// from ZBBS-HOME-312 Part 2, natural morning descent (Reason LodgingReasonMorning).
+// to its structure's common room by the lodging day-cycle: checkout
+// eviction (EvictExpiredOccupants, Reason LodgingReasonCheckout).
 //
 // The httpapi hub translates this to a private `room_event` narration frame the
 // Godot client already renders in the talk panel (event_client.gd ->

@@ -37,7 +37,7 @@ import (
 // the sleep-fade overlay + top-bar chip), and PC LODGING RELOCATION
 // (PCRelocatedToCommon → room_event — the private brown-panel narration shown
 // when the lodging day-cycle moves a PC from a private room to the common room,
-// on checkout eviction or morning descent), and INSIDE STATE
+// on checkout eviction), and INSIDE STATE
 // (ActorInsideChanged → npc_inside_changed — the sprite visibility +
 // see-through-structure stand-offset flip when an actor enters or leaves a
 // structure, restoring the v1 broadcast the rewrite dropped, ZBBS-WORK-373),
@@ -644,7 +644,7 @@ func TranslateEvent(evt sim.Event) (WireFrame, bool) {
 			return WireFrame{}, false
 		}
 		// A PC was moved from a private room to its structure's common room by
-		// the lodging day-cycle (checkout eviction or morning descent). Surfaced
+		// the lodging day-cycle (checkout eviction). Surfaced
 		// as a private room_event narration — the client's _on_room_event matches
 		// it to its own PC by actor_id and renders the brown-panel line. actor_name
 		// is "" (the engine convention for second-person felt narration: there is
