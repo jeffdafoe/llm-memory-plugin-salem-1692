@@ -86,7 +86,7 @@ const MOST := 1e9  # no number of a saved watch is larger; far larger ones do no
 enum Ground { OPEN, WILD, PIECE, DUCK }
 enum State { ON, WON, LOST }
 ## Why a piece cannot go somewhere, or be made better.
-enum Why { OK, OVER, UNKNOWN, GROUND, TAKEN, ACORNS, ANIMAL, CLOSES, BEST, SHUTS_IN }
+enum Why { OK, OVER, UNKNOWN, GROUND, TAKEN, ACORNS, ANIMAL, CLOSES, BEST, SHUTS_IN, ONE_MOSES, BUSY }
 enum Run { REST, OUT, GO_SIT, SIT, BACK }
 ## What a raccoon or a groundhog is at, when it is not walking. UNDER the ground nothing
 ## reaches it.
@@ -135,29 +135,44 @@ const ANIMALS := {
 ## way there and back makes a difference, so it matters where its kennel stands. It goes
 ## round every piece, and its short rest makes up for that: with a longer one a maze with
 ## a dog was clearly harder to hold than when the dog ran over the fences (LLM-1704).
+## The scarecrow startles all that come near it, crows too, each of them once, and then hangs
+## still for a while. There is one Moses, and he fires when the player says so (fire).
+## pause is how many seconds a piece does nothing while it is made into that level (Jeff,
+## 2027-01-01): the player has to choose the moment. frights is how many seconds the fright of
+## a gust or a shot lasts; that of a dog or a duck lasts SCARE_TIME.
 const PIECES := {
     "fence": [
         {"cost": 1, "reach": 0.0},
     ],
     "apples": [
-        {"cost": 10, "reach": 3.2, "every": 0.9, "takes": 4.5},
-        {"cost": 20, "reach": 3.5, "every": 0.8, "takes": 9.5},
-        {"cost": 45, "reach": 3.9, "every": 0.7, "takes": 20.0},
+        {"cost": 10, "reach": 3.2, "every": 0.9, "takes": 4.5, "pause": 0.0},
+        {"cost": 20, "reach": 3.5, "every": 0.8, "takes": 9.5, "pause": 6.0},
+        {"cost": 45, "reach": 3.9, "every": 0.7, "takes": 20.0, "pause": 9.0},
     ],
     "smoke": [
-        {"cost": 12, "reach": 2.5, "slows": 0.4},
-        {"cost": 15, "reach": 2.8, "slows": 0.3},
-        {"cost": 25, "reach": 3.2, "slows": 0.25},
+        {"cost": 12, "reach": 2.5, "slows": 0.4, "pause": 0.0},
+        {"cost": 15, "reach": 2.8, "slows": 0.3, "pause": 6.0},
+        {"cost": 25, "reach": 3.2, "slows": 0.25, "pause": 9.0},
+    ],
+    "scarecrow": [
+        {"cost": 15, "reach": 2.2, "every": 4.0, "takes": 3.0, "frights": 2.5, "pause": 0.0},
+        {"cost": 15, "reach": 2.6, "every": 3.0, "takes": 7.0, "frights": 3.0, "pause": 6.0},
+        {"cost": 30, "reach": 3.0, "every": 2.0, "takes": 15.0, "frights": 3.5, "pause": 9.0},
     ],
     "dog": [
-        {"cost": 20, "reach": 0.0, "every": 1.0, "takes": 14.0, "speed": 7.0, "runs": 60.0, "runners": 1},
-        {"cost": 25, "reach": 0.0, "every": 1.0, "takes": 28.0, "speed": 8.0, "runs": 60.0, "runners": 1},
-        {"cost": 45, "reach": 0.0, "every": 1.0, "takes": 55.0, "speed": 9.0, "runs": 60.0, "runners": 1},
+        {"cost": 20, "reach": 0.0, "every": 1.0, "takes": 14.0, "speed": 7.0, "runs": 60.0, "runners": 1, "pause": 0.0},
+        {"cost": 25, "reach": 0.0, "every": 1.0, "takes": 28.0, "speed": 8.0, "runs": 60.0, "runners": 1, "pause": 8.0},
+        {"cost": 45, "reach": 0.0, "every": 1.0, "takes": 55.0, "speed": 9.0, "runs": 60.0, "runners": 1, "pause": 12.0},
     ],
     "duck": [
-        {"cost": 25, "reach": 7.0, "every": 3.0, "takes": 10.0, "speed": 4.0, "runs": 4.0, "runners": 1, "around": 0.65},
-        {"cost": 30, "reach": 7.0, "every": 2.5, "takes": 13.0, "speed": 4.5, "runs": 4.5, "runners": 1, "around": 0.8},
-        {"cost": 50, "reach": 8.0, "every": 2.5, "takes": 14.0, "speed": 4.5, "runs": 4.5, "runners": 2, "around": 0.8},
+        {"cost": 25, "reach": 7.0, "every": 3.0, "takes": 10.0, "speed": 4.0, "runs": 4.0, "runners": 1, "around": 0.65, "pause": 0.0},
+        {"cost": 30, "reach": 7.0, "every": 2.5, "takes": 13.0, "speed": 4.5, "runs": 4.5, "runners": 1, "around": 0.8, "pause": 8.0},
+        {"cost": 50, "reach": 8.0, "every": 2.5, "takes": 14.0, "speed": 4.5, "runs": 4.5, "runners": 2, "around": 0.8, "pause": 12.0},
+    ],
+    "moses": [
+        {"cost": 50, "reach": 7.0, "every": 20.0, "takes": 40.0, "frights": 2.5, "pause": 0.0},
+        {"cost": 60, "reach": 8.0, "every": 17.0, "takes": 75.0, "frights": 3.0, "pause": 12.0},
+        {"cost": 90, "reach": 9.0, "every": 14.0, "takes": 140.0, "frights": 3.5, "pause": 18.0},
     ],
 }
 
@@ -299,6 +314,8 @@ class Piece:
     var runners: Array[Runner] = []
     var robbed := 0.0  # seconds until a boy has apples again
     var tipped := false  # a smoke pot on its side
+    var busy := 0.0  # seconds until it has become the level that it is, and works again
+    var known := {}  # (scarecrow) the animals that have fallen for it, by id
 
 
 ## A dog or a duck. The dog runs through the maze like everybody who walks, the duck
@@ -355,6 +372,7 @@ var _queue: Array = []  # the rest of this wave: [animal, seconds after the one 
 var _queue_wait := 0.0
 var _behind := 0.0  # time handed to update() and not yet played
 var _last_id := 0
+var _powder := 0.0  # seconds until Moses has loaded, kept while he is not on the field
 var _owed := 0  # what Moses pays when the field is empty, or the next wave begins
 var _events: Array[Dictionary] = []
 ## The maps of ways that have been asked for since the ground last changed, see _map().
@@ -450,7 +468,7 @@ func waves_total() -> int:
 
 ## Everything that happened since the last call, in order: dictionaries with "what"
 ## ("wave", "throw", "land", "home", "ate", "jump", "chase", "sit", "pay", "over", "steal",
-## "stolen", "push", "tipped", "dig", "under", "up") and "pos".
+## "stolen", "push", "tipped", "dig", "under", "up", "gust", "fire", "better") and "pos".
 func take_events() -> Array[Dictionary]:
     var out := _events
     _events = []
@@ -475,6 +493,8 @@ func may_place(kind: String, cell: int) -> Why:
     var why := _may_stand(cell, Ground.PIECE, kind == "dog")
     if why != Why.OK:
         return why
+    if kind == "moses" and pieces.any(func(p: Piece) -> bool: return p.kind == "moses"):
+        return Why.ONE_MOSES
     if acorns < int(PIECES[kind][0]["cost"]):
         return Why.ACORNS
     return Why.OK
@@ -485,7 +505,10 @@ func place(kind: String, cell: int) -> Why:
     if why != Why.OK:
         return why
     acorns -= int(PIECES[kind][0]["cost"])
-    _put(kind, cell, 0)
+    var p := _put(kind, cell, 0)
+    if kind == "moses":
+        # Else one could sell him and have him back with a loaded musket.
+        p.wait = _powder
     _forget_maps()
     return Why.OK
 
@@ -497,6 +520,8 @@ func may_improve(p: Piece) -> Why:
         return Why.UNKNOWN
     if p.level + 1 >= PIECES[p.kind].size():
         return Why.BEST
+    if p.busy > 0.0:
+        return Why.BUSY
     if acorns < int(PIECES[p.kind][p.level + 1]["cost"]):
         return Why.ACORNS
     return Why.OK
@@ -509,7 +534,36 @@ func improve(p: Piece) -> Why:
     p.level += 1
     acorns -= int(stats(p)["cost"])
     _house_runners(p)
+    p.busy = stats(p)["pause"]
+    # Whoever is out comes home first.
+    for r in p.runners:
+        if r.run != Run.REST and r.run != Run.BACK:
+            _stand_up(r)
+            _turn_back(r)
     return Why.OK
+
+
+## Whether Moses can fire: he is there, he has loaded, and he is not busy.
+func may_fire() -> bool:
+    return state == State.ON and pieces.any(func(p: Piece) -> bool: return p.kind == "moses" and p.wait <= 0.0 and p.busy <= 0.0)
+
+
+## Moses fires into the air, and all within his reach take fright, in the air too. Then he has
+## to load again.
+func fire() -> bool:
+    if not may_fire():
+        return false
+    for p in pieces:
+        if p.kind != "moses":
+            continue
+        var s := stats(p)
+        p.wait = s["every"]
+        _tell("fire", p.pos, {"reach": s["reach"]})
+        for a in animals:
+            if not a.gone and p.pos.distance_to(a.pos) <= s["reach"]:
+                _startle(a, s["takes"], s["frights"])
+    _clear_gone()
+    return true
 
 
 ## What a piece brings when it is sold: a share of all that was paid for it.
@@ -530,6 +584,8 @@ func sell(p: Piece) -> bool:
     for a in animals:
         if a.prey == p:
             _stop_trick(a)
+    if p.kind == "moses":
+        _powder = p.wait
     pieces.erase(p)
     ground[p.cell] = Ground.OPEN
     _forget_maps()
@@ -585,8 +641,13 @@ func step() -> void:
         a.eat_again = maxf(0.0, a.eat_again - STEP)
         a.scare_left = maxf(0.0, a.scare_left - STEP)
         a.scare_again = maxf(0.0, a.scare_again - STEP)
+    _powder = maxf(0.0, _powder - STEP)
     for p in pieces:
         p.robbed = maxf(0.0, p.robbed - STEP)
+        if p.busy > 0.0:
+            p.busy = maxf(0.0, p.busy - STEP)
+            if p.busy <= 0.0:
+                _tell("better", p.pos)
         match p.kind:
             "fence":
                 pass
@@ -594,6 +655,10 @@ func step() -> void:
                 _throw_apples(p)
             "smoke":
                 _blow_smoke(p)
+            "scarecrow":
+                _catch_the_wind(p)
+            "moses":
+                p.wait = maxf(0.0, p.wait - STEP)
             _:
                 for r in p.runners:
                     _run(p, r)
@@ -1059,6 +1124,8 @@ func _tempts(a: Animal) -> Piece:
         if not _is(x + DX[k], y + DY[k], Ground.PIECE):
             continue
         var p := piece_at((y + DY[k]) * cols + x + DX[k])
+        if p.busy > 0.0:
+            continue
         if not (p.kind == "apples" and p.robbed <= 0.0) and not (p.kind == "smoke" and not p.tipped):
             continue
         if not animals.any(func(b: Animal) -> bool: return b.trick != Trick.NONE and b.prey == p):
@@ -1111,6 +1178,10 @@ func _stop_trick(a: Animal) -> void:
 func _fly(a: Animal) -> void:
     if a.eat_left > 0.0:
         return
+    if a.scare_left > 0.0:
+        # Back to the woods, as far as their edge.
+        a.pos.x = maxf(0.5, a.pos.x - ANIMALS[a.kind]["speed"] * FLEE_SPEED * STEP)
+        return
     a.pos = a.pos.move_toward(a.land, ANIMALS[a.kind]["speed"] * STEP)
     if a.pos.is_equal_approx(a.land):
         _eat_corn(a)
@@ -1141,15 +1212,15 @@ func _change_mind(a: Animal, takes: float) -> bool:
 ## nothing stops or turns it; it only wishes for less. When that was the last of its wish
 ## it runs home from there, even if it was about to land in the corn. A trick that is not
 ## finished comes to nothing, and there is no second one. An apple that it carried is lost.
-func _startle(a: Animal, takes: float) -> void:
+func _startle(a: Animal, takes: float, lasts := SCARE_TIME) -> void:
     if a.trick == Trick.UNDER:
         return
     if _change_mind(a, takes) or a.jumping or a.scare_again > 0.0:
         return
     _stop_trick(a)
     a.loot = false
-    a.scare_left = SCARE_TIME
-    a.scare_again = SCARE_AGAIN
+    a.scare_left = lasts
+    a.scare_again = SCARE_AGAIN + lasts - SCARE_TIME
     a.eat_left = 0.0
     # Its last cell is still free and has a way: _may_stand looks after both.
     if a.next >= 0:
@@ -1173,7 +1244,7 @@ func _walk_home() -> void:
 ## else a tight maze, where many throwers reach the same animal, is worse than a row.
 func _throw_apples(p: Piece) -> void:
     p.wait = maxf(0.0, p.wait - STEP)
-    if p.wait > 0.0 or p.robbed > 0.0:
+    if p.wait > 0.0 or p.robbed > 0.0 or p.busy > 0.0:
         return
     var s := stats(p)
     var best: Animal = null
@@ -1226,12 +1297,30 @@ func _fly_apples() -> void:
 
 ## Two pots on one place are no slower than the better one.
 func _blow_smoke(p: Piece) -> void:
-    if p.tipped:
+    if p.tipped or p.busy > 0.0:
         return
     var s := stats(p)
     for a in animals:
         if not a.flies and p.pos.distance_to(a.pos) <= s["reach"]:
             a.slow = minf(a.slow, s["slows"])
+
+
+## A gust swings the scarecrow's arms when somebody comes near it who has not seen that yet.
+## All of those who are near take fright.
+func _catch_the_wind(p: Piece) -> void:
+    p.wait = maxf(0.0, p.wait - STEP)
+    if p.wait > 0.0 or p.busy > 0.0:
+        return
+    var s := stats(p)
+    var near := animals.filter(func(a: Animal) -> bool:
+        return not a.gone and not a.jumping and a.trick != Trick.UNDER and a.scare_again <= 0.0 and not p.known.has(a.id) and p.pos.distance_to(a.pos) <= s["reach"])
+    if near.is_empty():
+        return
+    p.wait = s["every"]
+    _tell("gust", p.pos)
+    for a: Animal in near:
+        p.known[a.id] = true
+        _startle(a, s["takes"], s["frights"])
 
 
 ## A dog or a duck, for one step.
@@ -1240,7 +1329,7 @@ func _run(p: Piece, r: Runner) -> void:
     match r.run:
         Run.REST:
             r.wait = maxf(0.0, r.wait - STEP)
-            if r.wait <= 0.0:
+            if r.wait <= 0.0 and p.busy <= 0.0:
                 _set_off(p, r)
         Run.OUT:
             r.left -= STEP
@@ -1529,6 +1618,8 @@ func _put_back(row: Dictionary) -> bool:
     var cell := _whole(row, "cell")
     var level := _whole(row, "level")
     if level < 0 or level >= PIECES[row["kind"]].size() or _may_stand(cell, Ground.PIECE) != Why.OK:
+        return false
+    if row["kind"] == "moses" and pieces.any(func(p: Piece) -> bool: return p.kind == "moses"):
         return false
     _put(row["kind"], cell, level)
     return true

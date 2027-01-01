@@ -102,6 +102,12 @@ func _everybody_has_every_movement() -> void:
         _has("groundhog", move)
     _has("pot_tipped", "lies", ["south", "west"])
     _has("heap", "lies", ["south"])
+    for who in ["scarecrow", "scarecrow_snow"]:
+        _has(who, "still", ["south"])
+        _has(who, "gust", ["south"])
+    for who in ["moses", "moses_cold"]:
+        for move in ["waits", "fires", "loads"]:
+            _has(who, move, ["south"])
     _has("apples_gone", "empty", ["south"])
     for part in [["raccoon", "steal", Watch.STEAL_TIME], ["raccoon", "push", Watch.PUSH_TIME], ["groundhog", "dig", Watch.DIG_TIME], ["groundhog", "up", Watch.DIG_TIME]]:
         _check("%s, %s takes as long as the rules" % [part[0], part[1]], absf(Art.length(part[0], part[1]) - part[2]) < 0.01, true)
