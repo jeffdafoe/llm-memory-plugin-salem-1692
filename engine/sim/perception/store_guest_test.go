@@ -34,6 +34,8 @@ You sit at the table in the store room of the Tavern, behind an old blanket, by 
 - You said (3m ago): An old man had it before me.
 
 
+Tell nothing new of the old man.
+
 If you have something to say, say it with speak, in one to three short sentences. Else call done.
 `
 
@@ -66,6 +68,7 @@ func storeGuestIsAskedAboutTheTray() (*sim.Snapshot, sim.ActorID, []sim.WarrantM
 			{Group: sim.StoreGuestTexts, Index: 1, Language: "en"}: "Abel Test",
 			{Group: sim.StoreGuestTexts, Index: 2, Language: "en"}: "Abel Test goes from village to village and tries out trays.",
 			{Group: sim.StoreGuestTexts, Index: 3, Language: "en"}: "He speaks low, in short sentences.",
+			{Group: sim.StoreGuestTexts, Index: 6, Language: "en"}: "Tell nothing new of the old man.",
 		},
 	}
 	return snap, sim.StoreGuestID, []sim.WarrantMeta{{TriggerActorID: "anne", SourceActorID: "anne", HuddleID: "h1", OccurredAt: at,

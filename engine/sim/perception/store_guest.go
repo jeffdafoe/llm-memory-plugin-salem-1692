@@ -15,16 +15,17 @@ import (
 
 // StoreGuestView is his scene.
 type StoreGuestView struct {
-	Place   string   // the building's name
-	InStore bool     // at his table; else still on his way to it, or on his way out
-	Company []string // who sits or stands in there with him
+	Place    string   // the building's name
+	InStore  bool     // at his table; else still on his way to it, or on his way out
+	Company  []string // who sits or stands in there with him
+	Reminder string   // sim.StoreGuestReminder
 }
 
 func buildStoreGuest(snap *sim.Snapshot, actorID sim.ActorID, a *sim.ActorSnapshot, s SurroundingsView) *StoreGuestView {
 	if snap == nil || a == nil || !sim.IsStoreGuest(actorID) {
 		return nil
 	}
-	v := &StoreGuestView{Place: s.StructureName, InStore: sim.RoomScopeIn(snap.Structures, a.InsideStructureID, a.InsideRoomID) != 0}
+	v := &StoreGuestView{Place: s.StructureName, Reminder: sim.StoreGuestReminder(snap.Texts), InStore: sim.RoomScopeIn(snap.Structures, a.InsideStructureID, a.InsideRoomID) != 0}
 	for _, group := range [][]HuddleMember{s.HuddleMembers, s.CoPresent} {
 		for _, m := range group {
 			v.Company = append(v.Company, descriptorLabel(m.DisplayName, m.Role, m.Acquainted))
@@ -54,5 +55,8 @@ func renderStoreGuest(b *strings.Builder, p Payload) {
 	b.WriteString("\n\n")
 	renderRecentConversation(b, p.RecentConversation, p.RenderedAt)
 	renderTurnState(b, p.TurnState, false, false)
+	if v.Reminder != "" {
+		fmt.Fprintf(b, "\n%s\n", v.Reminder)
+	}
 	b.WriteString("\nIf you have something to say, say it with speak, in one to three short sentences. Else call done.\n")
 }

@@ -30,6 +30,8 @@ const (
 	// has a limit (MaxTextChars).
 	storeTextCharacter     = 2
 	storeTextCharacterLast = 5
+	// What his prompt ends with: the model goes by what it read last.
+	storeTextReminder = 6
 	// What he says at the tray, each at most once in a visit.
 	storeTextSit     = 10 // a player sits down for the first time
 	storeTextBack    = 11 // comes back to a tray that was begun
@@ -72,6 +74,11 @@ func StoreGuestCharacter(texts map[TextKey]string) string {
 		}
 	}
 	return strings.Join(parts, "\n\n")
+}
+
+// StoreGuestReminder is what his prompt ends with, "" for nothing.
+func StoreGuestReminder(texts map[TextKey]string) string {
+	return textIn(texts, StoreGuestTexts, storeTextReminder, DefaultLanguage)
 }
 
 // storeGuestName is his name, "" when this village has no such guest.
