@@ -60,7 +60,8 @@ const STEP_UP_TIME := 0.25
 
 ## A piece that is being made better is pale, with a ring over it that fills.
 const BUSY := Color(0.82, 0.85, 0.92, 0.5)
-const RING := Color(1.0, 0.89, 0.59, 0.95)
+## Not the gold of the reach, the cards and the shot (Jeff, 2027-01-01).
+const RING := Color(0.76, 0.52, 1.0)
 const RING_BACK := Color(0.10, 0.07, 0.04, 0.7)
 const RING_R := 9.0
 ## Moses's shot: the field is lit for a moment, and a wave goes out as far as it is heard.
