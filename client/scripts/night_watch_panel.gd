@@ -4,7 +4,7 @@ extends CanvasLayer
 ## night_watch.gd.
 ##
 ##   panel.world = world     # its season and snow are those of the watch
-##   panel.open()            # a new watch, or the one that was closed, still paused
+##   panel.open()            # a new watch
 ##
 ## Everything works by pressing and letting go; hovering only shows a little more. Godot
 ## makes a mouse event of the first finger's touch, so there is one path for both, and
@@ -15,7 +15,8 @@ extends CanvasLayer
 ## on a piece that stands selects it, to make it better or to sell it. A tap on a smoke pot that
 ## a raccoon has pushed over sets it up again.
 ##
-## Closing keeps the watch, paused, until the page is left or somebody logs out.
+## Closing ends the watch (Jeff, 2027-01-01): who climbs up again begins a new one. So the
+## player is asked first, once the animals have come.
 ##
 ## Layer 4, the modal tier; main.gd blocks world input while it is open (opened / closed).
 
@@ -24,6 +25,8 @@ const StageScript = preload("res://scripts/night_watch_stage.gd")
 const Art = preload("res://scripts/night_watch_art.gd")
 const Cells = preload("res://scripts/night_watch_cells.gd")
 const PageScript = preload("res://scripts/night_watch_page.gd")
+
+const CLIMB_DOWN := "Climb down?\nThis watch will be over."
 
 const FONT: Font = preload("res://assets/fonts/IMFellEnglish-Regular.ttf")
 const TITLE_FONT: Font = preload("res://assets/fonts/IMFellGreatPrimerSC-Regular.ttf")
@@ -142,8 +145,17 @@ var _fill := ""
 ## was loaded.
 var page: CanvasLayer = null
 var _told := false
+## Asks before a watch is given up, and whether the game goes on after a no.
+var question: Question = null
+var _goes_on := false
 var _acorns := {}  # the pictures of an acorn on the bars -> how high they are
 var _popup_room := Rect2()  # upright: the popup lies over the cards and not on the field
+
+
+## Not away by a press beside it, for the reason that is in night_watch_page.gd.
+class Question extends ConfirmBox:
+    func _pressed_beside() -> void:
+        pass
 
 
 func _ready() -> void:
@@ -152,6 +164,9 @@ func _ready() -> void:
     page = CanvasLayer.new()
     page.set_script(PageScript)
     add_child(page)
+    question = Question.new()
+    question.closed.connect(_on_question_closed)
+    add_child(question)
     visible = false
     set_process(false)
     root.resized.connect(_on_resized)
@@ -170,11 +185,6 @@ func is_open() -> bool:
 
 func watch() -> Watch:
     return stage.watch
-
-
-## Whether the player left a watch that has begun and can go on with it.
-func is_waiting() -> bool:
-    return not _open and is_on() and watch().wave > 0
 
 
 ## Whether there is a watch that is not over.
@@ -202,14 +212,7 @@ func open() -> void:
     OrientationGuard.let_turn(true)
     visible = true
     set_process(true)
-    if watch() == null or watch().state != Watch.State.ON:
-        new_watch()
-    else:
-        _dress()
-        _lay_out()
-        stage.show_again()
-        stage.playing = not paused
-        _sync()
+    new_watch()
     if not _told:
         _told = true
         page.open({"fence": cards["fence"].get_meta("picture").texture, "apples": cards["apples"].get_meta("picture").texture,
@@ -243,15 +246,35 @@ func new_watch(rng_seed := randi()) -> void:
     _sync()
 
 
-## The watch waits, paused, until open(). One that is over is not kept.
+## The player wants to go. A watch that has begun is lost by it, so they are asked first, and
+## meanwhile the animals wait.
+func ask_to_close() -> void:
+    if not _open or question.is_open():
+        return
+    if not is_on() or watch().wave == 0:
+        close()
+        return
+    _goes_on = not paused
+    pause()
+    question.ask(CLIMB_DOWN, "Climb down", close, "Stay")
+
+
+## After a yes too: close() comes next then, and stops the game.
+func _on_question_closed() -> void:
+    if _goes_on:
+        go_on()
+
+
+## At once, and the watch is gone.
 func close() -> void:
     if not _open:
         return
+    _goes_on = false
+    question.close()
     page.close()
-    pause()
+    _forget_press()
     select(null)
-    if watch().state != Watch.State.ON:
-        stage.watch = null
+    stage.watch = null
     stage.playing = false
     _open = false
     OrientationGuard.let_turn(false)
@@ -264,7 +287,6 @@ func close() -> void:
 ## Logged out: the next one to play is perhaps somebody else.
 func reset() -> void:
     close()
-    stage.watch = null
     _told = false
 
 
@@ -303,7 +325,7 @@ func _unhandled_input(event: InputEvent) -> void:
         if selected != null:
             select(null)
         else:
-            close()
+            ask_to_close()
         get_viewport().set_input_as_handled()
 
 
@@ -864,7 +886,7 @@ func _build_ui() -> void:
     _space()
     points_label = _counter()
     pause_button = _button("Pause", _on_pause_pressed)
-    close_button = _button("Close", close)
+    close_button = _button("Close", ask_to_close)
 
     stage = StageScript.new()
     stage.clip_contents = true
