@@ -287,3 +287,33 @@ func TestPackhorseRound_TakenUpAgain(t *testing.T) {
 		t.Errorf("the next round leaves the old one %s", old.State)
 	}
 }
+
+// The wake over one keg: due, not while it is tapped, not with its mugs on the shelf, and due
+// again when they run low.
+func TestKegWakeOverABatch(t *testing.T) {
+	w := ciderStreet(t)
+	w.Recipes[CiderKeg] = &ItemRecipe{OutputItem: CiderKeg, OutputQty: 1, RateQty: 1, RatePerHours: 4}
+	john := w.Actors["john"]
+	john.Goods = GoodsOf(map[ItemKind]int{CiderItemKind: 4})
+	due := func() bool {
+		t.Helper()
+		w.republish()
+		e, _, ok := firstActionableLowEntry(john, w, 25, tenOClock, false)
+		return ok && e.Item == CiderKeg
+	}
+	if !due() {
+		t.Fatal("with four mugs and no keg none is due")
+	}
+	john.ProductionActivity = &ProductionActivity{Item: CiderItemKind, BatchQty: 20, RemainingSeconds: 1800, TotalSeconds: 1800}
+	if due() {
+		t.Error("a keg is due while one is tapped")
+	}
+	landProductionCycle(w, john.ID, john, john.ProductionActivity, tenOClock)
+	if n := john.Goods.Count(CiderItemKind); n != 24 || john.ProductionActivity != nil || due() {
+		t.Errorf("after the batch: %d mugs, still at it %v, due %v", n, john.ProductionActivity != nil, due())
+	}
+	john.Goods.Set(CiderItemKind, KegsRunLow)
+	if !due() {
+		t.Error("with eight mugs left none is due")
+	}
+}
