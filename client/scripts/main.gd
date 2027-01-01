@@ -851,7 +851,6 @@ func _build_ui() -> void:
     add_child(tray_layer)
     tray_layer.opened.connect(func(): _set_modal_blocker("tray", true))
     tray_layer.closed.connect(func(): _set_modal_blocker("tray", false))
-    top_bar.menu.tray_pressed.connect(func(): subgame_window.bring("tray", "The Chymist's Tray", tray_layer.open))
 
     # Door popup (LLM-785) — at the door of a house the player may not walk
     # into: Knock or Leave. Modal tier, like the repair panel.
@@ -1324,7 +1323,6 @@ func _show_login_screen(message: String) -> void:
         top_bar.menu.set_admin(false)
         top_bar.menu.set_settings_visible(false)
         top_bar.menu.set_night_watch_visible(false)
-        top_bar.menu.set_tray_visible(false)
         top_bar.visible = false
     if editor_panel != null:
         editor_panel.visible = false
@@ -1603,9 +1601,6 @@ func _on_pc_me_completed(result: int, code: int, _headers: PackedStringArray, bo
     if top_bar != null:
         top_bar.menu.set_clothes_visible(_pc_exists)
         top_bar.menu.set_night_watch_visible(may_play_night_watch(data))
-        top_bar.menu.set_tray_visible("tray" in data.get("test_games", []) and not bool(data.get("tray_in_store", false)))
-    if interior_panel_layer != null:
-        interior_panel_layer.behind_blanket = "tray" in data.get("test_games", [])
     if str(data.get("sprite_id", "")) != "":
         # PC already has a sprite — nothing to bootstrap. The shirt icon
         # reopens the creator.

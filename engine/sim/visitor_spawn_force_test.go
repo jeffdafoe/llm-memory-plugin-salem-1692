@@ -175,9 +175,6 @@ func TestStoreGuestComesAndGoes(t *testing.T) {
 		}
 		a.VisitorState.ExpiresAt = visitorSpawnNight.Add(time.Hour)
 	})
-	if !w.Published().StoreGuestHasCome() {
-		t.Error("the game on his table is not known")
-	}
 	tick(visitorSpawnNight.Add(61 * time.Minute))
 	do(func(world *sim.World) {
 		if a := world.Actors[sim.StoreGuestID]; a == nil || a.InsideRoomID != 0 || a.VisitorState.Phase != sim.VisitorPhaseDeparting {
@@ -195,7 +192,4 @@ func TestStoreGuestComesAndGoes(t *testing.T) {
 			}
 		}
 	})
-	if !w.Published().StoreGuestHasCome() {
-		t.Error("when he is gone, the game is back in the menu")
-	}
 }

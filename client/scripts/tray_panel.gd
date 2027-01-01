@@ -2,11 +2,9 @@ extends "res://scripts/brown_window.gd"
 ## The window of the chymist's tray (LLM-1702): the tray itself (tray_board.gd), the next
 ## tile, the crucible and the few buttons. The rules are tray.gd.
 ##
-##   subgame_window.bring("tray", "The Chymist's Tray", tray_layer.open)
-## or, when it lies on somebody's table, open_with.
+##   subgame_window.bring("tray", "The Chymist's Tray", tray_layer.open_with.bind(whom))
 ##
-## Only a player to whom the engine opens it hears of it (the setting test_games, entry
-## "tray:<login name>"); main.gd shows the line in the menu then.
+## It lies on the table in the Tavern's store room, and is played there alone (main.gd).
 ##
 ## The tray is kept on the device for each login name, after every move, so a player can go
 ## away at any time and find it as it was. How each tray ended is reported (ClientEvents,

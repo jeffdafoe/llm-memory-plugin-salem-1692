@@ -8,13 +8,13 @@ import (
 )
 
 // room_store_test.go — LLM-1702. The Tavern's store room, behind the blanket on the stage:
-// a player on the list goes in while somebody of the village is there; to anybody else, and
+// a player goes in while somebody of the village is there; to anybody else, and
 // at any other time, it is a shut store.
 
 const storeRoom RoomID = 17
 
 // storeWorld: the Tavern with its store room, two players downstairs and two villagers, with
-// "ann" on the list.
+// nobody in the store.
 func storeWorld(t *testing.T) *World {
 	t.Helper()
 	player := func(id ActorID) *Actor {
@@ -25,7 +25,6 @@ func storeWorld(t *testing.T) *World {
 	w, _ := upstairsWorldAt(upTavern, player("ann"), player("ben"), outdoors("guest", KindNPCShared), outdoors("lewis", KindNPCShared))
 	st := w.Structures[upTavern]
 	st.Rooms = append(st.Rooms, &Room{ID: storeRoom, StructureID: upTavern, Kind: RoomKindStore, Name: "store"})
-	w.Settings.TestGames = "tray:ann, night-watch:*"
 	w.Huddles, w.actorsByHuddle = map[HuddleID]*Huddle{}, map[HuddleID]map[ActorID]struct{}{}
 	for _, id := range []ActorID{"ann", "ben", "guest", "lewis"} {
 		setActorInsideStructure(w, w.Actors[id], upTavern)
@@ -33,7 +32,7 @@ func storeWorld(t *testing.T) *World {
 	return w
 }
 
-func TestStoreOpensToAPlayerOnTheListWhileSomebodyIsThere(t *testing.T) {
+func TestStoreOpensToAPlayerWhileSomebodyIsThere(t *testing.T) {
 	now := time.Date(2026, 12, 31, 23, 0, 0, 0, time.UTC)
 	w := storeWorld(t)
 	if _, err := goRoom(t, w, "ann", "store", now); refusedLine(err) != roomRefusedStore {
@@ -41,15 +40,12 @@ func TestStoreOpensToAPlayerOnTheListWhileSomebodyIsThere(t *testing.T) {
 	}
 
 	setActorRoom(w, w.Actors["guest"], storeRoom)
-	if _, err := goRoom(t, w, "ben", "store", now); refusedLine(err) != roomRefusedStore {
-		t.Errorf("a player who is not on the list: %v, want %q", err, roomRefusedStore)
-	}
 	if canEnterRoom(w, w.Actors["lewis"], storeRoom, now) {
 		t.Error("another villager may go in")
 	}
 	in, err := goRoom(t, w, "ann", "store", now)
 	if err != nil {
-		t.Fatalf("a player on the list: %v", err)
+		t.Fatalf("with somebody there: %v", err)
 	}
 	door := roomlayout.ForRoom(string(upTavern), "store").Door.Square
 	if in.Room != "store" || in.Square == nil || *in.Square != door {
@@ -100,7 +96,6 @@ func TestNobodyIsPutAtTheBlanket(t *testing.T) {
 func TestOnePlayerAtATimeInTheStore(t *testing.T) {
 	now := time.Date(2027, 1, 2, 1, 0, 0, 0, time.UTC)
 	w := guestWorld(t, now)
-	w.Settings.TestGames = "tray:*"
 	if _, err := goRoom(t, w, "ann", "store", now); err != nil {
 		t.Fatal(err)
 	}

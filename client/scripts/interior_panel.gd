@@ -499,9 +499,6 @@ var vacant_rooms: Array = []
 ## The bedroom the player holds here, from /pc/me (LLM-847): a pointer
 ## (LLM-855) marks its door in the hall. "" for none.
 var my_room := ""
-## Whether the player may go behind the Tavern's blanket (LLM-1702), from /pc/me. The engine
-## decides; by this the blanket is not drawn aside for somebody it will turn away.
-var behind_blanket := false
 var _blanket: StageBlanket = null
 ## In _after_walk: to the game on the table, no room of its own.
 const TRAY := "the tray"
@@ -4373,7 +4370,7 @@ func _go_now() -> void:
     # A hall door opens before they step through it (LLM-1227).
     # (The blanket not for one who will be turned away: they would see in.)
     if _swings(to) and not bool(_after_walk.get("opening", false)) \
-            and (not _is_blanket(to) or (behind_blanket and _lit_behind_blanket() and not _player_behind_blanket())):
+            and (not _is_blanket(to) or (_lit_behind_blanket() and not _player_behind_blanket())):
         _swing_open(to)
         _after_walk = {"to": to, "square": _after_walk.get("square", Vector2i(-1, -1)),
             "opening": true, "left": HALL_DOOR_SWING}

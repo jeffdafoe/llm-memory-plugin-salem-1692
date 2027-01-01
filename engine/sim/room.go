@@ -1,7 +1,6 @@
 package sim
 
 import (
-	"slices"
 	"time"
 )
 
@@ -132,7 +131,7 @@ func commonRoomForStructure(w *World, structureID StructureID) RoomID {
 //   - private: require an unexpired Active RoomAccess row on actor
 //   - staff: require actor.WorkStructureID == room.StructureID
 //   - hall: the structure's keeper, or a lodger there (LLM-801)
-//   - store: a player on the list, while a villager and no other player is in it (LLM-1702)
+//   - store: a player, while a villager and no other player is in it (LLM-1702)
 //   - unknown: fail closed
 //
 // MUST be called from inside a Command.Fn. Unexported by design.
@@ -176,11 +175,10 @@ func canEnterRoom(w *World, actor *Actor, roomID RoomID, now time.Time) bool {
 }
 
 // mayEnterStore reports whether actor may go into a store room (LLM-1702): a
-// player who may open the game in test called "tray", and only while somebody of
-// the village is in there. To everybody else, and at any other time, it is a shut
-// store. The client draws light behind its blanket by the same people in it.
+// player, and only while somebody of the village is in there. To everybody else,
+// and at any other time, it is a shut store. The client draws light behind its blanket by the same people in it.
 func mayEnterStore(w *World, actor *Actor, room *Room) bool {
-	if actor.Kind != KindPC || !slices.Contains(TestGamesOf(w.Settings.TestGames, actor.LoginUsername), "tray") {
+	if actor.Kind != KindPC {
 		return false
 	}
 	for _, a := range w.Actors {

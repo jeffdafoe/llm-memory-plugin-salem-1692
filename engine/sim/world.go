@@ -3126,7 +3126,6 @@ func (w *World) buildPublishedSnapshot() *Snapshot {
 		ZoomMinRegular:                w.Settings.ZoomMinRegular,
 		NightColor:                    w.Settings.NightColor,
 		TestGames:                     w.Settings.TestGames,
-		StoreGuestKnown:               w.storeGuestKnown(),
 		SnowTier:                      SnowTierNow(w),
 		Music:                         w.music,
 

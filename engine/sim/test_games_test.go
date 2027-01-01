@@ -85,7 +85,7 @@ func TestTestGamesSetting(t *testing.T) {
 			t.Errorf("after %q it reads %q, want %q", tc.raw, got, tc.want)
 		}
 	}
-	for _, asked := range []string{"night-watch", "tray"} {
+	for _, asked := range []string{"night-watch"} {
 		if !slices.Contains(testGames, asked) {
 			t.Errorf("the client asks for %s", asked)
 		}

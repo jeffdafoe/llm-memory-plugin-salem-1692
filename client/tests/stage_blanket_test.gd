@@ -146,22 +146,18 @@ func _test_a_player_goes_in() -> void:
     var went: Array = []
     var on_way := func(to: String): went.append(to)
     _panel.room_tapped.connect(on_way)
-    # [may go in, somebody is there] -> it opens first. The engine is asked each time, and
-    # its answer is the line they read.
-    for c in [[false, false, false], [true, false, false], [false, true, false], [true, true, true]]:
+    # With somebody there it opens first. The engine is asked each time, and its answer is
+    # the line they read.
+    for lit in [false, true]:
         went.clear()
-        _panel.behind_blanket = c[0]
-        if c[1] and not _world.placed_npcs.has("guest"):
+        if lit:
             _somebody("guest", "store", Vector2i(4, 4))
-        elif not c[1] and _world.placed_npcs.has("guest"):
-            _world.placed_npcs["guest"].free()
-            _world.placed_npcs.erase("guest")
         _panel.refresh()
         _panel._walk_there_then(BLANKET, "store")
-        _check("may %s, lit %s: drawn aside" % [c[0], c[1]], _panel._blanket._aside, c[2])
-        _check("may %s, lit %s: asked" % [c[0], c[1]], went, [] if c[2] else ["store"])
+        _check("lit %s: drawn aside" % lit, _panel._blanket._aside, lit)
+        _check("lit %s: asked" % lit, went, [] if lit else ["store"])
         _panel._walk_then(_panel.HALL_DOOR_SWING + 0.01)
-        _check("may %s, lit %s: asked once" % [c[0], c[1]], went, ["store"])
+        _check("lit %s: asked once" % lit, went, ["store"])
         _panel._shut_doors(5.0)
     _somebody("other", "store", Vector2i(6, 4)).set_meta("actor_kind", "pc")
     went.clear()
