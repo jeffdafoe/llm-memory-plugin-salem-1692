@@ -99,6 +99,10 @@ const GOLD := Color(0.95, 0.82, 0.58)
 const REACH_FILL := Color(1.0, 0.89, 0.59, 0.14)
 const REACH_LINE := Color(1.0, 0.89, 0.59, 0.85)
 const BAND := Color(0.95, 0.72, 0.25, 0.3)
+## The cell itself, where a piece would stand or the selected one stands: not the gold of the
+## reach around it, which is hardly seen on snow (Jeff, 2027-01-01).
+const CELL_FILL := Color(0.36, 0.80, 1.0, 0.34)
+const CELL_LINE := Color(0.36, 0.80, 1.0)
 const NO_FILL := Color(0.85, 0.22, 0.14, 0.16)
 const NO_BAND := Color(0.85, 0.22, 0.14, 0.28)
 const NO_LINE := Color(0.90, 0.30, 0.20, 0.9)
@@ -801,13 +805,13 @@ func _draw_aim() -> void:
     aim.draw_set_transform(Vector2.ZERO, 0.0, Vector2(by, by))
     if selected != null:
         _draw_reach(selected.pos, watch().stats(selected)["reach"], true)
-        aim.draw_rect(_cell_rect(selected.cell), REACH_LINE, false, 1.5)
+        # Only the line: the piece is under this, and a filling would colour it.
+        aim.draw_rect(_cell_rect(selected.cell), CELL_LINE, false, 2.0)
         return
     if not _aiming():
         return
     var good := aim_why == Watch.Why.OK
     var here := _cell_rect(aim_cell)
-    var line := REACH_LINE if good else NO_LINE
     if _by_finger:
         # The finger hides the cell, so its row and its column show where it is.
         var whole := stage.field_size()
@@ -815,7 +819,7 @@ func _draw_aim() -> void:
         aim.draw_rect(Rect2(0.0, here.position.y, whole.x, here.size.y), band)
         aim.draw_rect(Rect2(here.position.x, 0.0, here.size.x, whole.y), band)
     _draw_reach(watch().middle(aim_cell), Watch.PIECES[chosen][0]["reach"], good)
-    aim.draw_rect(here, line, false, 1.5)
+    _draw_cell(here, good)
     var foot := watch().middle(aim_cell) * StageScript.CELL + Vector2(0, StageScript.FOOT)
     var tint := Color(1, 1, 1, 0.7) if good else Color(1.0, 0.55, 0.5, 0.6)
     for look in _aim_looks():
@@ -827,6 +831,12 @@ func _aim_looks() -> Array[Art.Look]:
     if stage.joining == aim_cell:
         return stage.fence_looks(aim_cell)
     return [_look(chosen)]
+
+
+## The cell that is aimed at. The piece is drawn over it afterwards.
+func _draw_cell(cell: Rect2, good: bool) -> void:
+    aim.draw_rect(cell, CELL_FILL if good else NO_BAND)
+    aim.draw_rect(cell, CELL_LINE if good else NO_LINE, false, 2.0)
 
 
 func _draw_reach(pos: Vector2, reach: float, good: bool) -> void:
