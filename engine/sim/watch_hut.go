@@ -60,6 +60,16 @@ type WatchHutChanged struct {
 
 func (WatchHutChanged) isSimEvent() {}
 
+// WatchKept: a player's watch has come to its end, by the word of their client. No client hears
+// of it; the player's story does.
+type WatchKept struct {
+	EventBase
+	ActorID ActorID
+	At      time.Time
+}
+
+func (WatchKept) isSimEvent() {}
+
 // watchHutHolder gives who is up in a hut, or "". A player who walked away, lies in bed or has
 // closed the page is not, whatever they last said.
 func watchHutHolder(w *World, objectID VillageObjectID, now time.Time) ActorID {
@@ -153,6 +163,7 @@ func EndWatchInHut(actorID ActorID, objectID VillageObjectID, now time.Time) Com
 		stay.FallsAt = now.Add(WatchHutLinger)
 		w.watchHutStays[objectID] = stay
 		armWatchHutFall(w, objectID, stay)
+		w.emit(&WatchKept{ActorID: actorID, At: now})
 		return nil, nil
 	}}
 }

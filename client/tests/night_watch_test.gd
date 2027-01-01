@@ -14,6 +14,7 @@ const Run = Watch.Run
 const Ground = Watch.Ground
 
 const TESTS := [
+    "_test_the_first_watch_is_for_beginners",
     "_test_fields_and_tables_are_sound",
     "_test_unknown_names_make_no_watch",
     "_test_open_field_is_walked_straight",
@@ -1476,8 +1477,23 @@ func _test_a_pot_among_boys_holds_more_rabbits_than_a_boy() -> void:
 
 
 ## Plays the short watch with the acorns it gives. Waves come by themselves.
-func _play_short(plan: Array, rng_seed: int) -> Watch:
-    var w: Watch = Watch.start("corn", "short", rng_seed)
+## A player's first watch (LLM-1716): short, lost by nobody who puts up a few boys, and even
+## somebody who does nothing sees it to its end.
+func _test_the_first_watch_is_for_beginners() -> void:
+    for rng_seed in [1, 2, 3, 4]:
+        var boys := []
+        for x in [6, 9, 12, 15]:
+            boys.append(["apples", x, 4])
+        var w := _play_short(boys, rng_seed, "first")
+        _check("a few boys hold it", [w.state, w.wave, w.sheaves > Watch.SHEAVES / 2], [Watch.State.WON, 5, true])
+        _check("in less than four minutes", w.clock < 240.0, true)
+        var idle := _play_short([], rng_seed, "first")
+        _check("without any piece it ends too", idle.state != Watch.State.ON, true)
+    _done()
+
+
+func _play_short(plan: Array, rng_seed: int, watch := "short") -> Watch:
+    var w: Watch = Watch.start("corn", watch, rng_seed)
     for i in roundi(1200.0 / Watch.STEP):
         if w.state != Watch.State.ON:
             break

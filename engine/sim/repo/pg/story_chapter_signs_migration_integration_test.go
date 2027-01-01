@@ -40,10 +40,12 @@ func TestStoryChapterSignsMigration_Integration(t *testing.T) {
 		}
 		return s
 	}
-	// Downs run newest first: LLM-1537 points every beat of chapter 1 at this
+	// Downs run newest first: LLM-1716 puts a chapter before this one, and LLM-1537 points every beat of chapter 1 at this
 	// chapter, so its down comes before this one's.
-	if _, err := f.Pool.Exec(ctx, read("LLM-1537-story-hours_down.sql")); err != nil {
-		t.Fatalf("LLM-1537 down: %v", err)
+	for _, name := range []string{"LLM-1716-useful-hands_down.sql", "LLM-1537-story-hours_down.sql"} {
+		if _, err := f.Pool.Exec(ctx, read(name)); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
 	}
 	const chapter = "signs-1:omen_witnessed+signs-2:spoke_with_villager+signs-3:item_acquired+signs-4:ward_placed"
 	want := "signs-1," + chapter + ",0"

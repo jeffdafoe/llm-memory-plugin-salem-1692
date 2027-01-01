@@ -146,6 +146,14 @@ const PIECES := {
 ## They should still come close together at the end, for that is what makes a maze worth
 ## building: a plain row of throwers holds a stream of single animals just as well.
 const WATCHES := {
+    # A player's first one (LLM-1716): each animal once, and over before it gets hard.
+    "first": [
+        [["rabbit", 4, 1.2]],
+        [["rabbit", 7, 1.2]],
+        [["crow", 4, 1.2]],
+        [["deer", 2, 1.2]],
+        [["rabbit", 10, 1.1]],
+    ],
     "short": [
         [["rabbit", 5, 1.2]],
         [["rabbit", 9, 1.16]],

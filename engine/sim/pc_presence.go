@@ -133,6 +133,7 @@ func SweepStalePCPresence(now time.Time) Command {
 			// own for that.
 			refreshNightLights(w, now)
 			endAbandonedWatchHutStays(w, now)
+			tendStoryMending(w, now, minorWorksRoller{})
 			return marked, nil
 		},
 	}

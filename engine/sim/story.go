@@ -76,6 +76,19 @@ const (
 	// StoryTriggerWardPlaced: the player places a ward at their tent —
 	// TriggerArgs.Item when set, else any ward (LLM-845).
 	StoryTriggerWardPlaced StoryTriggerKind = "ward_placed"
+	// StoryTriggerWatchKept: the player's night watch has come to its end, won or lost
+	// (LLM-1716). The game runs in the client alone, so this is taken on its word.
+	StoryTriggerWatchKept StoryTriggerKind = "watch_kept"
+	// StoryTriggerThingMended: the player finishes a repair for the town (LLM-1716). While such
+	// a beat is open, something is broken (tendStoryMending).
+	StoryTriggerThingMended StoryTriggerKind = "thing_mended"
+	// StoryTriggerAnimalFed: the player feeds a milking animal (LLM-1716).
+	StoryTriggerAnimalFed StoryTriggerKind = "animal_fed"
+	// StoryTriggerNoteLeft: the player leaves a note on a door (LLM-1716).
+	StoryTriggerNoteLeft StoryTriggerKind = "note_left"
+	// StoryTriggerLotsVisited: the player walks to the house lots. Finishing it puts their
+	// letter on a post (LLM-1716, markLot).
+	StoryTriggerLotsVisited StoryTriggerKind = "lots_visited"
 )
 
 // StoryTriggerArgs are a beat's trigger parameters (story_mission.trigger_args).
@@ -519,7 +532,7 @@ func joinClauses(c []string) string {
 
 // storyViewFor builds a live actor's view off the world.
 func (w *World) storyViewFor(actor *Actor) StoryView {
-	return BuildStoryView(w.StoryMissions, w.StoryProgress[actor.ID], actor.Standing, actor.StandingRankSeen, w.standingRanks(), w.Environment.Omens.Popups[actor.ID]).inVillage(w.Settings.VillageName)
+	return BuildStoryView(w.StoryMissions, w.StoryProgress[actor.ID], actor.Standing, actor.StandingRankSeen, w.standingRanks(), w.Environment.Omens.Popups[actor.ID]).inVillage(w.Settings.VillageName).withPlaces(w)
 }
 
 // inVillage puts the village's name into the texts that have a place for it
@@ -678,7 +691,30 @@ func (w *World) storyBeatAfter(actor *Actor, m *StoryMission, now time.Time) *St
 			return next
 		}
 	}
-	return w.StoryMissions[m.NextID]
+	// Along the chain to the first beat that can be offered. The count ends a chain that runs in
+	// a circle.
+	id := m.NextID
+	for range w.StoryMissions {
+		next := w.StoryMissions[id]
+		switch {
+		case next == nil:
+			return nil
+		case next.PartOfDay != StoryPartAny:
+			// From here the beats go by the hour: the one that fits now, and none while one is
+			// open. With none left, on to what follows them.
+			byHour, open := w.pickStoryBeat(actor, next.Chapter, now)
+			if open {
+				return nil
+			}
+			if byHour != nil {
+				return byHour
+			}
+		case storyBeatPossible(w, next):
+			return next
+		}
+		id = next.NextID
+	}
+	return nil
 }
 
 // pickStoryBeat chooses among the chapter's beats that carry a PartOfDay: the
@@ -698,6 +734,9 @@ func (w *World) pickStoryBeat(actor *Actor, chapter string, now time.Time) (next
 		}
 		if p := rows[m.ID]; p != nil {
 			open = open || p.Open()
+			continue
+		}
+		if !storyBeatPossible(w, m) {
 			continue
 		}
 		// Go gives a map in no fixed order, so every beat is weighed against the
@@ -874,6 +913,29 @@ func handleStoryEvent(w *World, evt Event) {
 		w.finishStoryItemAcquired(e.BuyerID, e.At)
 	case *ItemGathered:
 		w.finishStoryItemAcquired(e.ActorID, e.At)
+	case *WatchKept:
+		if actor := storyPlayer(w, e.ActorID); actor != nil {
+			w.finishStoryBeatsByTrigger(actor, StoryTriggerWatchKept, nil, e.At)
+		}
+	case *ObjectRepaired:
+		if actor := storyPlayer(w, e.RepairerID); actor != nil {
+			w.finishStoryBeatsByTrigger(actor, StoryTriggerThingMended, nil, e.At)
+		}
+	case *LivestockFed:
+		if actor := storyPlayer(w, e.FeederID); actor != nil {
+			w.finishStoryBeatsByTrigger(actor, StoryTriggerAnimalFed, nil, e.At)
+		}
+	case *DoorNoteLeft:
+		if actor := storyPlayer(w, e.ActorID); actor != nil {
+			w.finishStoryBeatsByTrigger(actor, StoryTriggerNoteLeft, nil, e.At)
+		}
+	case *ActorArrived:
+		actor := storyPlayer(w, e.ActorID)
+		if actor == nil || !w.hasOpenStoryBeat(actor.ID, StoryTriggerLotsVisited) || !atHouseLots(w, actor) {
+			return
+		}
+		markLot(w, actor, e.At)
+		w.finishStoryBeatsByTrigger(actor, StoryTriggerLotsVisited, nil, e.At)
 	case *WardPlaced:
 		if actor := storyPlayer(w, e.ActorID); actor != nil {
 			w.finishStoryBeatsByTrigger(actor, StoryTriggerWardPlaced, func(m *StoryMission) bool {
@@ -1156,6 +1218,7 @@ func ResetStory(actorID ActorID, now time.Time) Command {
 			delete(w.StoryProgress, a.ID)
 			a.Standing = 0
 			a.StandingRankSeen = ""
+			unmarkLots(w, a.ID, now)
 			w.startStory(a, now)
 			w.emitStoryChanged(a, now)
 			return w.storyViewFor(a), nil

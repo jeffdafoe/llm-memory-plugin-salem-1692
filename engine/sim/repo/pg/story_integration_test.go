@@ -34,11 +34,16 @@ func checkSeededChapters(t *testing.T, f *integrationFixture) {
 		part    sim.StoryPartOfDay
 		seq     int
 	}{
-		"arrival-1": {"Arrival", sim.StoryTriggerCampPitched, "signs-1", sim.StoryPartEvening, 1},
-		"arrival-2": {"Arrival", sim.StoryTriggerCampFireLit, "signs-1", sim.StoryPartEvening, 2},
-		"arrival-3": {"Arrival", sim.StoryTriggerSleptAtHome, "signs-1", sim.StoryPartEvening, 3},
-		"arrival-4": {"Arrival", sim.StoryTriggerMealAt, "signs-1", sim.StoryPartDay, 5},
-		"arrival-5": {"Arrival", sim.StoryTriggerSpokeWithVillager, "signs-1", sim.StoryPartDay, 4},
+		"arrival-1": {"Arrival", sim.StoryTriggerCampPitched, "useful-1", sim.StoryPartEvening, 1},
+		"arrival-2": {"Arrival", sim.StoryTriggerCampFireLit, "useful-1", sim.StoryPartEvening, 2},
+		"arrival-3": {"Arrival", sim.StoryTriggerSleptAtHome, "useful-1", sim.StoryPartEvening, 3},
+		"arrival-4": {"Arrival", sim.StoryTriggerMealAt, "useful-1", sim.StoryPartDay, 5},
+		"arrival-5": {"Arrival", sim.StoryTriggerSpokeWithVillager, "useful-1", sim.StoryPartDay, 4},
+		"useful-1":  {"Useful Hands", sim.StoryTriggerWatchKept, "useful-2", sim.StoryPartAny, 1},
+		"useful-2":  {"Useful Hands", sim.StoryTriggerThingMended, "useful-5", sim.StoryPartEvening, 2},
+		"useful-3":  {"Useful Hands", sim.StoryTriggerAnimalFed, "useful-5", sim.StoryPartDay, 3},
+		"useful-4":  {"Useful Hands", sim.StoryTriggerNoteLeft, "useful-5", sim.StoryPartDay, 4},
+		"useful-5":  {"Useful Hands", sim.StoryTriggerLotsVisited, "signs-1", sim.StoryPartAny, 5},
 		"signs-1":   {"Signs", sim.StoryTriggerOmenWitnessed, "signs-2", sim.StoryPartAny, 1},
 		"signs-2":   {"Signs", sim.StoryTriggerSpokeWithVillager, "signs-3", sim.StoryPartAny, 2},
 		"signs-3":   {"Signs", sim.StoryTriggerItemAcquired, "signs-4", sim.StoryPartAny, 3},
@@ -69,8 +74,9 @@ func checkSeededChapters(t *testing.T, f *integrationFixture) {
 	if missions["signs-3"].TriggerArgs.Item != sim.HorseshoeKind || missions["signs-4"].TriggerArgs.Item != sim.HorseshoeKind {
 		t.Error("signs-3 and signs-4 name the horseshoe")
 	}
-	if totals["Signs"] != 50 {
-		t.Errorf("chapter 2 gives %d Standing, want 50", totals["Signs"])
+	// The first three chapters end at 150, Inhabitant.
+	if totals["Signs"] != 50 || totals["Useful Hands"] != 50 {
+		t.Errorf("the chapters after the first give %v Standing, want 50 each", totals)
 	}
 	total := totals["Arrival"]
 	if !missions["arrival-1"].IsStart || missions["arrival-2"].IsStart {
@@ -116,8 +122,8 @@ func TestIntegration_Story_ProgressRoundTripAndSweep(t *testing.T) {
 	if got := loaded.Actors[pcID].Standing; got != 10 {
 		t.Errorf("Standing = %d, want 10", got)
 	}
-	if len(loaded.StoryMissions) != 9 {
-		t.Errorf("loaded %d missions, want the 9 seeded (chapters 1 and 2)", len(loaded.StoryMissions))
+	if len(loaded.StoryMissions) != 14 {
+		t.Errorf("loaded %d missions, want the 14 seeded (three chapters)", len(loaded.StoryMissions))
 	}
 	rows := loaded.StoryProgress[pcID]
 	if len(rows) != 2 {

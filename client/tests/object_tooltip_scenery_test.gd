@@ -11,6 +11,7 @@ extends SceneTree
 
 const TESTS := [
     "_test_a_stake_says_what_it_is",
+    "_test_a_letter_in_a_stake",
     "_test_other_scenery_is_silent",
     "_test_a_name_wins",
     "_test_the_editor_shows_the_asset",
@@ -114,6 +115,24 @@ func _label(asset: String, display_name := "", editing := false) -> String:
 
 func _test_a_stake_says_what_it_is() -> void:
     _check("a stake", _label("stake"), "Survey stake")
+    _done()
+
+
+## A player's letter in the post of a lot (LLM-1716): drawn, told, and gone with its tag.
+func _test_a_letter_in_a_stake() -> void:
+    var marks: GDScript = load("res://scripts/lot_marks.gd")
+    var post := Node2D.new()
+    var drawn := func(tags: Array) -> Array:
+        post.set_meta("tags", tags)
+        marks.draw(post)
+        return post.get_children().map(func(c): return [c.get_meta(marks.GROUP), c.region_rect.position.x, c.position.y])
+    _check("one letter", drawn.call(["x", "lot-mark:J:some-id"]), [["J", 63.0, -19.0]])
+    _check("two, one above the other", drawn.call(["lot-mark:J:a", "lot-mark:W:b"]), [["J", 63.0, -19.0], ["W", 154.0, -28.0]])
+    _check("no third", drawn.call(["lot-mark:A:a", "lot-mark:B:b", "lot-mark:C:c"]).size(), 2)
+    _check("none", drawn.call([]), [])
+    _check("told", marks.words(["lot-mark:J:a", "lot-mark:+:b", "lot-mark:W:c"]), "Cut into the wood: J, W")
+    _check("nothing to tell", [marks.words(["lot-mark:+:b"]), marks.words(["lot-mark:", "lot-mark:j:a"]), marks.words(null)], ["", "", ""])
+    post.free()
     _done()
 
 

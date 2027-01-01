@@ -64,6 +64,7 @@ const StallLamp = preload("res://scripts/stall_lamp.gd")
 const ForgeFire = preload("res://scripts/forge_fire.gd")
 const OuthouseDoor = preload("res://scripts/outhouse_door.gd")
 const WatchHut = preload("res://scripts/watch_hut.gd")
+const LotMarks = preload("res://scripts/lot_marks.gd")
 const ChimneySmoke = preload("res://scripts/chimney_smoke.gd")
 const FurnaceWork = preload("res://scripts/furnace_work.gd")
 const CiderWork = preload("res://scripts/cider_work.gd")
@@ -3545,6 +3546,7 @@ func _place_object(data: Dictionary) -> void:
             _refresh_closed_roads()
 
     placed_objects[obj_id] = container
+    LotMarks.draw(container)
     if LookSpots.is_watch_hut(container):
         watch_hut.meet(str(obj_id), str(data.get("watched_by", "")))
     if seen_ground != null and container.get_meta("has_interior"):
@@ -4985,6 +4987,7 @@ func apply_object_tags_updated(data: Dictionary) -> void:
     var tags: Array = tags_raw if tags_raw is Array else []
     var node: Node2D = placed_objects[object_id]
     node.set_meta("tags", tags)
+    LotMarks.draw(node)
     object_tags_updated.emit(object_id, tags)
 
 ## WS event — actor_attribute set changed (us or another admin). Patch

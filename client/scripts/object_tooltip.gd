@@ -8,6 +8,7 @@ extends CanvasLayer
 
 const ForestTree = preload("res://scripts/forest_tree.gd")
 const CornPlant = preload("res://scripts/corn_plant.gd")
+const LotMarks = preload("res://scripts/lot_marks.gd")
 
 const COLOR_BG = Color(0.10, 0.08, 0.06, 0.92)
 const COLOR_BORDER = Color(0.45, 0.35, 0.22, 0.8)
@@ -251,6 +252,10 @@ func _show_tooltip(node: Node2D) -> void:
     if corn != "":
         scenery = CornPlant.NAME
         _berry_label.text = corn
+        _berry_label.visible = true
+    var cut: String = LotMarks.words(node.get_meta("tags", []))
+    if cut != "":
+        _berry_label.text = cut
         _berry_label.visible = true
     if display_name_meta != "":
         _name_label.text = display_name_meta

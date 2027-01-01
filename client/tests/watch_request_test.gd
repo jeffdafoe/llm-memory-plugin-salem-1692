@@ -9,7 +9,7 @@ extends SceneTree
 ## The map and the main script are the real ones without their start
 ## (fixtures/quiet_world.gd, quiet_main.gd).
 
-const TESTS := ["_test_the_walk", "_test_the_words", "_test_not_over_another_window", "_test_not_on_a_phone",
+const TESTS := ["_test_the_walk", "_test_the_words", "_test_not_over_another_window", "_test_not_on_a_phone", "_test_the_first_watch", "_test_the_first_watch_on_a_phone",
     "_test_up_and_the_game", "_test_down", "_test_fall", "_test_the_engine_takes_them_back", "_test_another_player",
     "_test_who_was_up_before", "_test_refused", "_test_lost_answers", "_test_the_engine_starts_anew", "_test_the_front"]
 const SHEET := "res://assets/structures/watch-hut.png"
@@ -34,6 +34,7 @@ class Game extends CanvasLayer:
     signal closed()
     var waiting := false
     var on := true
+    var watch_name := "short"
     func is_on() -> bool:
         return on
     func open() -> void:
@@ -219,6 +220,33 @@ func _test_not_on_a_phone() -> void:
     _main._look_at(HUT)
     _check("it says why", [_request.is_open(), _said()], [false, [_main.NightWatchPanelScript.TOO_SMALL]])
     _completed["_test_not_on_a_phone"] = true
+
+
+func _at_the_first_watch(yes: bool) -> void:
+    _main._on_story({"mission": {"id": "useful-1" if yes else "useful-2"}})
+
+
+func _test_the_first_watch() -> void:
+    _at_the_first_watch(true)
+    _check("the story's watch is the short one", _game.watch_name, "first")
+    _at_the_first_watch(false)
+    _check("the next one is not", _game.watch_name, "short")
+    _at_the_first_watch(true)
+    _main._on_story({})
+    _check("nor without a story", _game.watch_name, "short")
+    _completed["_test_the_first_watch"] = true
+
+
+func _test_the_first_watch_on_a_phone() -> void:
+    root.get_node("OrientationGuard")._phone = true
+    _at_the_first_watch(true)
+    _main._look_at(HUT)
+    _check("they are asked", _request.is_open(), true)
+    _request.close()
+    _up()
+    _check("no game; the watch is over, and then they come down", [_game.visible, _main._watch_hut_asked, _main._watch_hut_next, _said()],
+        [false, "over", [HUT, "down"], [_main.NO_ROOM_FOR_IT]])
+    _completed["_test_the_first_watch_on_a_phone"] = true
 
 
 func _test_up_and_the_game() -> void:

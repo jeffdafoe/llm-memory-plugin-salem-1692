@@ -30,7 +30,6 @@ const TITLE_FONT: Font = preload("res://assets/fonts/IMFellGreatPrimerSC-Regular
 const TOO_SMALL := "The corn field needs a larger screen than this one."
 
 const FIELD := "corn"
-const WATCH := "short"
 
 ## The cards in their order: what is on the card, and the piece in a sentence.
 const CARDS := {
@@ -84,6 +83,8 @@ signal again()
 
 ## Its village_season and snowy_ground() are those of the watch. Set by main.gd.
 var world: Node2D = null
+## The next new watch, by its name in the rules. Set by main.gd.
+var watch_name := "short"
 
 var root: Control = null
 var sheet: Panel = null
@@ -220,7 +221,7 @@ func new_watch(rng_seed := randi()) -> void:
         season = world.village_season
         snowy = world.snowy_ground()
     _forget_press()
-    stage.open(Watch.start(FIELD, WATCH, rng_seed), season, snowy)
+    stage.open(Watch.start(FIELD, watch_name, rng_seed), season, snowy)
     _sheaves_seen = watch().sheaves
     _eaten_in.clear()
     _fill = ""
