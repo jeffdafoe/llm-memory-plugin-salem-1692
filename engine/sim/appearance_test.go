@@ -144,6 +144,21 @@ func TestSnapshotAppearance_Making(t *testing.T) {
 	}
 }
 
+// With two makers at the workplace, a hand of one who makes nothing is always seen at the
+// same one's work, whatever order the map gives them in.
+func TestSnapshotAppearance_MakingBesideTwoMakers(t *testing.T) {
+	snap := appearanceSnap(720)
+	maker := func(item ItemKind) *ActorSnapshot {
+		return &ActorSnapshot{Kind: KindNPCStateful, WorkStructureID: "mill", InsideStructureID: "mill", ProductionItem: item}
+	}
+	snap.Actors = map[ActorID]*ActorSnapshot{"b": maker("cider"), "a": maker("cider_keg"), "c": maker("vinegar"), "enos": maker("")}
+	for i := 0; i < 50; i++ {
+		if got := makingBesideHand(snap, "enos", "mill"); got != "cider_keg" {
+			t.Fatalf("making %q, want cider_keg", got)
+		}
+	}
+}
+
 // A hired hand helps to make what the keeper beside them makes; a customer does not.
 func TestSnapshotAppearance_MakingAsAHiredHand(t *testing.T) {
 	until := time.Now().Add(time.Hour)
@@ -155,6 +170,7 @@ func TestSnapshotAppearance_MakingAsAHiredHand(t *testing.T) {
 		{"hired and at work", func(_, _ *ActorSnapshot, _ *LaborOffer) {}, "cider_keg"},
 		{"a customer", func(hand, _ *ActorSnapshot, job *LaborOffer) { hand.State, job.WorkerID = StateIdle, "other" }, ""},
 		{"hired by somebody else", func(_, _ *ActorSnapshot, job *LaborOffer) { job.EmployerID = "hannah" }, ""},
+		{"hired by one who only fetches the apples", func(_, _ *ActorSnapshot, job *LaborOffer) { job.EmployerID = "enos" }, "cider_keg"},
 		{"the keeper is out", func(_, keeper *ActorSnapshot, _ *LaborOffer) { keeper.InsideStructureID = "" }, ""},
 		{"no batch on", func(_, keeper *ActorSnapshot, _ *LaborOffer) { keeper.ProductionItem = "" }, ""},
 		{"on an errand", func(hand, _ *ActorSnapshot, _ *LaborOffer) { hand.InsideStructureID = "" }, ""},
@@ -166,7 +182,8 @@ func TestSnapshotAppearance_MakingAsAHiredHand(t *testing.T) {
 		snap := appearanceSnap(720)
 		// Hannah is busy with a batch of her own, at the Inn.
 		hannah := &ActorSnapshot{Kind: KindNPCStateful, WorkStructureID: "inn", InsideStructureID: "inn", ProductionItem: "porridge"}
-		snap.Actors = map[ActorID]*ActorSnapshot{"jerusha": hand, "reuben": keeper, "hannah": hannah}
+		snap.Actors = map[ActorID]*ActorSnapshot{"jerusha": hand, "reuben": keeper, "hannah": hannah,
+			"enos": {Kind: KindNPCStateful, WorkStructureID: "mill", InsideStructureID: "mill"}}
 		snap.LaborLedger = map[LaborID]*LaborOffer{1: job}
 		if got := SnapshotAppearance(snap, "jerusha", hand).Making; got != c.want {
 			t.Errorf("%s: making %q, want %q", c.name, got, c.want)

@@ -1,0 +1,22 @@
+# Your turn
+
+## Since your last turn
+(nothing specific — this is a routine check-in)
+
+
+## You
+Coins in your purse: 43.
+You are carrying: logs (x12).
+
+## Around you
+You are inside the Sawmill, your workplace. Jotham Garrick and Abraham Warren are here with you.
+It is morning in the village.
+It is about 10 in the morning.
+
+You're at your workplace.
+
+It is your working hours and you are at your post — stay and look after your work; you close at 6 in the evening.
+
+The 1 batch of boards Jotham Garrick's makings and store room allow is all the work in hand: about 2 hours for Jotham Garrick alone, or about 1 hour 20 minutes with a hand helping. After that there is no batch a hand could speed up.
+Abraham Warren takes work for pay and could lend you a hand. If you have a task worth paying for, ask with offer_work — name them, the pay you will hand over when the work is done (coins, goods you hold such as a meal, or both), and roughly how long the job will take. Say in starts when the work begins. With now, it begins as soon as they accept. With next_opening, it begins tomorrow at 7 in the morning, when you open the Sawmill, and they come to you then. Put what you say to them in offer_work's `say`, in your own voice; don't ask with speak first, because speaking ends your turn and the offer would never reach them.
+Weigh what's in front of you — obligations and pressing needs come before idle matters. Choose one action, then call done() when nothing pressing remains.
