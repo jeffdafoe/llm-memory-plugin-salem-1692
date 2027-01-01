@@ -44,6 +44,8 @@ const CARDS := {
     "smoke": {"name": "Smoke pot", "a": "a smoke pot", "long": "Smoke pot"},
     "dog": {"name": "Dog", "a": "a dog", "long": "Dog"},
     "duck": {"name": "Duck", "a": "a duck", "long": "Duck"},
+    "scarecrow": {"name": "Scarecrow", "a": "a scarecrow", "long": "Scarecrow"},
+    "moses": {"name": "Moses", "a": "Moses", "long": "Moses and his musket"},
 }
 const LEVELS := ["first level", "second level", "third level"]
 ## Why a piece cannot go there.
@@ -58,6 +60,8 @@ const WHY := {
     Watch.Why.CLOSES: "That would close somebody's last way to the corn. Leave one open.",
     Watch.Why.BEST: "It cannot get any better.",
     Watch.Why.SHUTS_IN: "That would shut the dog in. Leave it a way out.",
+    Watch.Why.ONE_MOSES: "There is only one Moses, and he is here already.",
+    Watch.Why.BUSY: "Not yet. It is still being made better.",
 }
 
 ## The text of this panel grows less on a touch screen than that of others: the field
@@ -66,6 +70,12 @@ const TOUCH_TEXT := 1.25
 ## A screen narrower than this is a tablet held upright: the bars take more rows.
 const NARROW := 1100.0
 const SEND_H := 84.0  # the large button, upright, where it has a row of its own
+const SEND_W := 270.0  # and beside the cards, at the least
+const SEND_W_TOUCH := 332.0
+## A card is as wide as there is room for, between these. Where the screen is too narrow for
+## that they stand in two rows, and in a low window the bars are wider than the field.
+const CARD_W := 138.0
+const CARD_LEAST := 88.0
 const EDGE := 6.0
 const PAD := 12.0
 const GAP := 8.0
@@ -118,6 +128,8 @@ var popup: PanelContainer = null
 var popup_label: Label = null
 var better_button: Button = null
 var sell_button: Button = null
+## Only for Moses: the player says when.
+var fire_button: Button = null
 var end_veil: ColorRect = null
 var end_card: PanelContainer = null
 var end_title: Label = null
@@ -367,6 +379,14 @@ func _on_better_pressed() -> void:
     select(selected)
 
 
+## He has all night, but not while the watch is paused.
+func _on_fire_pressed() -> void:
+    if paused or not watch().fire():
+        return
+    select(null)
+    _changed()
+
+
 func _on_sell_pressed() -> void:
     if selected == null:
         return
@@ -549,7 +569,10 @@ func _aiming() -> bool:
     return _can_pay(chosen) and watch().piece_at(aim_cell) == null
 
 
+## There is one Moses, so his card is dead while he is on the field.
 func _can_pay(kind: String) -> bool:
+    if kind == "moses" and watch().pieces.any(func(p: Watch.Piece) -> bool: return p.kind == "moses"):
+        return false
     return watch().acorns >= _cost(kind)
 
 
@@ -658,6 +681,14 @@ func _sync_popup() -> void:
     if not best:
         better_button.text = "Better: %d" % Watch.PIECES[selected.kind][selected.level + 1]["cost"]
         better_button.disabled = w.may_improve(selected) != Watch.Why.OK
+    if selected.busy > 0.0:
+        better_button.visible = true
+        better_button.disabled = true
+        better_button.text = "Ready in %d" % ceili(selected.busy)
+    fire_button.visible = selected.kind == "moses"
+    if fire_button.visible:
+        fire_button.disabled = paused or not w.may_fire()
+        fire_button.text = "Fire!" if selected.wait <= 0.0 else "Loads: %d" % ceili(selected.wait)
     var worth := w.worth(selected)
     sell_button.text = "Sell: %d" % worth if worth > 0 else "Take away"
 
@@ -762,7 +793,7 @@ func _draw_aim() -> void:
     var look := _aim_look()
     var foot := watch().middle(aim_cell) * StageScript.CELL + Vector2(0, StageScript.FOOT)
     var tint := Color(1, 1, 1, 0.7) if good else Color(1.0, 0.55, 0.5, 0.6)
-    aim.draw_texture_rect_region(_sheet_texture(), Rect2(foot + look.at.position, look.at.size), look.region, tint)
+    aim.draw_texture_rect_region(load(look.sheet), Rect2(foot + look.at.position, look.at.size), look.region, tint)
 
 
 ## The piece that is aimed at: a fence already joined to what is beside it, where it may stand.
@@ -796,16 +827,16 @@ func _look(kind: String) -> Art.Look:
             return Art.look("pot", "smoke", "south", 0.0)
         "dog":
             return Art.look("kennel_snow" if stage.snowy else "kennel", "home", "south", 0.0)
+        "scarecrow":
+            return Art.look("scarecrow_snow" if stage.snowy else "scarecrow", "still", "south", 0.0)
+        "moses":
+            return Art.look("moses_cold" if stage.cold() else "moses", "waits", "south", 0.0)
     return Art.look("basket", "home", "south", 0.0)
-
-
-static func _sheet_texture() -> Texture2D:
-    return load(Cells.SHEET)
 
 
 static func _part(look: Art.Look) -> Texture2D:
     var part := AtlasTexture.new()
-    part.atlas = _sheet_texture()
+    part.atlas = load(look.sheet)
     part.region = look.region
     part.filter_clip = true  # nothing of the picture beside it on the sheet
     return part
@@ -828,7 +859,7 @@ func _dress() -> void:
         # The sheet has twice the pixels of the drawing, so it may be shown twice as large.
         _show_picture(acorn, Art.look("acorn", "falls", "south", 0.0), _acorns[acorn], 2.0)
     for kind: String in cards:
-        _show_picture(cards[kind].get_meta("picture"), _look(kind), 56.0, 1.5 if kind == "fence" else 1.0)
+        _show_picture(cards[kind].get_meta("picture"), _look(kind), 48.0, 1.5 if kind == "fence" else 1.0)
     if not stage.cold():
         var season := stage.season if ["spring", "summer", "autumn"].has(stage.season) else "summer"
         _show_look(corn_icon, "corn0", season, 38.0)
@@ -967,24 +998,28 @@ func _build_card(kind: String) -> void:
     column.add_theme_constant_override("separation", 2)
     column.mouse_filter = Control.MOUSE_FILTER_IGNORE
     card.add_child(column)
+    var picture := _picture()
+    # All of one height, so that the names stand on one line.
+    var frame := CenterContainer.new()
+    frame.custom_minimum_size.y = 48.0
+    frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    column.add_child(frame)
+    frame.add_child(picture)
+    card.set_meta("picture", picture)
     var row := HBoxContainer.new()
     row.alignment = BoxContainer.ALIGNMENT_CENTER
-    row.custom_minimum_size.y = 58.0
     row.add_theme_constant_override("separation", 4)
     row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-    column.add_child(row)
-    var picture := _picture()
-    row.add_child(picture)
-    card.set_meta("picture", picture)
     var acorn := _picture()
     _acorns[acorn] = 20.0
     row.add_child(acorn)
     var price := _label(str(_cost(kind)), 20)
     price.add_theme_color_override("font_color", GOLD)
     row.add_child(price)
-    var about := _label(CARDS[kind]["name"], 17)
+    var about := _label(CARDS[kind]["name"], 15)
     about.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
     column.add_child(about)
+    column.add_child(row)
 
 
 func _build_send() -> void:
@@ -1023,10 +1058,12 @@ func _build_popup() -> void:
     var row := HBoxContainer.new()
     row.add_theme_constant_override("separation", 8)
     column.add_child(row)
+    fire_button = _button("", _on_fire_pressed, row)
+    PeriodTheme.make_primary(fire_button)
     better_button = _button("", _on_better_pressed, row)
     PeriodTheme.make_primary(better_button)
     sell_button = _button("", _on_sell_pressed, row)
-    for b: Button in [better_button, sell_button]:
+    for b: Button in [fire_button, better_button, sell_button]:
         b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
         b.custom_minimum_size.x = 104.0
 
@@ -1097,58 +1134,67 @@ func _lay_out() -> void:
         press = 72.0
     elif OrientationGuard.is_touch():
         press = 56.0
-    for b: Button in [pause_button, close_button, better_button, sell_button, end_again, end_close]:
+    for b: Button in [pause_button, close_button, better_button, sell_button, fire_button, end_again, end_close]:
         b.custom_minimum_size.y = press
-    var cards_h := 116.0 if OrientationGuard.is_touch() else 100.0
+    var card_h := 116.0 if OrientationGuard.is_touch() else 104.0
+    var counters_h := maxf(38.0, counters.get_combined_minimum_size().y)
+    var top := press + (GAP + counters_h if narrow else 0.0)
+    var field := stage.field_size() / StageScript.CELL
+    var send_w := 0.0  # beside the cards
+    if not narrow:
+        send_w = PAD + (SEND_W_TOUCH if OrientationGuard.is_touch() else SEND_W)
+    var in_row := cards.size()
+    var rows := 1
+    if screen.x - (EDGE + PAD) * 2.0 < in_row * (CARD_LEAST + GAP) - GAP + send_w:
+        rows = 2
+        in_row = ceili(in_row / 2.0)
+    var cards_h := rows * card_h + (rows - 1) * GAP
     if narrow:
         cards_h = maxf(cards_h, popup.get_combined_minimum_size().y)
-    var counters_h := maxf(38.0, counters.get_combined_minimum_size().y)
-    var top := press
-    var bottom := cards_h
-    if narrow:
-        top += GAP + counters_h
-        bottom += GAP + SEND_H
+    var bottom := cards_h + (GAP + SEND_H if narrow else 0.0)
     var room := screen - Vector2(EDGE + PAD, EDGE + GAP) * 2.0 - Vector2(0, top + bottom + 2.0 * GAP)
     # Whole pixels for a cell, or the pictures would flicker from cell to cell.
-    var field := stage.field_size() / StageScript.CELL
-    var cell := floorf(minf(room.x / field.x, room.y / field.y))
-    var stage_size := field * cell
-    var whole := Vector2(stage_size.x + 2.0 * PAD, top + stage_size.y + bottom + 4.0 * GAP)
+    var stage_size := field * floorf(minf(room.x / field.x, room.y / field.y))
+    # As wide as the field, unless the cards need more.
+    var bar_w := maxf(stage_size.x, in_row * (CARD_LEAST + GAP) - GAP + send_w)
+    var whole := Vector2(bar_w + 2.0 * PAD, top + stage_size.y + bottom + 4.0 * GAP)
     sheet.size = whole
     sheet.position = ((screen - whole) / 2.0).round()
     var left := sheet.position.x + PAD
     var y := sheet.position.y + GAP
 
     close_button.size = Vector2(maxf(92.0, close_button.get_combined_minimum_size().x), press)
-    close_button.position = Vector2(left + stage_size.x - close_button.size.x, y)
+    close_button.position = Vector2(left + bar_w - close_button.size.x, y)
     pause_button.size = Vector2(maxf(92.0, pause_button.get_combined_minimum_size().x), press)
     pause_button.position = Vector2(close_button.position.x - GAP - pause_button.size.x, y)
     title.position = Vector2(left, y)
     title.size = Vector2(title.get_combined_minimum_size().x, press)
-    counters.set_meta("row", Rect2(left, y + press + GAP, stage_size.x, counters_h) if narrow else
+    counters.set_meta("row", Rect2(left, y + press + GAP, bar_w, counters_h) if narrow else
         Rect2(left, y, pause_button.position.x - left, press))
     _place_counters()
 
     y += top + GAP
     for c: Control in [stage, aim, end_veil]:
-        c.position = Vector2(left, y)
+        c.position = Vector2(left + floorf((bar_w - stage_size.x) / 2.0), y)
         c.size = stage_size
     y += stage_size.y + GAP
-    _popup_room = Rect2(left, y, stage_size.x, cards_h) if narrow else Rect2()
+    _popup_room = Rect2(left, y, bar_w, cards_h) if narrow else Rect2()
 
-    var card_w := 148.0
-    if OrientationGuard.is_touch():
-        card_w = 128.0  # its text on the large button is longer
-    if narrow:
-        card_w = floorf((stage_size.x - 4.0 * GAP) / 5.0)
+    var card_w := floorf((bar_w - send_w - (in_row - 1) * GAP) / in_row)
+    if not narrow:
+        card_w = minf(CARD_W, card_w)
+    var each_h := (cards_h - (rows - 1) * GAP) / rows
     var x := left
+    var i := 0
     for kind: String in cards:
-        cards[kind].position = Vector2(x, y)
-        cards[kind].size = Vector2(card_w, cards_h)
-        x += card_w + GAP
-    var send := Rect2(x + PAD - GAP, y, left + stage_size.x - x - PAD + GAP, cards_h)
+        @warning_ignore("integer_division")
+        cards[kind].position = Vector2(left + i % in_row * (card_w + GAP), y + i / in_row * (each_h + GAP)).round()
+        cards[kind].size = Vector2(card_w, floorf(each_h))
+        i += 1
+    x = left + in_row * (card_w + GAP)
+    var send := Rect2(x + PAD - GAP, y, left + bar_w - x - PAD + GAP, cards_h)
     if narrow:
-        send = Rect2(left, y + cards_h + GAP, stage_size.x, SEND_H)
+        send = Rect2(left, y + cards_h + GAP, bar_w, SEND_H)
     send_button.set_meta("room", send)
     _place_send()
     _place_popup()

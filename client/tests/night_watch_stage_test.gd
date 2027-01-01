@@ -34,6 +34,8 @@ const TESTS := [
     "_test_moses_pays",
     "_test_the_nearest_sheaf",
     "_test_stars_for_the_level",
+    "_test_scarecrow_and_moses",
+    "_test_a_piece_that_is_made_better",
     "_test_a_raccoon_robs_the_boy",
     "_test_a_raccoon_tips_the_pot",
     "_test_a_groundhog_goes_under",
@@ -539,6 +541,7 @@ func _test_two_ducks() -> void:
     var p: Watch.Piece = w.pieces[0]
     for level in 2:
         _check("better", w.improve(p), Watch.Why.OK)
+        p.busy = 0.0
     _check("there are two", p.runners.size(), 2)
     s.advance(1.0 / 30.0)
     _check("both in it", [_all(s, "basket", "home").size(), _all(s, "duck").size()], [1, 0])
@@ -594,6 +597,49 @@ func _test_the_nearest_sheaf() -> void:
     _check("it still shakes", [_corn(s, "summer_shakes").size(), _corn(s, "summer_gone").size()], [1, 0])
     s.clock += 0.1
     _check("and is gone", [_corn(s, "summer_shakes").size(), _corn(s, "summer_gone").size()], [0, 1])
+    s.free()
+    _done()
+
+
+func _test_scarecrow_and_moses() -> void:
+    for look in [["summer", false, "scarecrow", "moses"], ["winter", false, "scarecrow", "moses_cold"], ["winter", true, "scarecrow_snow", "moses_cold"]]:
+        var s := _stage(look[0], look[1])
+        s.watch.place("scarecrow", _cell(s, 8, 4))
+        s.watch.place("moses", _cell(s, 14, 5))
+        _play(s, 0.1)
+        _check("%s: both wait" % [look], [_all(s, look[2], "still").size(), _all(s, look[3], "waits").size()], [1, 1])
+        _one(s, "rabbit", 8, 5)
+        _play(s, 0.2)
+        _check("%s: the wind catches him" % [look], _all(s, look[2], "gust").size(), 1)
+        _play(s, 1.6)
+        _check("%s: and lets go" % [look], _all(s, look[2], "still").size(), 1)
+        s.watch.fire()
+        _play(s, 0.1)
+        _check("%s: he fires" % [look], [_all(s, look[3], "fires").size(), s._fired_far], [1, Watch.PIECES["moses"][0]["reach"]])
+        # Sold and bought again at once: that one has not fired.
+        s.watch.sell(s.watch.piece_at(_cell(s, 14, 5)))
+        s.watch.place("moses", _cell(s, 12, 7))
+        _check("%s: a new one does not fire" % [look], _all(s, look[3], "fires").size(), 0)
+        _play(s, 2.5)
+        _check("%s: he loads" % [look], _all(s, look[3], "loads").size(), 1)
+        s.free()
+    _done()
+
+
+## Pale, with a ring that fills.
+func _test_a_piece_that_is_made_better() -> void:
+    var s := _stage()
+    s.watch.place("apples", _cell(s, 8, 4))
+    s.watch.place("smoke", _cell(s, 12, 4))
+    _play(s, 0.1)
+    _check("nothing at first", [s.rings().size(), _all(s, "boy")[0].tint], [0, Color.WHITE])
+    for p in s.watch.pieces:
+        s.watch.improve(p)
+    _play(s, 3.0)
+    _check("half of it is over", [s.rings().size(), absf(s.rings()[0][1] - 0.5) < 0.02], [2, true])
+    _check("he is pale, and it gives no smoke", [_all(s, "boy")[0].tint, _all(s, "puff").size()], [Stage.BUSY, 0])
+    _play(s, 3.2)
+    _check("done", [s.rings().size(), _all(s, "boy")[0].tint, _all(s, "puff").is_empty(), _all(s, "stars", "two").size()], [0, Color.WHITE, false, 2])
     s.free()
     _done()
 
@@ -690,6 +736,9 @@ func _test_stars_for_the_level() -> void:
     for want in ["two", "three"]:
         for p in w.pieces:
             w.improve(p)
+        _check("not before it is done", _all(s, "stars", want).size(), 0)
+        for p in w.pieces:
+            p.busy = 0.0
         _check("each has its stars, but not the fence", [_all(s, "stars").size(), _all(s, "stars", want).size()], [4, 4])
     for p in _all(s, "stars"):
         var cell := s.watch.cell_at(p.at.get_center() / Stage.CELL)

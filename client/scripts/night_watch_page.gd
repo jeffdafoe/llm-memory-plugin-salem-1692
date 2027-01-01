@@ -10,7 +10,7 @@ const WORDS := {
     "corn": "An animal that gets to the corn eats some of it. When all of it is gone, the watch is lost.",
     "eyes": "Eyes in the dark of the woods show where the next ones will come out.",
     "fence": "They walk around what you build: make the way long. Fences join up: slide to lay a whole row. Crows fly over.",
-    "apples": "The boy throws them apples, and smoke slows them down. The dog runs after whoever is nearest to the corn, the duck after the biggest.",
+    "apples": "Boys throw them apples, smoke slows them down, a scarecrow startles them. Dog and duck chase them. Moses fires when you say so.",
     "acorn": "An animal that goes home drops acorns, and Moses gives you some after each wave. Acorns pay for all you build.",
 }
 const SIDE := 42

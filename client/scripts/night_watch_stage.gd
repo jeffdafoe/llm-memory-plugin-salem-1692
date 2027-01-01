@@ -58,6 +58,17 @@ const HEAP_FADES := 3.0
 const STEPS_UP := Vector2(0.85, 0.5)
 const STEP_UP_TIME := 0.25
 
+## A piece that is being made better is pale, with a ring over it that fills.
+const BUSY := Color(0.82, 0.85, 0.92, 0.5)
+const RING := Color(1.0, 0.89, 0.59, 0.95)
+const RING_BACK := Color(0.10, 0.07, 0.04, 0.7)
+const RING_R := 9.0
+## Moses's shot: the field is lit for a moment, and a wave goes out as far as it is heard.
+const FLASH := Color(1.0, 0.95, 0.80, 0.38)
+const FLASH_TIME := 0.3
+const WAVE_TIME := 0.45
+const WAVE := Color(1.0, 0.93, 0.72, 0.8)
+
 const PUFFS := 16
 const PUFF_TIME := 4.5
 const PUFF_TINT := Color(0.86, 0.87, 0.88, 0.5)
@@ -139,6 +150,11 @@ var clock := 0.0
 var _actors := {}  # by "a<id>" for animals and "r<piece>/<n>" for runners
 var _flights := {}  # Watch.Apple -> Flight
 var _woods: Array[Picture] = []  # they do not change while a watch is open
+var _gusts := {}  # piece id of a scarecrow -> when the wind caught it
+var _fired := -100.0  # when Moses fired, where, and how far it is heard
+var _fired_by := -1  # the piece: sold, and bought again, he has not fired
+var _fired_from := Vector2.ZERO
+var _fired_far := 0.0
 var _boys := {}  # piece id -> {"at": when he threw, "facing": where to}
 var _eaten := {}  # which of the sheaves are gone: index -> when
 var _acorns: Array[Dictionary] = []
@@ -178,6 +194,8 @@ func open(new_watch: Watch, new_season: String, snow_lies: bool) -> void:
     _woods.clear()
     _add_woods(_woods)
     _boys.clear()
+    _gusts.clear()
+    _fired = -100.0
     _eaten.clear()
     _acorns.clear()
     _heaps.clear()
@@ -253,6 +271,15 @@ func _on_event(e: Dictionary) -> void:
             var p: Watch.Piece = watch.piece_at(watch.cell_at(e["pos"]))
             if p != null:
                 _boys[p.id] = {"at": clock, "facing": Art.facing(e["to"] - p.pos)}
+        "gust":
+            var crow: Watch.Piece = watch.piece_at(watch.cell_at(e["pos"]))
+            if crow != null:
+                _gusts[crow.id] = clock
+        "fire":
+            _fired = clock
+            _fired_by = e["by"]
+            _fired_from = e["pos"]
+            _fired_far = e["reach"]
         "pay":
             paid.emit(e["acorns"])
         "home":
@@ -295,7 +322,7 @@ func _move_on(delta: float) -> void:
         var actor := _actor(key, a.pos)
         actor.seconds += stepping * a.slow
         if a.flies:
-            _turn(actor, a.land - a.pos)
+            _turn(actor, a.land - a.pos if a.scare_left <= 0.0 else Vector2.LEFT)
         elif a.next >= 0:
             _turn(actor, watch.middle(a.next) - a.pos)
         actor.was = a.pos
@@ -321,6 +348,9 @@ func _move_on(delta: float) -> void:
     for id in _boys.keys():
         if clock - _boys[id]["at"] > 2.0:
             _boys.erase(id)
+    for id in _gusts.keys():
+        if clock - _gusts[id] > 3.0:
+            _gusts.erase(id)
     for id in _came.keys():
         if not here.has("a%d" % id):
             _came.erase(id)
@@ -434,7 +464,7 @@ func shadows() -> Array:
             out.append([_ground(_place(a)), WIDE[a.kind]])
     for p in watch.pieces:
         if p.kind != "fence":
-            out.append([_ground(p.pos), 11.0 if p.kind == "apples" else 15.0])
+            out.append([_ground(p.pos), 11.0 if p.kind in ["apples", "scarecrow"] else 15.0])
         for r in p.runners:
             if r.run != Watch.Run.REST:
                 out.append([_ground(r.pos), 16.0 if p.kind == "dog" else 10.0])
@@ -553,9 +583,12 @@ func _add_pieces(out: Array[Picture]) -> void:
     var taken := _taken()
     for p in watch.pieces:
         var foot := _ground(p.pos)
-        if p.level > 0:
+        var first := out.size()
+        # It has its new star when it is done.
+        var level := p.level - int(p.busy > 0.0)
+        if level > 0:
             # On the near edge of its cell. The first level has no mark.
-            _add(out, Art.look("stars", STARS[mini(p.level, STARS.size() - 1)], "south", 0.0), foot + Vector2(0, 7), foot.y + 7.0)
+            _add(out, Art.look("stars", STARS[mini(level, STARS.size() - 1)], "south", 0.0), foot + Vector2(0, 7), foot.y + 7.0)
         match p.kind:
             "fence":
                 _add(out, _fence_look(p.cell, taken), foot, foot.y)
@@ -567,6 +600,20 @@ func _add_pieces(out: Array[Picture]) -> void:
                     _add(out, lies, foot, foot.y)
                 else:
                     _add(out, Art.look("pot", "smoke", "south", clock), foot, foot.y)
+            "scarecrow":
+                var who := "scarecrow_snow" if snowy else "scarecrow"
+                var since: float = clock - _gusts.get(p.id, -100.0)
+                if since < Art.length(who, "gust"):
+                    _add(out, Art.look(who, "gust", "south", since, false), foot, foot.y)
+                else:
+                    _add(out, Art.look(who, "still", "south", clock + p.id * 0.7), foot, foot.y)
+            "moses":
+                var who := "moses_cold" if cold() else "moses"
+                var since := clock - _fired
+                if p.id == _fired_by and since < Art.length(who, "fires"):
+                    _add(out, Art.look(who, "fires", "south", since, false), foot, foot.y)
+                else:
+                    _add(out, Art.look(who, "loads" if p.wait > 0.0 else "waits", "south", clock), foot, foot.y)
             _:
                 var home := false
                 for r in p.runners:
@@ -575,6 +622,18 @@ func _add_pieces(out: Array[Picture]) -> void:
                 if p.kind == "dog":
                     who = "kennel_snow" if snowy else "kennel"
                 _add(out, Art.look(who, "home" if home else "out", "south", clock + p.id), foot, foot.y)
+        if p.busy > 0.0:
+            for i in range(first, out.size()):
+                out[i].tint = BUSY
+
+
+## The pieces that are being made better: [where the ring is, how much of it is over].
+func rings() -> Array:
+    var out := []
+    for p in watch.pieces:
+        if p.busy > 0.0:
+            out.append([_ground(p.pos) - Vector2(0, 22), 1.0 - p.busy / watch.stats(p)["pause"]])
+    return out
 
 
 func _add_boy(out: Array[Picture], p: Watch.Piece, foot: Vector2) -> void:
@@ -586,7 +645,7 @@ func _add_boy(out: Array[Picture], p: Watch.Piece, foot: Vector2) -> void:
     if since < Art.length(who, "throw"):
         look = Art.look(who, "throw", last["facing"], since, false)
     else:
-        var near := _nearest(p) if p.robbed <= 0.0 else null
+        var near := _nearest(p) if p.robbed <= 0.0 and p.busy <= 0.0 else null
         if near != null:
             look = Art.look(who, "ready", Art.facing(near.pos - p.pos), clock)
         else:
@@ -750,7 +809,7 @@ func _add_runners(out: Array[Picture]) -> void:
 ## It rolls out of the pot and over the ground, as far as the pot reaches.
 func _add_smoke(out: Array[Picture]) -> void:
     for p in watch.pieces:
-        if p.kind != "smoke" or p.tipped:
+        if p.kind != "smoke" or p.tipped or p.busy > 0.0:
             continue
         var reach: float = watch.stats(p)["reach"] * CELL
         for i in PUFFS:
@@ -889,4 +948,22 @@ func _draw() -> void:
             draw_set_transform(Vector2.ZERO, 0.0, Vector2(by, by))
         flipped = p.mirrored
         draw_texture_rect_region(_texture(p.sheet), p.at, p.region, p.tint)
+    draw_set_transform(Vector2.ZERO, 0.0, Vector2(by, by))
+    for r in rings():
+        draw_arc(r[0], RING_R, 0.0, TAU, 32, RING_BACK, 4.0, true)
+        draw_arc(r[0], RING_R, -PI / 2.0, -PI / 2.0 + TAU * r[1], 32, RING, 2.6, true)
+    _draw_shot()
     draw_set_transform(Vector2.ZERO)
+
+
+func _draw_shot() -> void:
+    var since := clock - _fired
+    if since < WAVE_TIME:
+        var t := since / WAVE_TIME
+        var tint := WAVE
+        tint.a *= 1.0 - t
+        draw_arc(_ground(_fired_from), _fired_far * CELL * sqrt(t), 0.0, TAU, 64, tint, 3.0, true)
+    if since < FLASH_TIME:
+        var light := FLASH
+        light.a *= 1.0 - since / FLASH_TIME
+        draw_rect(Rect2(Vector2.ZERO, field_size()), light)

@@ -33,6 +33,7 @@ const TESTS := [
     "_test_the_page_at_the_start",
     "_test_the_finger_shows_its_cell",
     "_test_a_piece_that_stands",
+    "_test_moses_fires_by_a_press",
     "_test_a_pot_that_lies_there",
     "_test_the_animals_of_the_day",
     "_test_sending",
@@ -52,6 +53,8 @@ const SCREENS := [
     ["desktop", Vector2i(1280, 720), false],
     ["desktop, 4:3", Vector2i(1280, 960), false],
     ["desktop, wide", Vector2i(2560, 1080), false],
+    ["desktop, low", Vector2i(1280, 520), false],
+    ["touch screen, low", Vector2i(1280, 560), true],
     ["tablet, sideways", Vector2i(1024, 768), true],
     ["tablet, upright", Vector2i(768, 1024), true],
     ["long tablet, upright", Vector2i(600, 960), true],
@@ -418,7 +421,7 @@ func _test_cards() -> void:
         var pale := []
         for kind in _panel.cards:
             pale.append(_panel.cards[kind].get_child(0).modulate.a < 1.0)
-        _check("what costs too much is pale", pale, [false, false, true, true, true])
+        _check("what costs too much is pale", pale, [false, false, true, true, true, true, true])
     _done()
 
 
@@ -612,6 +615,8 @@ func _test_the_window_changes() -> void:
         root.get_node("OrientationGuard")._apply_base()
         await _settle()
         _fits("turned to %s" % size)
+        w.pieces[0].busy = 0.0
+        _panel._sync()
         _tap_on(_panel.better_button if w.pieces[0].level < 2 else _panel.sell_button)
         await _settle()
     _check("each press counted", w.pieces.size(), 0)
@@ -666,7 +671,7 @@ func _test_too_dear() -> void:
         var w: Watch = _panel.watch()
         w.acorns = 24
         _panel._process(0.0)
-        _check("only the duck is too dear", _panel.cards.keys().filter(func(k: String) -> bool: return _panel.cards[k].disabled), ["duck"])
+        _check("only the duck and Moses are too dear", _panel.cards.keys().filter(func(k: String) -> bool: return _panel.cards[k].disabled), ["duck", "moses"])
         _tap_on(_panel.cards["duck"])
         _check("it cannot be taken", _panel.chosen, "fence")
         w.acorns = 25
@@ -816,6 +821,8 @@ func _test_a_piece_that_stands() -> void:
         _check("better, and what he brings", [_panel.better_button.text, _panel.sell_button.text], ["Better: 20", "Sell: 7"])
         _tap_on(_panel.better_button)
         _check("he is better", [boy.level, w.acorns, _panel.popup_label.text], [1, Watch.START_ACORNS - 30, "Boy with a sling, second level"])
+        _check("but not yet", [_panel.better_button.text, _panel.better_button.disabled], ["Ready in 6", true])
+        boy.busy = 0.0
         w.acorns = 44
         _tick()
         _check("too dear to press", [_panel.better_button.text, _panel.better_button.disabled], ["Better: 45", true])
@@ -823,6 +830,8 @@ func _test_a_piece_that_stands() -> void:
         _tick()
         await _settle()
         _tap_on(_panel.better_button)
+        boy.busy = 0.0
+        _panel._sync()
         _check("the best", [boy.level, _panel.popup_label.text, _panel.better_button.visible], [2, "Boy with a sling, best level", false])
         _tap(_at(3, 2))
         _check("a tap beside it only puts the popup away", [_panel.selected, _panel.popup.visible, w.pieces.size(), _panel.chosen], [null, false, 1, "apples"])
@@ -837,6 +846,41 @@ func _test_a_piece_that_stands() -> void:
         _check("a fence has one level and brings nothing", [_panel.popup_label.text, _panel.better_button.visible, _panel.sell_button.text], ["Fence", false, "Take away"])
         _tap_on(_panel.sell_button)
         _check("taken away", w.pieces.size(), 0)
+    _done()
+
+
+func _test_moses_fires_by_a_press() -> void:
+    for screen in [[Vector2i(1280, 720), false], [Vector2i(1024, 768), true], [Vector2i(600, 960), true]]:
+        await _start(screen[0], screen[1])
+        var w: Watch = _panel.watch()
+        w.acorns = 120
+        _tick()
+        _take("moses")
+        _tap(_at(12, 5))
+        _check("he is there, and his card is dead", [_kind_at(12, 5), w.acorns, _panel.cards["moses"].disabled], ["moses", 70, true])
+        var a: Watch.Animal = w._come_out("deer")
+        a.pos = w.middle(_cell(9, 5))
+        a.cell = _cell(9, 5)
+        a.wish = 400.0
+        _tap(_at(12, 5))
+        await _settle()
+        _fits("Moses is selected, %s" % screen[0])
+        _check("he can fire", [_panel.fire_button.text, _panel.fire_button.disabled], ["Fire!", false])
+        _tap_on(_panel.fire_button)
+        _check("he fires, and the popup is out of the way", [a.scare_left > 0.0, _panel.selected], [true, null])
+        _tap(_at(12, 5))
+        await _settle()
+        _check("he loads", [_panel.fire_button.text, _panel.fire_button.disabled], ["Loads: 20", true])
+        w.pieces[0].wait = 0.0
+        w.wave = 1
+        _panel.pause()
+        _tick()
+        _check("not while the watch is paused", [_panel.fire_button.disabled, _panel.paused], [true, true])
+        _panel.go_on()
+        _panel.select(null)
+        w.place("apples", _cell(4, 2))
+        _panel.select(w.piece_at(_cell(4, 2)))
+        _check("nobody else has that button", _panel.fire_button.visible, false)
     _done()
 
 

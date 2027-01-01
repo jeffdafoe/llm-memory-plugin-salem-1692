@@ -1,6 +1,6 @@
-"""Pack the animals of the night watch that were painted without a drawing (LLM-1622: the
-raccoon and the groundhog, and the smoke pot that the raccoon pushed over) into a sheet of
-their own:
+"""Pack what was painted for the night watch without a drawing (LLM-1622: the raccoon and the
+groundhog, the smoke pot that the raccoon pushed over, the scarecrow and Moses with his
+musket) into a sheet of its own:
 
     python tools/char-art/paintedpack.py
 
@@ -34,7 +34,12 @@ SHEETS = {
     "raccoon-eat": (3, 3, 58.2), "raccoon-loot-side": (3, 2, 66.6), "raccoon-tricks": (3, 3, 59.1),
     "groundhog-walk-side": (3, 2, 56.2), "groundhog-walk": (3, 2, 56.2), "groundhog-flee-side": (3, 2, 63.6), "groundhog-flee": (3, 2, 56.6),
     "groundhog-eat": (3, 3, 57.6), "groundhog-digs": (3, 3, 59.1), "pot-tipped": (1, 1, 46.0),
+    "scarecrow": (3, 2, 75.7), "scarecrow-snow": (3, 2, 75.7),
+    # Where he fires he is painted smaller than where he waits and loads, for the smoke above him.
+    "moses": (3, 3, 66.6), "moses@fires": (3, 3, 83.0), "moses-cold": (3, 3, 66.6), "moses-cold@fires": (3, 3, 83.0),
 }
+# The foot of its pole is its place, and not the middle of the square: the gust throws it about.
+ON_ITS_FOOT = ("scarecrow", "scarecrow-snow")
 
 
 def steps(sheet, squares, ms):
@@ -63,7 +68,19 @@ def animal(name, walk, flee):
             "home": both("-flee", run, 55, side, 55), "eat": {"south": eats(3), "north": eats(6), "east": eats(0)}}
 
 
+def scarecrow(sheet):
+    return {"still": {"south": steps(sheet, [0, 1], [2600, 900])}, "gust": {"south": steps(sheet, [2, 3, 4, 3, 4, 5], [120, 260, 260, 200, 200, 300])}}
+
+
+def moses(sheet):
+    return {"waits": {"south": steps(sheet, [0, 1, 0, 2], [3200, 1500, 2400, 1600])},
+            "fires": {"south": steps(sheet + "@fires", [3, 4, 5], [140, 700, 900])},
+            "loads": {"south": steps(sheet, [6, 7, 8, 7, 8], [1400, 700, 700, 700, 700])}}
+
+
 CAST = {
+    "scarecrow": scarecrow("scarecrow"), "scarecrow_snow": scarecrow("scarecrow-snow"),
+    "moses": moses("moses"), "moses_cold": moses("moses-cold"),
     "raccoon": {
         **animal("raccoon", 106, 75),
         # He takes an apple out of the basket, and walks off with it. From behind it does not show.
@@ -97,7 +114,7 @@ def squares(name):
     """Each square of a sheet at DENSITY, with its place on the ground at a whole px of the
     drawings: [picture, left, top] in px of the drawings."""
     cols, rows, wide = SHEETS[name]
-    whole = Image.open(os.path.join(PAINTINGS, "sheets", name + ".webp")).convert("RGBA")
+    whole = Image.open(os.path.join(PAINTINGS, "sheets", name.split("@")[0] + ".webp")).convert("RGBA")
     w, h = whole.width // cols, whole.height // rows
     side = int(round(wide / 2)) * 2 + 8                      # an even number of px, with room to move in
     by = wide * DENSITY / w
@@ -109,7 +126,12 @@ def squares(name):
             # One step: scaled, and moved so that the feet stand on the line.
             size = side * DENSITY
             foot = size - 4 * DENSITY
-            move = (1 / by, 0, w / 2 - size / 2 / by, 0, 1 / by, ground - foot / by)
+            middle = w / 2
+            if name in ON_ITS_FOOT:
+                a = np.array(im)[..., 3] > 100
+                last = int(np.nonzero(a.any(1))[0][-1])
+                middle = float(np.nonzero(a[last - h // 40:last + 1].any(0))[0].mean())
+            move = (1 / by, 0, middle - size / 2 / by, 0, 1 / by, ground - foot / by)
             near = im.convert("RGBa").reduce(2) if by < 0.4 else im.convert("RGBa")
             k = near.width / w
             small = near.transform((size, size), Image.AFFINE, tuple(v * k for v in move), Image.BICUBIC).convert("RGBA")

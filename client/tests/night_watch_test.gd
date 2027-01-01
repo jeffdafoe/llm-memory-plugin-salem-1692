@@ -69,6 +69,13 @@ const TESTS := [
     "_test_groundhog_under_the_ground_is_safe",
     "_test_groundhog_that_is_startled_stays_on_this_side",
     "_test_the_watches_of_other_days",
+    "_test_scarecrow_startles_each_of_them_once",
+    "_test_a_row_of_scarecrows_is_passed",
+    "_test_scarecrow_does_not_reach_under_the_ground",
+    "_test_moses_fires_when_he_is_told",
+    "_test_an_upgrade_takes_time",
+    "_test_an_upgrade_calls_them_home",
+    "_test_no_second_moses_out_of_saved_data",
     "_test_acorns_pay_for_pieces",
     "_test_a_choice_at_the_start_and_pay_for_each_wave",
     "_test_waves_come_and_can_be_called",
@@ -616,6 +623,8 @@ func _test_building_and_selling_at_random() -> void:
         if s % 4 == 1:
             # Among so many dogs, ducks and pots nobody gets to finish a tunnel.
             kinds = ["fence", "apples"]
+            # And one begins right at the wall, before chance has opened it somewhere.
+            _animal_at(w, "groundhog", 7, 5).wish = INF
         var since := {}  # animal id: [last place, seconds there]
         for i in 2400:
             # It never ends: there is always corn, and always another wave.
@@ -657,8 +666,8 @@ func _test_building_and_selling_at_random() -> void:
                 else:
                     was = [a.pos, 0.0]
                 since[a.id] = was
-                # Longer than an apple and a fright at the edge of the woods together.
-                if was[1] > 2.0:
+                # Longer than an apple and the longest fright at the edge of the woods together.
+                if was[1] > 4.5:
                     bad["stuck"] += 1
             for p in w.pieces:
                 if p.kind != "dog":
@@ -1193,6 +1202,7 @@ func _test_second_duck_and_louder_duck() -> void:
     w._reach(p, p.runners[0])
     _check("the louder one reaches a little farther", [near.scare_left > 0.0, far.scare_left > 0.0], [true, false])
     _check("one duck so far", p.runners.size(), 1)
+    p.busy = 0.0
     w.improve(p)
     _check("then there are two", p.runners.size(), 2)
     _check("and no more", w.may_improve(p), Why.BEST)
@@ -1522,6 +1532,216 @@ func _test_the_watches_of_other_days() -> void:
     _done()
 
 
+# --- The scarecrow, Moses, and the pause for an upgrade ------------------------
+
+
+func _test_scarecrow_startles_each_of_them_once() -> void:
+    var w := _watch()
+    w.place("scarecrow", _cell(w, 8, 4))
+    var p: Watch.Piece = w.pieces[0]
+    var a := _animal(w, "deer")
+    a.wish = 500.0
+    var crow := _animal(w, "crow")
+    crow.wish = 500.0
+    var far := _animal(w, "rabbit", 9)
+    far.wish = 500.0
+    if not _until(w, "the gust comes", func() -> bool: return _count(w.take_events(), "gust") > 0):
+        return
+    # The crow is the faster one.
+    _check("the crow turns round", [crow.scare_left > 0.0, a.scare_left], [true, 0.0])
+    _check("nobody far away", far.scare_left, 0.0)
+    _check("then it hangs still", p.wait > 0.0, true)
+    p.wait = 0.0
+    _time_out(w, a)
+    _time_out(w, crow)
+    _check("both got past it in the end", [a.fed, crow.fed], [true, true])
+    _check("once each", [a.wish, crow.wish], [500.0 - Watch.PIECES["scarecrow"][0]["takes"], 500.0 - Watch.PIECES["scarecrow"][0]["takes"]])
+    _check("for who comes while it hangs still there is none", p.known.size(), 2)
+    # A crow goes back toward the woods, and not out of the field.
+    crow = _animal(w, "crow")
+    crow.wish = 500.0
+    crow.pos.x = 2.0
+    w._startle(crow, 1.0)
+    _step_for(w, Watch.SCARE_TIME)
+    w.take_events()
+    _check("a crow flies back, as far as the woods", crow.pos.x >= 0.5 and crow.pos.x < 0.7, true)
+    _step_for(w, 1.0)
+    _check("and comes again", crow.pos.x > 1.0, true)
+    _done()
+
+
+## Several of them do not hold anybody for good.
+func _test_a_row_of_scarecrows_is_passed() -> void:
+    for kind in ["crow", "rabbit"]:
+        var w := _watch()
+        for x in [6, 8, 10, 12, 14]:
+            _check("one stands at %d" % x, [w.place("scarecrow", _cell(w, x, 4)), w.place("scarecrow", _cell(w, x, 6))], [Why.OK, Why.OK])
+        var a := _animal(w, kind)
+        a.wish = INF
+        var t := _time_out(w, a, 90.0)
+        _check("a %s gets past ten of them" % kind, a.fed and t > 0.0, true)
+        _check("not without a fright", _count(w.take_events(), "gust") > 1, true)
+    _done()
+
+
+func _test_scarecrow_does_not_reach_under_the_ground() -> void:
+    var w := _watch()
+    _two_walls(w)
+    var a := _animal(w, "groundhog")
+    a.wish = INF
+    _until(w, "it is under the ground", func() -> bool: return a.trick == Trick.UNDER)
+    w._put("scarecrow", _cell(w, 9, 7), 2)
+    w._put("moses", _cell(w, 12, 5), 0)
+    w.take_events()
+    w.fire()
+    w.step()
+    _check("neither he nor Moses", [a.trick, a.scare_left, _count(w.take_events(), "gust")], [Trick.UNDER, 0.0, 0])
+    _done()
+
+
+func _test_moses_fires_when_he_is_told() -> void:
+    var w := _watch()
+    _check("nobody there to fire", [w.may_fire(), w.fire()], [false, false])
+    _check("Moses comes", w.place("moses", _cell(w, 10, 5)), Why.OK)
+    _check("and there is one of him", w.place("moses", _cell(w, 12, 5)), Why.ONE_MOSES)
+    var near: Array = []
+    for what in [["rabbit", 6, 4], ["deer", 8, 7], ["raccoon", 13, 5]]:
+        var a := _animal_at(w, what[0], what[1], what[2])
+        a.wish = 500.0
+        near.append(a)
+    var crow := _animal(w, "crow")
+    crow.pos = Vector2(7.5, 5.5)
+    crow.wish = 500.0
+    near.append(crow)
+    var far := _animal_at(w, "rabbit", 2, 5)
+    far.wish = 500.0
+    var weak := _animal_at(w, "rabbit", 9, 7)
+    weak.wish = 1.0
+    _step_for(w, 0.2)
+    _check("not by himself", near.any(func(a: Watch.Animal) -> bool: return a.scare_left > 0.0), false)
+    var acorns := w.acorns
+    _check("now", [w.may_fire(), w.fire()], [true, true])
+    _check("all who hear it run, the crow too", near.all(func(a: Watch.Animal) -> bool: return a.scare_left > 0.0), true)
+    _check("and wish for less", near.all(func(a: Watch.Animal) -> bool: return is_equal_approx(a.wish, 500.0 - Watch.PIECES["moses"][0]["takes"])), true)
+    _check("not who is far away", [far.scare_left, far.wish], [0.0, 500.0])
+    _check("one had enough and goes home", [weak.gone, w.leaving.has(weak), w.animals.has(weak), w.acorns], [true, true, false, acorns + 1])
+    _check("he has to load", [w.may_fire(), w.fire()], [false, false])
+    _step_for(w, Watch.PIECES["moses"][0]["every"] - 0.5)
+    _check("for a good while", w.may_fire(), false)
+    # His shot also frightens who has just recovered from another fright.
+    var late := _animal_at(w, "rabbit", 9, 6)
+    late.wish = 500.0
+    w._startle(late, 1.0)
+    late.scare_left = 0.0
+    w._startle(late, 1.0)
+    _check("not a dog, so soon", late.scare_left, 0.0)
+    w.pieces[0].wait = 0.0
+    w.fire()
+    _check("but Moses", late.scare_left > 0.0, true)
+    w.pieces[0].wait = 0.5
+    # To sell him and have him back does not load the musket.
+    w.sell(w.pieces[0])
+    w.place("moses", _cell(w, 10, 5))
+    _check("not loaded by selling him", w.may_fire(), false)
+    _step_for(w, 0.6)
+    _check("and then he can again", w.may_fire(), true)
+    w._end(Watch.State.WON)
+    _check("not after the end", w.fire(), false)
+    _done()
+
+
+## A piece does nothing while it is made better.
+func _test_an_upgrade_takes_time() -> void:
+    for kind: String in Watch.PIECES:
+        var levels: Array = Watch.PIECES[kind]
+        for i in levels.size():
+            _check("%s level %d: a pause, but for the first" % [kind, i], levels[i].get("pause", 0.0) > 0.0, i > 0)
+    var w := _watch()
+    w.place("apples", _cell(w, 8, 4))
+    var boy: Watch.Piece = w.pieces[0]
+    var a := _animal_at(w, "rabbit", 8, 5)
+    a.wish = INF
+    a.eat_left = INF  # it stays where it is
+    _check("better", w.improve(boy), Why.OK)
+    _check("not twice at once", w.improve(boy), Why.BUSY)
+    w.take_events()
+    _step_for(w, 5.9)
+    _check("he throws nothing", _count(w.take_events(), "throw"), 0)
+    _step_for(w, 0.3)
+    var events := w.take_events()
+    _check("then he does, and better", [_count(events, "better"), _count(events, "throw") > 0, w.stats(boy)["takes"]], [1, true, Watch.PIECES["apples"][1]["takes"]])
+    # Smoke, scarecrow and musket.
+    w = _watch()
+    for what in [["smoke", 8, 4], ["scarecrow", 9, 4], ["moses", 10, 4]]:
+        w.place(what[0], _cell(w, what[1], what[2]))
+    for p in w.pieces:
+        w.improve(p)
+    a = _animal_at(w, "rabbit", 9, 5)
+    a.wish = INF
+    a.eat_left = INF
+    _step_for(w, 2.0)
+    _check("no smoke, no gust, no shot", [a.slow, a.scare_left, w.may_fire(), w.fire()], [1.0, 0.0, false, false])
+    # A raccoon finds nothing to do there.
+    w = _watch()
+    w.place("smoke", _cell(w, 8, 4))
+    w.pieces[0].busy = INF
+    a = _animal(w, "raccoon")
+    a.wish = INF
+    _time_out(w, a)
+    _check("not for a raccoon", _count(w.take_events(), "push"), 0)
+    _done()
+
+
+func _test_an_upgrade_calls_them_home() -> void:
+    for kind in ["dog", "duck"]:
+        var w := _watch()
+        w.place(kind, _cell(w, 10, 4))
+        var p: Watch.Piece = w.pieces[0]
+        var r: Watch.Runner = p.runners[0]
+        var a := _animal_at(w, "deer", 6, 5)
+        a.wish = INF
+        if not _until(w, "the %s is out" % kind, func() -> bool: return r.run == Run.OUT or r.run == Run.GO_SIT):
+            return
+        w.improve(p)
+        _check("the %s turns round" % kind, r.run, Run.BACK)
+        _until(w, "the %s is home" % kind, func() -> bool: return r.run == Run.REST, 6.0)
+        # There is always somebody to chase, and it stays at home until the pause is over.
+        _check("the %s is home before the pause is over" % kind, p.busy > 2.0, true)
+        r.wait = 0.0
+        var out_early := false
+        for i in roundi(20.0 / Watch.STEP):
+            if p.busy <= 0.0:
+                break
+            a = _animal_at(w, "deer", 7, 5)
+            a.wish = INF
+            w.animals = [a] as Array[Watch.Animal]
+            w.step()
+            out_early = out_early or (p.busy > 0.0 and r.run != Run.REST)
+        _check("the %s stays at home" % kind, [out_early, p.busy], [false, 0.0])
+        _until(w, "the %s goes out again" % kind, func() -> bool: return r.run != Run.REST, 1.0)
+    # The duck that sits on the way gets up, and the way is open again.
+    var w := _watch()
+    w.place("duck", _cell(w, 10, 4))
+    var duck: Watch.Runner = w.pieces[0].runners[0]
+    duck.run = Run.GO_SIT
+    duck.sit = _cell(w, 10, 6)
+    w._sit_down(duck)
+    _check("it sits", w.ground[_cell(w, 10, 6)], Ground.DUCK)
+    w.improve(w.pieces[0])
+    _check("it gets up", [duck.run, w.ground[_cell(w, 10, 6)]], [Run.BACK, Ground.OPEN])
+    _done()
+
+
+func _test_no_second_moses_out_of_saved_data() -> void:
+    var w := _rested()
+    w.place("moses", _cell(w, 18, 2))
+    var data := w.save()
+    _check("one is fine", Watch.carry_on(data) != null, true)
+    data["pieces"].append({"kind": "moses", "cell": _cell(w, 18, 8), "level": 0})
+    _check("two are not", Watch.carry_on(data), null)
+    _done()
+
+
 # --- Acorns, waves, the end ----------------------------------------------------
 
 
@@ -1551,7 +1771,7 @@ func _test_a_choice_at_the_start_and_pay_for_each_wave() -> void:
     var one_of_each := 0
     for kind: String in Watch.PIECES:
         one_of_each += int(Watch.PIECES[kind][0]["cost"])
-        _check("%s can be the first" % kind, w.may_place(kind, _cell(w, 5, 5)), Why.OK)
+        _check("%s can be the first, but for Moses" % kind, w.may_place(kind, _cell(w, 5, 5)), Why.OK if kind != "moses" else Why.ACORNS)
     _check("one of everything is too much", w.acorns * 2 < one_of_each, true)
     w.sheaves = Watch.SHEAVES
     var before := w.acorns

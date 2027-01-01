@@ -24,6 +24,9 @@ extends RefCounted
 ## wall is. pot_tipped has lies, for "south" and, pushed over from the right, for "west". heap
 ## is the earth that the groundhog leaves (lies), apples_gone the boy's empty basket (empty).
 ##
+## The scarecrow (scarecrow_snow) has still and gust, Moses (moses_cold in winter) has waits,
+## fires and loads. Both are for "south" only.
+##
 ## The corn, also "south" only: corn0 and corn1 have spring, summer and autumn, and each of
 ## these with _shakes (somebody is in it) and _gone. In winter there is one crib for all of
 ## the corn, crib or crib_snow, with fill0 (empty) to fill4, and _shakes: crib_fill() says
