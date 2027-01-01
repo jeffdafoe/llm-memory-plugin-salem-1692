@@ -111,7 +111,8 @@ func storyBeatPossible(w *World, m *StoryMission) bool {
 	case StoryTriggerLotsVisited:
 		return anyObject(func(obj *VillageObject) bool { return obj.AssetID == SurveyPostAssetID })
 	case StoryTriggerThingMended:
-		if brokenForStory(w) != nil {
+		// Also what somebody is mending at this moment: it shows that things break here.
+		if anyObject(func(obj *VillageObject) bool { return PublicWorksKind(obj) != "" }) {
 			return true
 		}
 		objs, _ := minorWorkCandidates(w)

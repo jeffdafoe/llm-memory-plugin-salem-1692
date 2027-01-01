@@ -226,3 +226,64 @@ func TestUsefulHands_AVillageWithoutIt(t *testing.T) {
 		}
 	}
 }
+
+// The only thing that can break is broken, and somebody is at it: the village still has the beat.
+func TestUsefulHands_TheOnlyBreakIsBeingMended(t *testing.T) {
+	w, _, _ := usefulHands(t)
+	delete(w.VillageObjects, "crate-2")
+	breakForStory(w, storyNow, firstRoll{})
+	w.Actors["hand"] = &Actor{ID: "hand", Kind: KindPC, SourceActivity: &SourceActivity{Kind: SourceActivityRepair, ObjectID: "crate-1", PublicWorks: true, Until: storyNow.Add(time.Hour)}}
+	if brokenForStory(w) != nil {
+		t.Fatal("nobody is at it")
+	}
+	if !storyBeatPossible(w, w.StoryMissions["useful-2"]) {
+		t.Error("passed over")
+	}
+}
+
+// A player who was in "Signs" when the chapter came gets it at the next load, beside the beat
+// that is open. At its end nothing of "Signs" is offered or paid again.
+func TestUsefulHands_APlayerWhoIsFurtherOn(t *testing.T) {
+	noon := time.Date(2026, 11, 3, 12, 0, 0, 0, time.UTC)
+	for _, signsDone := range []bool{false, true} {
+		w, pc, _ := usefulHands(t)
+		w.StoryMissions["useful-1"].IsStart = false
+		w.StoryMissions["useful-5"].NextID = "signs-1"
+		w.StoryMissions["arrival-5"] = &StoryMission{ID: "arrival-5", Chapter: "Arrival", Trigger: StoryTriggerSpokeWithVillager, NextID: "useful-1"}
+		w.StoryMissions["signs-1"] = &StoryMission{ID: "signs-1", Chapter: "Signs", Seq: 1, Trigger: StoryTriggerOmenWitnessed, StandingReward: 15}
+		signs := &StoryProgress{MissionID: "signs-1", OfferedAt: storyNow}
+		if signsDone {
+			signs.FinishedAt = storyNow
+		}
+		w.StoryProgress[pc.ID] = map[StoryMissionID]*StoryProgress{
+			"arrival-5": {MissionID: "arrival-5", OfferedAt: storyNow, FinishedAt: storyNow}, "signs-1": signs}
+		pc.Standing = 100
+		w.startStory(pc, noon)
+		rows := w.StoryProgress[pc.ID]
+		if !rows["useful-1"].Open() || len(rows) != 3 {
+			t.Fatalf("signs done %v: after the load %d rows", signsDone, len(rows))
+		}
+		if want := map[bool]StoryMissionID{false: "signs-1", true: "useful-1"}[signsDone]; open(w, pc) != want {
+			t.Errorf("signs done %v: the page shows %s, want %s", signsDone, open(w, pc), want)
+		}
+		for _, id := range []StoryMissionID{"useful-1", "useful-3", "useful-4", "useful-2", "useful-5"} {
+			w.finishStoryMission(pc, w.StoryMissions[id], rows[id], noon, false)
+		}
+		if pc.Standing != 150 || len(rows) != 7 || rows["signs-1"].Open() == signsDone {
+			t.Errorf("signs done %v: at the end %d Standing, %d rows", signsDone, pc.Standing, len(rows))
+		}
+	}
+}
+
+// A chain that runs in a circle of beats the village cannot offer comes to an end.
+func TestUsefulHands_ACircle(t *testing.T) {
+	w, pc, _ := usefulHands(t)
+	delete(w.VillageObjects, "hut")
+	delete(w.VillageObjects, "post")
+	first := &StoryMission{ID: "a", NextID: "b"}
+	w.StoryMissions = map[StoryMissionID]*StoryMission{"a": first,
+		"b": {ID: "b", Trigger: StoryTriggerWatchKept, NextID: "c"}, "c": {ID: "c", Trigger: StoryTriggerLotsVisited, NextID: "b"}}
+	if next := w.storyBeatAfter(pc, first, storyNow); next != nil {
+		t.Errorf("it offers %s", next.ID)
+	}
+}
