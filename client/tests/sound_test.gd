@@ -14,8 +14,9 @@ extends SceneTree
 ##     the PC walks, the surface from the terrain under it, and the PC's inside
 ##     flag reaching Sound.
 ##  4. The volume and mute settings surviving a reload.
-##  5. The Tavern's music (LLM-1205): the tunes one after another, clear in the
-##     common room, muffled upstairs and outside, silent elsewhere.
+##  5. The Tavern's music (LLM-1205, LLM-1483): clear in the common room, muffled
+##     upstairs and outside, silent elsewhere; and what the page is told, which
+##     plays it. The page's own side has its tests in client/web/tests.
 ##
 ## Run headless (CI and local):
 ##   godot --headless --path client --import
@@ -38,8 +39,7 @@ const TESTS := [
     "_test_inside_flag_reaches_sound",
     "_test_removed_pc_clears_indoors",
     "_test_volume_and_mute_survive_a_reload",
-    "_test_the_music_s_tunes_exist_and_follow_one_another",
-    "_test_the_music_plays_while_heard",
+    "_test_what_the_page_is_told_of_the_music",
     "_test_where_the_player_hears_the_music",
 ]
 
@@ -134,34 +134,53 @@ func door_note_local_position(_at: Vector2, _asset: Dictionary):
 """
 
 
-func _test_the_music_s_tunes_exist_and_follow_one_another() -> void:
-    for tune: String in _sound.TUNES:
-        for file in [tune + ".ogg", tune + "_muffled.ogg"]:
-            _check("%s is there" % file, ResourceLoader.exists(_sound.DIR + file))
-    var gap: float = _sound.TUNE_GAP_SECONDS
-    _check("the first tune", _sound.tune_at(3.0, [10.0, 20.0]) == [0, 3.0])
-    _check("the pause after it", _sound.tune_at(10.0 + gap / 2.0, [10.0, 20.0])[0] == -1)
-    _check("the second tune", _sound.tune_at(10.0 + gap + 4.0, [10.0, 20.0]) == [1, 4.0])
-    _check("round again", _sound.tune_at(30.0 + 2.0 * gap + 1.0, [10.0, 20.0]) == [0, 1.0])
-    _check("no tunes at all", _sound.tune_at(5.0, [])[0] == -1)
+func _test_what_the_page_is_told_of_the_music() -> void:
+    var said: Array[String] = []
+    var real: Callable = _sound.run_js
+    _sound.run_js = func(js: String) -> void: said.append(js)
+    _sound.set_volume(1.0)
+    _sound.set_muted(false)
+    _sound.set_music([], Vector2.ZERO, 0.6)
+    _sound._drive_music(1.0)
+    _check("nobody plays near by — the page is told nothing", said.is_empty())
+
+    _sound.set_music(["fiddle"], Vector2(0.0, 0.5), 0.6)
+    _sound._drive_music(1.0)
+    _check("somebody does — the script is fetched, then told", said.size() == 2 and said[0].contains(_sound.MUSIC_SCRIPT))
+    var now := _message(said[-1])
+    _check("who plays", now.get("players") == ["fiddle"])
+    _check("and how loud it is here", now.get("clear") == 0.0 and now.get("muffled") == 0.5 and now.get("fade") == 0.6)
+    _check("at the game's volume", is_equal_approx(now.get("volume", 0.0), snappedf(db_to_linear(_sound.MUSIC_DB), 0.0001)))
+
+    said.clear()
+    _sound._drive_music(1.0)
+    _check("nothing new — nothing said", said.is_empty())
+    _sound.set_music(["fiddle"], Vector2(0.0, 0.6), 0.6)
+    _sound._drive_music(1.0)
+    _sound.set_music(["fiddle"], Vector2(0.0, 0.7), 0.6)
+    _sound._drive_music(0.01)
+    _check("a walk does not send a message with every frame", _message(said[-1]).get("muffled") == 0.6)
+    _sound._drive_music(1.0)
+    _check("but the last level arrives", _message(said[-1]).get("muffled") == 0.7)
+
+    _sound.set_muted(true)
+    _sound._drive_music(1.0)
+    _check("Mute", _message(said[-1]).get("volume") == 0.0)
+    _sound.set_muted(false)
+    said.clear()
+    _sound.set_music([], Vector2.ZERO, 0.6)
+    _sound._drive_music(1.0)
+    _check("gone away — the page is told, and fetches nothing", said.size() == 1 and _message(said[0]).get("players") == [])
+    _sound.run_js = real
+    _sound.set_volume(_sound.DEFAULT_VOLUME)
     _done()
 
 
-func _test_the_music_plays_while_heard() -> void:
-    _sound.set_music(Vector2(1.0, 0.0), 1.0)
-    _sound._drive_music(1.0, 5.0)
-    _check("clear in the room", _sound._music == Vector2(1.0, 0.0) and _sound._tune == 0)
-    _check("both files run together", _sound._is_running(_sound._music_clear) and _sound._is_running(_sound._music_muffled))
-    _check("the muffled one silent", _sound._music_muffled.volume_db <= -80.0)
-    var first: float = _sound._stream(_sound.TUNES[0] + ".ogg").get_length()
-    _sound._drive_music(0.1, first + _sound.TUNE_GAP_SECONDS / 2.0)
-    _check("the pause between tunes is silent", not _sound._is_running(_sound._music_clear))
-    _sound._drive_music(0.1, first + _sound.TUNE_GAP_SECONDS + 1.0)
-    _check("then the next tune", _sound._tune == 1 and _sound._is_running(_sound._music_clear))
-    _sound.set_music(Vector2.ZERO, 1.0)
-    _sound._drive_music(2.0)
-    _check("silence stops both", _sound._tune == -1 and not _sound._is_running(_sound._music_clear) and not _sound._is_running(_sound._music_muffled))
-    _done()
+## The message in a line of JavaScript for the page.
+func _message(js: String) -> Dictionary:
+    var from := js.find("{")
+    var parsed: Variant = JSON.parse_string(js.substr(from, js.find("}", from) - from + 1))
+    return parsed if parsed is Dictionary else {}
 
 
 func _test_where_the_player_hears_the_music() -> void:
@@ -188,6 +207,9 @@ func _test_where_the_player_hears_the_music() -> void:
     _check("further off — muffled, quieter", half.x == 0.0 and half.y > 0.0 and half.y < 1.0)
     me.position = Vector2(tile * 30.0, 0.0)
     _check("out of reach — silence", music.levels(me) == Vector2.ZERO)
+    _check("and nothing is fetched", not music.near(me))
+    me.position = Vector2(tile * 18.0, 0.0)
+    _check("a little out of reach — silence, but it is fetched", music.levels(me) == Vector2.ZERO and music.near(me))
 
     me.set_meta("inside", true)
     me.set_meta("inside_structure_id", "tavern")
@@ -204,18 +226,19 @@ func _test_where_the_player_hears_the_music() -> void:
     _check("upstairs — muffled, quieter than the door", up.x == 0.0 and up.y > 0.0 and up.y < 1.0)
     me.set_meta("inside_structure_id", "inn")
     _check("at the Inn — silence", music.levels(me) == Vector2.ZERO)
+    _check("and nothing is fetched there", not music.near(me))
 
     me.set_meta("inside_structure_id", "tavern")
     me.set_meta("room", "")
     music._process(0.0)
-    _check("awake — heard", _sound._music_target == Vector2(1.0, 0.0))
+    _check("awake — heard", _sound._music_levels == Vector2(1.0, 0.0) and _sound._music_players == ["fiddle"])
     music.asleep = true
     music._process(0.0)
-    _check("asleep — silence", _sound._music_target == Vector2.ZERO)
+    _check("asleep — silence", _sound._music_levels == Vector2.ZERO and _sound._music_players == [])
     music.asleep = false
     world.music_at = ""
     music._process(0.0)
-    _check("nobody playing — silence", _sound._music_target == Vector2.ZERO)
+    _check("nobody playing — silence", _sound._music_levels == Vector2.ZERO and _sound._music_players == [])
     music.free()
     world.free()
     _done()

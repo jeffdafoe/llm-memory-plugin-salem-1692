@@ -117,3 +117,9 @@ jobs:
               # Every client/tests/*_test.gd is picked up, so a new suite needs no
               # workflow change.
               run: bash .github/scripts/client-tests.sh
+
+            - name: Run the tests of the page's own scripts
+              if: steps.affected.outputs.client != 'no'
+              # The Tavern's music is JavaScript beside the game (LLM-1483). The runner
+              # image has Node.
+              run: node --test client/web/tests/tavern-band.test.js

@@ -30,8 +30,4 @@ Freesound (freesound.org), CC0, cut from the HQ previews with ffmpeg:
   quench.ogg        — 436470 "ShovelSizzle8_mod.MP3" by rabban625. Hot iron into water: 0.05-3.38 s, faded out over
       the last 0.12 s (a cricket chirps after it), peak to -3 dB, mono (LLM-1248).
 
-The Tavern's fiddle (LLM-1205), made by tools/tavern-music/render.py:
-  tavern_black_nag, tavern_childgrove, tavern_jamaica — dance tunes from John Playford's "The Dancing
-      Master" (1650s-1700s), long out of copyright, played from MIDI on the fiddle of the SoundFont
-      MuseScore General (MIT licence: Frank Wen, Michael Cowgill, S. Christian Collins), with a small room.
-      Each has a _muffled copy, low-passed, for outside and upstairs.
+The Tavern's music (LLM-1483) is not here: see client/web/music/CREDITS.txt.
