@@ -1,0 +1,8 @@
+{
+ "model": "google/gemini-nano-banana-3",
+ "resolution": "1K",
+ "aspect_ratio": "3:4",
+ "painted": "2027-01-01",
+ "example": "our corn crib, painted large (tools/char-art/paintings/corn-crib.png)",
+ "prompt": "One small watch hut that stands at the edge of a corn field in a New England village in the 1690s, for a game. A farmer or a boy sits in it at night to keep deer, rabbits and crows out of the corn. A little hut on a stage: four stout crooked poles with the bark still on carry a small board platform at about the height of a man's head, over it a low sagging roof of thatch, a rail of rough sticks on the open front, a short ladder leaning against the front, a folded wool blanket hanging over the rail, and one iron lantern with a warm candle hanging from the corner of the roof. Taller than it is wide. The single hut is centred with a small margin. The attached picture is only an example of the painting style, the outline and the level of detail: match those, not its subject or its shape. Seen from the front and a little above, turned a little so that its left side is also seen, narrow and lit. No perspective narrowing. A smooth hand-painted illustration in broad flat tones with a dark brown outline and visible brush shapes: not pixel art, no blocky pixels, not a photograph, not 3D. Soft daylight from the upper left. Large clear shapes that still read when the picture is shrunk to 90 pixels wide. Weathered grey-brown wood, straw, muted natural colours. Nothing is ruled straight: every pole and board differs, and it shows years of weather and use. Fully transparent background. No ground, no grass, no cast shadow, no corn plants, no people, no animals, no letters, no text, no border."
+}

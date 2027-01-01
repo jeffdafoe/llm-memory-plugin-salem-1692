@@ -19,6 +19,7 @@ const VillageMapPanelScript = preload("res://scripts/village_map_panel.gd")
 const InventoryPanelScript = preload("res://scripts/inventory_panel.gd")
 const RepairPanelScript = preload("res://scripts/repair_panel.gd")
 const NightWatchPanelScript = preload("res://scripts/night_watch_panel.gd")
+const WatchRequestScript = preload("res://scripts/watch_request.gd")
 const SubgameWindowScript = preload("res://scripts/subgame_window.gd")
 const TrayPanelScript = preload("res://scripts/tray_panel.gd")
 const DoorPanelScript = preload("res://scripts/door_panel.gd")
@@ -70,9 +71,11 @@ var inventory_panel_layer: CanvasLayer = null
 ## The town's repair work for the player (LLM-690): offer dialog + mini-game.
 ## See client/scripts/repair_panel.gd.
 var repair_panel_layer: CanvasLayer = null
-## The maze game (LLM-1622). See client/scripts/night_watch_panel.gd. The menu opens it, for
-## a player whom the engine names in /pc/me (_on_pc_me_completed).
+## The maze game (LLM-1622). See client/scripts/night_watch_panel.gd. It begins up
+## in the watch hut by the corn (_ask_to_watch).
 var night_watch_layer: CanvasLayer = null
+## Asks the player at the watch hut to keep watch (LLM-1623).
+var watch_request_layer: CanvasLayer = null
 var subgame_window: CanvasLayer = null
 ## The chymist's tray (LLM-1702), a puzzle. See client/scripts/tray_panel.gd.
 var tray_layer: CanvasLayer = null
@@ -302,6 +305,15 @@ var _pending_feed_animal_id := ""
 ## The outhouse to go into once the walk to it ends (LLM-806).
 var _pending_outhouse_id := ""
 var _pc_http_outhouse: HTTPRequest = null
+## What the player does in the watch hut (LLM-1623, _post_watch_hut): the moment that is on
+## its way to the engine, and [hut, moment] of the one that waits for it.
+var _pc_http_watch_hut: HTTPRequest = null
+var _watch_hut_asked := ""
+var _watch_hut_next := []
+## Seconds until the engine is told once more what got lost on the way. A test sets it.
+var watch_hut_again := 5.0
+## The hut the player is up in while their game is open.
+var _my_watch_hut := ""
 ## The thing to look at closely once the walk to it ends (LLM-1563).
 var _pending_look_id := ""
 ## The road sign that the player is reading (LLM-1628), "" for none.
@@ -494,6 +506,8 @@ func _on_authenticated() -> void:
         notice_panel_layer.attach_world(world)
     if not world.object_sign_changed.is_connected(_on_object_sign_changed):
         world.object_sign_changed.connect(_on_object_sign_changed)
+        world.watch_hut.climbed.connect(_on_hut_climbed)
+        world.watch_hut.left.connect(_on_hut_left)
     if repair_panel_layer != null:
         repair_panel_layer.world = world
 
@@ -843,7 +857,17 @@ func _build_ui() -> void:
     add_child(subgame_window)
     subgame_window.opened.connect(func(): _set_modal_blocker("subgame", true))
     subgame_window.closed.connect(func(): _set_modal_blocker("subgame", false))
-    top_bar.menu.night_watch_pressed.connect(func(): subgame_window.bring("night-watch", "The Night Watch", night_watch_layer.open))
+
+    watch_request_layer = CanvasLayer.new()
+    watch_request_layer.name = "WatchRequestLayer"
+    watch_request_layer.set_script(WatchRequestScript)
+    add_child(watch_request_layer)
+    watch_request_layer.opened.connect(func(): _set_modal_blocker("watch_request", true))
+    watch_request_layer.closed.connect(func(): _set_modal_blocker("watch_request", false))
+    watch_request_layer.accepted.connect(func(hut: String): _post_watch_hut(hut, "play"))
+    night_watch_layer.ended.connect(func(): _post_watch_hut(_my_watch_hut, "over"))
+    night_watch_layer.again.connect(func(): _post_watch_hut(_my_watch_hut, "play"))
+    night_watch_layer.closed.connect(func(): _post_watch_hut(_my_watch_hut, "down"))
 
     tray_layer = CanvasLayer.new()
     tray_layer.name = "TrayLayer"
@@ -1322,7 +1346,6 @@ func _show_login_screen(message: String) -> void:
     if top_bar != null:
         top_bar.menu.set_admin(false)
         top_bar.menu.set_settings_visible(false)
-        top_bar.menu.set_night_watch_visible(false)
         top_bar.visible = false
     if editor_panel != null:
         editor_panel.visible = false
@@ -1596,20 +1619,16 @@ func _on_pc_me_completed(result: int, code: int, _headers: PackedStringArray, bo
     # Cached for the character creator (LLM-691): it opens on the current
     # name and, for a layered outfit, the current clothes.
     _pc_character_name = str(data.get("character_name", ""))
+    _settle_watch_hut()
     var sprite = data.get("sprite", null)
     _pc_sprite = sprite if sprite is Dictionary else {}
     if top_bar != null:
         top_bar.menu.set_clothes_visible(_pc_exists)
-        top_bar.menu.set_night_watch_visible(may_play_night_watch(data))
     if str(data.get("sprite_id", "")) != "":
         # PC already has a sprite — nothing to bootstrap. The shirt icon
         # reopens the creator.
         return
     _open_character_creator()
-
-## A game in test: the engine names those that this player may open, and no others.
-static func may_play_night_watch(pc_me: Dictionary) -> bool:
-    return "night-watch" in pc_me.get("test_games", []) and NightWatchPanelScript.playable()
 
 ## Open the character creator (LLM-691) — on first login (no PC, or a PC
 ## with no sprite yet) and from the menu's Your clothes.
@@ -1856,6 +1875,12 @@ func _post_pc_move_to_screen(screen_pos: Vector2, repair_probed: bool = false) -
     # In an outhouse the player waits for the door (LLM-806).
     var me: Node2D = world.placed_npcs.get(_pc_actor_id, null)
     if me != null and world.in_outhouse(me):
+        return
+    # On the ladder of the watch hut too. Up there with nothing open, they climb down (LLM-1623).
+    if world.watch_hut.is_busy(_pc_actor_id):
+        return
+    if world.watch_hut.hut_of(_pc_actor_id) != "":
+        _post_watch_hut(world.watch_hut.hut_of(_pc_actor_id), "down")
         return
     # A new walk is a change of mind: no feeding at the end of it (LLM-797),
     # and no outhouse (LLM-806).
@@ -2220,12 +2245,115 @@ func _look_meant(screen_pos: Vector2) -> String:
         return ""
     return id
 
-## The thing that was pressed, seen from near: a road sign or something with a look.
+## The thing that was pressed, seen from near: the watch hut, a road sign or something with a
+## look.
 func _look_at(id: String) -> void:
+    if LookSpots.is_watch_hut(world.placed_objects[id]):
+        _ask_to_watch(id)
+        return
     if world.sign_words(id) != "":
         _read_sign(id)
     else:
         _open_look(id)
+
+## Ask the player at a watch hut to climb up and keep watch (LLM-1623). As for a look, nothing
+## opens over another window.
+func _ask_to_watch(id: String) -> void:
+    if camera != null and camera.modal_open:
+        return
+    if not NightWatchPanelScript.playable():
+        Toast.notice(NightWatchPanelScript.TOO_SMALL)
+        return
+    var owner := str(world.placed_objects[id].get_meta("owner", ""))
+    watch_request_layer.open(id, str(world.actor_names.get(owner, "")), night_watch_layer != null and night_watch_layer.is_waiting())
+
+## Tell the engine what the player does in the watch hut: play, over or down. One at a time and
+## in their order; of several that wait, only the last still says something.
+func _post_watch_hut(hut: String, moment: String) -> void:
+    if hut == "" or not Auth.is_authenticated():
+        return
+    if _pc_http_watch_hut == null:
+        _pc_http_watch_hut = HTTPRequest.new()
+        _pc_http_watch_hut.accept_gzip = false
+        _pc_http_watch_hut.timeout = 15.0
+        add_child(_pc_http_watch_hut)
+        _pc_http_watch_hut.request_completed.connect(_on_watch_hut_answer)
+    if _watch_hut_asked != "":
+        _watch_hut_next = [hut, moment]
+        return
+    if _pc_http_watch_hut.request(Auth.api_base + "/api/village/pc/watch-hut", Auth.auth_headers(),
+            HTTPClient.METHOD_POST, JSON.stringify({"object_id": hut, "moment": moment})) == OK:
+        _watch_hut_asked = moment
+    elif moment == "play":
+        Toast.warning("Could not reach the village just now — try again.")
+
+func _on_watch_hut_answer(_r: int, code: int, _h: PackedStringArray, body: PackedByteArray) -> void:
+    Auth.check_response(code)
+    var asked := _watch_hut_asked
+    _watch_hut_asked = ""
+    var is_up: bool = world.watch_hut.hut_of(_pc_actor_id) != ""
+    if asked == "play" and code >= 400 and not is_up:
+        # Somebody else is up there, or the player is not at the ladder: no game, and nothing
+        # more to say of it.
+        var parsed = JSON.parse_string(body.get_string_from_utf8())
+        var why := str(parsed.get("error", "")) if parsed is Dictionary else ""
+        Toast.warning(why if why != "" else "You cannot climb up just now.")
+        _watch_hut_next = []
+        _close_night_watch()
+    elif asked == "play" and code < 200 and not is_up:
+        # No answer. If it got there after all, the engine's word brings the player up.
+        if not night_watch_layer.visible:
+            Toast.warning("Could not reach the village just now — try again.")
+    if asked != "down" and (code < 200 or code >= 500) and _watch_hut_next.is_empty():
+        get_tree().create_timer(watch_hut_again).timeout.connect(_make_up_for_a_lost_answer)
+    if not _watch_hut_next.is_empty():
+        var next := _watch_hut_next
+        _watch_hut_next = []
+        _post_watch_hut(next[0], next[1])
+
+## An open game has its place in the hut, and of a watch that is over the engine knows, for the
+## fall. Either may have been lost on the way.
+func _make_up_for_a_lost_answer() -> void:
+    if _my_watch_hut == "" or _watch_hut_asked != "" or not night_watch_layer.visible:
+        return
+    _settle_watch_hut()
+    if _my_watch_hut != "" and _watch_hut_asked == "" and not night_watch_layer.is_on():
+        _post_watch_hut(_my_watch_hut, "over")
+
+## Put the game away for somebody who is not up there: the engine is not told.
+func _close_night_watch() -> void:
+    _my_watch_hut = ""
+    subgame_window.close()
+    night_watch_layer.close()
+
+## The engine and this page can differ on who is up in the hut, after either was started anew:
+## a game that goes on takes its place again, and somebody with no game climbs down.
+func _settle_watch_hut() -> void:
+    if world == null or _pc_actor_id == "" or not _world_ready_fired:
+        return
+    var hut: String = world.watch_hut.hut_of(_pc_actor_id)
+    if hut == _my_watch_hut or world.watch_hut.is_busy(_pc_actor_id):
+        return
+    if _my_watch_hut != "" and night_watch_layer.is_on():
+        _post_watch_hut(_my_watch_hut, "play")
+    elif _my_watch_hut != "":
+        _close_night_watch()     # their watch is over, and so is their time up there
+    else:
+        _post_watch_hut(hut, "down")
+
+## The player's character has reached the platform: the game begins.
+func _on_hut_climbed(who_id: String) -> void:
+    if who_id == _pc_actor_id and _pc_actor_id != "":
+        _my_watch_hut = world.watch_hut.hut_of(who_id)
+        subgame_window.bring("night-watch", "The Night Watch", night_watch_layer.open)
+
+## The player's character is no longer up there. Their game closes; a watch that goes on waits.
+func _on_hut_left(who_id: String, fell: bool) -> void:
+    if who_id != _pc_actor_id or _pc_actor_id == "":
+        return
+    _close_night_watch()
+    if fell:
+        Toast.notice("You sat up there so long that you nodded off and fell out of the watch hut.")
 
 ## Read a road sign (LLM-1628): its words are in the object list already. As for a
 ## look, nothing opens over another window.
@@ -2976,6 +3104,7 @@ func _on_world_ready() -> void:
     _world_ready_fired = true
     _set_modal_blocker("world_loading", false)
     _on_object_sign_changed(_read_sign_id)
+    _settle_watch_hut()
     _put_out_loading_lamp()
     if login_screen == null:
         return

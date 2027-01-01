@@ -811,7 +811,8 @@ static func chore_spot(room: Dictionary, chore: String, square: Vector2i) -> Dic
 
 ## Where someone on `square` is drawn: the door, the keeper's place, the
 ## keeper's way in or a station on that square, else the square's own floor —
-## its middle, feet near its bottom, facing south, standing. {} for a room with
+## its middle, feet near its bottom, facing south, standing (`open_floor`: no place
+## has a say in which way they look). {} for a room with
 ## no plan merged or a square off its grid.
 static func spot_at(room: Dictionary, square: Vector2i) -> Dictionary:
     if not room.has("door"):
@@ -828,7 +829,7 @@ static func spot_at(room: Dictionary, square: Vector2i) -> Dictionary:
         if spot.get("square", Vector2i(-1, -1)) == square:
             return spot
     var feet := middle(room, square)
-    return {"x": int(feet.x), "y": int(feet.y), "facing": "south", "pose": "stand", "square": square}
+    return {"x": int(feet.x), "y": int(feet.y), "facing": "south", "pose": "stand", "square": square, "open_floor": true}
 
 ## The opposite of each facing.
 const TURNED := {"north": "south", "south": "north", "east": "west", "west": "east"}

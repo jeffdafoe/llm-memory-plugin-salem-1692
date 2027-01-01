@@ -37,7 +37,7 @@ func _build_contents() -> void:
         _column.add_child(_row(kind))
     foot_label = _centred("No animal comes to harm. They only change their minds.", 16, COLOR_FADED, _italic)
     _column.add_child(foot_label)
-    begin_button = _button(close, "Keep watch")
+    begin_button = _button(close, "Begin")
     begin_button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
     _column.add_child(begin_button)
     for words: Control in [title_label, intro_label, foot_label]:

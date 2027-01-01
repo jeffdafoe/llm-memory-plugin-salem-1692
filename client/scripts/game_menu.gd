@@ -10,7 +10,6 @@ extends Control
 signal story_pressed
 signal attention_pressed
 signal clothes_pressed
-signal night_watch_pressed
 signal credits_pressed
 signal coordinator_pressed
 signal edit_toggled(active: bool)
@@ -34,7 +33,6 @@ const COLOR_TRACK := Color(0.25, 0.20, 0.14)
 const ICON_STORY := 0xE05F     # book-open
 const ICON_BELL := 0xE059
 const ICON_SHIRT := 0xE1CA
-const ICON_MOON := 0xE11E
 const ICON_VOLUME := 0xE1AB
 const ICON_VOLUME_X := 0xE1AC
 const ICON_CREDITS := 0xE45F   # scroll-text
@@ -78,7 +76,6 @@ var story_row: Button = null
 var attention_row: Button = null
 var attention_count: Label = null
 var clothes_row: Button = null
-var night_watch_row: Button = null
 var sound_row: PanelContainer = null
 var mute_button: Button = null
 var sound_slider: HSlider = null
@@ -153,9 +150,6 @@ func _ready() -> void:
     clothes_row.visible = false
     column.add_child(clothes_row)
     # The night watch (LLM-1622), for those whom the engine lets play it.
-    night_watch_row = _row(ICON_MOON, "The night watch", night_watch_pressed.emit)
-    night_watch_row.visible = false
-    column.add_child(night_watch_row)
     credits_row = _row(ICON_CREDITS, "Credits", credits_pressed.emit)
     column.add_child(credits_row)
     # The village's coordinator (LLM-1638), for its admins, on a phone too.
@@ -234,7 +228,7 @@ func _fit() -> void:
     var row_height := ROW_HEIGHT
     if OrientationGuard.is_touch():
         row_height = UPRIGHT_ROW_HEIGHT if upright else TOUCH_ROW_HEIGHT
-    for row in [story_row, attention_row, clothes_row, night_watch_row, sound_row, credits_row, coordinator_row, edit_row, settings_row, logout_row]:
+    for row in [story_row, attention_row, clothes_row, sound_row, credits_row, coordinator_row, edit_row, settings_row, logout_row]:
         row.custom_minimum_size.y = row_height
     mute_button.custom_minimum_size.y = row_height * 0.72
     sound_slider.custom_minimum_size.y = row_height * 0.9
@@ -438,11 +432,6 @@ func set_attention(show: bool, waiting: int) -> void:
 
 func set_clothes_visible(show: bool) -> void:
     clothes_row.visible = show
-    _shrink.call_deferred()
-
-
-func set_night_watch_visible(show: bool) -> void:
-    night_watch_row.visible = show
     _shrink.call_deferred()
 
 

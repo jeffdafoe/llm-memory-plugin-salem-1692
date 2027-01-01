@@ -204,6 +204,13 @@ const SPEAK_HOLD := 4.0
 ## How long someone at work in a room stands for the player's words (LLM-1208):
 ## longer than an answer takes to come.
 const TALK_HOLD := 20.0
+## Whoever stands idle in a room looks at the one who spoke last (LLM-1712), for
+## ATTEND_MIN..MAX seconds. Nobody turns at once: each waits TURN_MIN..MAX seconds
+## first, also to turn back, so a room never turns as one.
+const ATTEND_MIN := 15.0
+const ATTEND_MAX := 20.0
+const TURN_MIN := 0.3
+const TURN_MAX := 2.0
 ## Work in a room goes in bouts (LLM-1242): CHORE_BOUT_MIN..MAX seconds at it,
 ## then CHORE_PAUSE_MIN..MAX seconds stood still, now and then (GLANCE_CHANCE)
 ## looking up at the room. After a pause a wiper or sweeper steps over to a new
@@ -707,6 +714,13 @@ var _entrances := false
 var _bustle_left := 0.0
 ## Who is standing to talk instead of working: id -> seconds left (_chores).
 var _talk_hold := {}
+## Whom each one looks at (LLM-1712): id -> {"to": the speaker's id, "left": seconds}.
+## And how those who stand idle are seen: id -> {"facing", "wait": seconds until they
+## turn, -1 while they look where they want to}. Kept here, not on the holders, so a
+## redraw does not turn anyone.
+var _attention := {}
+var _looks := {}
+var _attend_rng := RandomNumberGenerator.new()
 ## Where each worker is in their bout of work (LLM-1242): id -> {"working",
 ## "left" (seconds), "glance", "node" (the drawn holder's instance id)}. Gone
 ## while they walk, talk or do anything else, so they come back to it with a
@@ -999,6 +1013,8 @@ func open(sid: String, in_room := "") -> void:
     _handoff_now = {}
     _mend_hold = {}
     _talk_hold = {}
+    _attention = {}
+    _looks = {}
     _chore_beat = {}
     _sheet_retries = 0
     _sheet_retry_left = SHEET_RETRY_SECONDS
@@ -1600,6 +1616,7 @@ func _process(delta: float) -> void:
         _by_candle()
         _chores(delta)
         _dance()
+        _attend(delta)
     if _asks_wares():
         _wares_left -= delta
         if _wares_left <= 0.0:
@@ -1857,13 +1874,18 @@ func _turn_fiddler(delta: float) -> void:
 ## lie there in the Bible's place (LLM-1326).
 func _set_for_occasion() -> void:
     var music := "music" if world != null and world.music_by != "" and world.music_at == structure_id else "silence"
-    var court := "no_court"
-    for child in _people.get_children():
-        if child.has_meta("court") and not child.has_meta("entering"):
-            court = "court"
+    var court := "no_court" if _magistrate() == null else "court"
     for child in _people.get_children():
         if child.has_meta("when"):
             child.visible = str(child.get_meta("when")) in [music, court]
+
+
+## The Magistrate in his place, or null: not on his way in or any more on his way out.
+func _magistrate() -> Node2D:
+    for child in _people.get_children():
+        if child.has_meta("court") and not child.has_meta("entering") and not child.has_meta("leaving"):
+            return child
+    return null
 
 
 func _draw_people(cast: Dictionary) -> void:
@@ -2033,6 +2055,9 @@ func _draw_people(cast: Dictionary) -> void:
             if not drawn.has(id):
                 _walk_out(id, was[id])
     _set_for_occasion()
+    # They were drawn anew, each as their place has them: back to how they looked.
+    if not is_stall():
+        _attend(0.0)
     # Someone who left their table leaves their dish to be cleared.
     for dish in _dishes():
         if not drawn.has(str(dish.get_meta("buyer"))):
@@ -3949,10 +3974,99 @@ func _opens_left_at(holder: Node) -> bool:
 
 func _on_npc_spoke(npc_id: String, _name: String, text: String, _kind: String, _at: String,
         _structure_id: String, _mentions: Array, _speaker_x: float, _speaker_y: float, _room_id: String,
-        _addressee_id: String, _addressee_name: String, _mention_prices: Dictionary, _huddle_scoped: bool,
+        addressee_id: String, _addressee_name: String, _mention_prices: Dictionary, _huddle_scoped: bool,
         recipient_ids: Array) -> void:
     _heed(npc_id, recipient_ids)
+    _draw_eyes(npc_id, addressee_id, recipient_ids)
     say(npc_id, text)
+
+
+## A line draws eyes to its speaker (LLM-1712): of whoever heard it (its `heard` ids),
+## and of the whole room while the court sits. The speaker looks at the one it is said
+## to, else goes on looking where they did: at whoever spoke before them.
+func _draw_eyes(speaker: String, addressee: String, heard: Array) -> void:
+    if is_stall() or _holder(speaker) == null:
+        return
+    var all := _magistrate() != null
+    for entry in _hits:
+        var id := str(entry["id"])
+        if id != speaker and (all or heard.has(id)):
+            _look_at(id, speaker)
+    if addressee != speaker and addressee != "" and _holder(addressee) != null:
+        _look_at(speaker, addressee)
+
+
+## The player's own character turns to no speaker: it looks as its place has it.
+func _look_at(id: String, to: String) -> void:
+    if id != pc_actor_id:
+        _attention[id] = {"to": to, "left": _attend_rng.randf_range(ATTEND_MIN, ATTEND_MAX)}
+
+
+## Turns those who stand idle, each in their own time (LLM-1712): to whom they look at,
+## else as their place has them. Someone first seen standing, or just arrived, looks the
+## right way from the start.
+func _attend(delta: float) -> void:
+    for id in _attention.keys():
+        _attention[id]["left"] = float(_attention[id]["left"]) - delta
+        # Gone too when either of them has left the room.
+        if float(_attention[id]["left"]) <= 0.0 or _holder(str(_attention[id]["to"])) == null or _holder(id) == null:
+            _attention.erase(id)
+    var judge := _magistrate()
+    var idle := {}
+    for entry in _hits:
+        var holder: Node2D = entry["holder"]
+        if not is_instance_valid(holder) or not _stands_idle(holder):
+            continue
+        var id := str(entry["id"])
+        idle[id] = true
+        var wanted := _wanted_facing(holder, judge)
+        if not _looks.has(id):
+            _looks[id] = {"facing": wanted, "wait": -1.0}
+        var look: Dictionary = _looks[id]
+        if wanted == str(look["facing"]):
+            look["wait"] = -1.0
+        elif float(look["wait"]) < 0.0:
+            look["wait"] = _attend_rng.randf_range(TURN_MIN, TURN_MAX)
+        else:
+            look["wait"] = maxf(0.0, float(look["wait"]) - delta)
+            if float(look["wait"]) == 0.0:
+                look["facing"] = wanted
+                look["wait"] = -1.0
+        if _facing_of(holder) != str(look["facing"]):
+            _pose(_sprite_of(holder), str(look["facing"]), "stand")
+    for id in _looks.keys():
+        if not idle.has(id):
+            _looks.erase(id)
+
+
+## Whether `holder` only stands there. Not the Magistrate, who faces the room, nor
+## an animal, nor anyone with a motion or a place of their own to keep.
+func _stands_idle(holder: Node2D) -> bool:
+    for busy in ["walking", "entering", "leaving", "mend", "eating", "dancing", "court", "bed"]:
+        if holder.has_meta(busy):
+            return false
+    var id := str(holder.name)
+    var spot: Dictionary = _spot_of.get(id, {})
+    if str(spot.get("pose", "stand")) != "stand" or spot.has("do") or _mending(holder) or str(_handoff_now.get("keeper", "")) == id:
+        return false
+    var c: Node2D = world.placed_npcs.get(id, null)
+    if c == null or str(c.get_meta("actor_kind", "")) == "decorative":
+        return false
+    var spr := _sprite_of(holder)
+    return spr != null and str(spr.animation).ends_with("_idle")
+
+
+## Where someone who stands idle wants to look: at whom they attend to; on open floor
+## while the court sits, at the Magistrate; else as their place has them.
+func _wanted_facing(holder: Node2D, judge: Node2D) -> String:
+    var id := str(holder.name)
+    var spot: Dictionary = _spot_of.get(id, {})
+    var at: Node2D = _holder(str(_attention[id]["to"])) if _attention.has(id) else null
+    if at == null and bool(spot.get("open_floor", false)):
+        at = judge
+    if at == null:
+        return str(spot.get("facing", "south"))
+    return str(world.facing_from_vec(at.position - holder.position))
 
 
 ## Who stops work for a line (LLM-1208): whoever the player's is said to (its

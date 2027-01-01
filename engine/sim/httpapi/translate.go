@@ -745,6 +745,12 @@ func TranslateEvent(evt sim.Event) (WireFrame, bool) {
 			ActorID:  string(e.ActorID),
 			Seconds:  e.Stay.Seconds(),
 		}}, true
+	case *sim.WatchHutChanged:
+		return WireFrame{Type: "watch_hut_changed", Data: watchHutChangedWireDTO{
+			ObjectID: string(e.ObjectID),
+			ActorID:  string(e.ActorID),
+			Move:     string(e.Move),
+		}}, true
 	case *sim.SourceActivityCancelled:
 		// Clear on abandonment (today: a committed move off the source). Same gate.
 		if !renderedSourceActivityKind(e.Kind) {
@@ -1395,6 +1401,13 @@ type outhouseUsedWireDTO struct {
 	ObjectID string  `json:"object_id"`
 	ActorID  string  `json:"actor_id"`
 	Seconds  float64 `json:"seconds"`
+}
+
+// watchHutChangedWireDTO is the watch_hut_changed payload (LLM-1623). Move: up, down or fell.
+type watchHutChangedWireDTO struct {
+	ObjectID string `json:"object_id"`
+	ActorID  string `json:"actor_id"`
+	Move     string `json:"move"`
 }
 
 // renderedSourceActivityKind reports whether a source-activity kind reaches the

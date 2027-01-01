@@ -93,6 +93,7 @@ var frameResync = map[string]string{
 	"story_changed":                     "pc_me.story",
 	"terrain_updated":                   "terrain.version",
 	"village_object_tags_updated":       "objects.tags",
+	"watch_hut_changed":                 "objects.watched_by",
 	"weather_changed":                   "world.weather",
 	"world_phase_changed":               "world.phase",
 	"zoom_settings_changed":             "world.zoom_min_admin",

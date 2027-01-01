@@ -13,6 +13,12 @@ extends Node2D
 ## brings the sawn log back, and a fresh one lies on it for the next. The sawyer stands on the floor by the saw. Nothing making:
 ## the gate is shut, the wheel only drips, and saw and log stand where they were.
 ##
+## The engine has everybody inside on the door tile. Here each has a place of his own
+## (LLM-1710), and who works here works while the saw runs: the first beside the sawyer
+## keeps a hand on the log and, when the sawdust on the floor has grown to a heap, sweeps
+## it off; the next stacks the boards, or splits the wood when firewood is made. Customers
+## and players stay at the steps.
+##
 ## The sheets and the numbers are painted by tools/structure-art/sawmill.py; its --check
 ## holds them together. An art pixel is a world pixel. Looks only: the engine reads none
 ## of it.
@@ -68,6 +74,30 @@ const DUST := [Color8(226, 200, 140), Color8(204, 170, 106), Color8(242, 224, 17
 ## Where the sawyer's feet are on the mill's frame.
 const SAWYER := Vector2(216, 222)
 const LIT_TINT := Color(1.12, 1.0, 0.82)
+## The other places, feet on the mill's frame. All lie lower than ANCHOR: who stands higher
+## sorts behind the mill's picture and is not seen.
+const WAITING := [[Vector2(232, 228), "west"], [Vector2(146, 207), "east"], [Vector2(196, 218), "south"]]
+## Beside the first at the steps, who keeps the door tile: from that tile.
+const AT_THE_STEPS := [Vector2.ZERO, Vector2(-28, 6), Vector2(-14, 24), Vector2(-44, 22)]
+const MORE_AT_THE_STEPS := Vector2(-58, 10)     # each further four stand this far on
+## The helper's way beside the log: he takes hold at the first place, goes with it at its
+## own pace, and lets go at the last.
+const GUIDE_FROM := Vector2(123, 201)
+const GUIDE_LENGTH := 28.0
+const SWEEPER := Vector2(147, 206)
+const YARD := {"board": [Vector2(167, 265), "bend"], "firewood": [Vector2(150, 279), "chop"]}
+## In the yard he works in bouts.
+const BOUT_SECONDS := 5.0
+const BREATH_SECONDS := 2.0
+const WALK := 42.0              # px a second, from place to place
+const SLOW := {"push": 0.3, "bend": 0.6}        # how fast a pose plays, where not as it is
+## The sawdust on the floor at the foot of the saw: how long the saw bites for a full heap,
+## how long the broom takes to clear one, its looks from nothing to full, where its foot is.
+const HEAP_SECONDS := 11.0
+const SWEEP_SECONDS := 5.0
+const HEAP_STEPS := 8
+const HEAP_SIZE := Vector2i(46, 24)
+const HEAP_AT := Vector2(154, 191)
 
 var world: Node
 var mill: Node2D
@@ -81,8 +111,18 @@ var dust_from := 0.0
 var dust_to := 0.0
 var wheel_at := 0.0
 var wheel_pace := WHEEL_DRIP
+## The sawdust on the floor, 0 to 1, and whether the helper is at it with the broom.
+var heap := 0.0
+var sweeping := false
+## The broom is out: until the floor is clean, whoever the helper is.
+var _broom := false
 var _sawyer := ""
-var _home := Vector2.ZERO
+## Who has been given a place: id -> {node (instance id), home (where the engine has him),
+## put (where this node put him), hold (how far he has gone with the log)}.
+var _crew := {}
+var _settled := false
+var _heaps: Array[ImageTexture] = []
+var _bout := 0.0
 var _drawn := []
 
 
@@ -91,10 +131,8 @@ func _process(delta: float) -> void:
         return
     if get_index() < mill.get_child_count() - 1:
         mill.move_child(self, -1)      # the mill's picture was made anew, at dusk or dawn
-    var maker := sawyer()
-    if maker != _sawyer:
-        _release()
-        _take(maker)
+    var inside := _inside()
+    _sawyer = sawyer(inside)
     var working := _sawyer != ""
     wheel_pace = move_toward(wheel_pace, WHEEL_RUN if working else WHEEL_DRIP, WHEEL_EASE * delta)
     wheel_at = fposmod(wheel_at + wheel_pace * delta, float(WHEEL_STEPS))
@@ -103,20 +141,24 @@ func _process(delta: float) -> void:
         at = fposmod(at + delta, round_seconds())
         if cutting(at):
             stroke_at = fposmod(stroke_at + delta * STROKES, 1.0)
-        _pose()
         _dust(cut, delta)
+        if biting(at):
+            heap = minf(heap + delta / HEAP_SECONDS, 1.0)
     elif dust_to < dust_from:
         dust_to = dust_at              # he has left it in the middle of a cut
     else:
         dust_at += delta
-    var now := [int(wheel_at), log_corner(at), saw_lift(stroke_at), lit(), wheel_pace > WHEEL_RUN * 0.25, cut_end(at), int(dust_at * 30.0) if dusty() else -1, lever_step()]
+    _bout = fposmod(_bout + delta, BOUT_SECONDS + BREATH_SECONDS)
+    _arrange(inside, delta)
+    var now := [int(wheel_at), log_corner(at), saw_lift(stroke_at), lit(), wheel_pace > WHEEL_RUN * 0.25, cut_end(at), int(dust_at * 30.0) if dusty() or sweeping else -1, lever_step(), ceili(heap * HEAP_STEPS)]
     if now != _drawn:
         _drawn = now
         queue_redraw()
 
 
 func _exit_tree() -> void:
-    _release()
+    for id in _crew.keys():
+        _let_go(id)
 
 
 static func round_seconds() -> float:
@@ -212,17 +254,29 @@ func lit() -> bool:
     return str(mill.get_meta("current_state", "")) == "lit"
 
 
-## The one inside who has a batch on and whom nothing else moves or poses, or "".
-func sawyer() -> String:
-    var id := str(mill.get_meta("object_id", ""))
-    var makers := []
-    for npc_id in world.placed_npcs:
-        var npc = world.placed_npcs[npc_id]
-        if is_instance_valid(npc) and str(npc.get_meta("inside_structure_id", "")) == id \
-                and str((npc.get_meta("sprite_data", {}) as Dictionary).get("making", "")) != "" and _free(npc):
-            makers.append(str(npc_id))
-    makers.sort()
-    return makers[0] if not makers.is_empty() else ""
+## The one who saws: of those inside who have a batch on and whom nothing else moves or
+## poses, the one whose own workplace this is. A hired hand has the batch on too. "" for none.
+func sawyer(inside: Array) -> String:
+    for id in inside:
+        if str(world.placed_npcs[id].get_meta("actor_kind", "")) != "pc" and str((world.placed_npcs[id].get_meta("sprite_data", {}) as Dictionary).get("making", "")) != "":
+            return id
+    return ""
+
+
+## Who is inside and free to be given a place: the mill's owner, then who else has his post
+## here, then the rest.
+func _inside() -> Array:
+    var here := str(mill.get_meta("object_id", ""))
+    var out := []
+    for id in world.placed_npcs:
+        var npc = world.placed_npcs[id]
+        if is_instance_valid(npc) and str(npc.get_meta("inside_structure_id", "")) == here and _free(npc):
+            out.append(str(id))
+    var rank := func(id: String) -> String:
+        var own := str(world.placed_npcs[id].get_meta("work_structure_id", "")) == here
+        return ("0" if own and id == str(mill.get_meta("owner", "")) else "1" if own else "2") + id
+    out.sort_custom(func(a, b): return rank.call(a) < rank.call(b))
+    return out
 
 
 func _free(npc: Node2D) -> bool:
@@ -240,23 +294,142 @@ static func stand(mill_at: Vector2) -> Vector2:
     return mill_at + SAWYER - ANCHOR
 
 
-func _take(id: String) -> void:
-    _sawyer = id
-    var npc := _npc()
-    if npc == null:
+## Gives everybody inside his place and his work.
+func _arrange(inside: Array, delta: float) -> void:
+    var here := str(mill.get_meta("object_id", ""))
+    for id in _crew.keys():
+        if not inside.has(id):
+            _let_go(id)
+    var making := ""
+    if _sawyer != "":
+        making = str((world.placed_npcs[_sawyer].get_meta("sprite_data", {}) as Dictionary).get("making", ""))
+    var helpers := []
+    var others := []
+    for id in inside:
+        var npc: Node2D = world.placed_npcs[id]
+        var works := str(npc.get_meta("work_structure_id", "")) == here \
+            or str((npc.get_meta("sprite_data", {}) as Dictionary).get("making", "")) != ""
+        if str(npc.get_meta("actor_kind", "")) == "pc":
+            others.push_front(id)      # a player is where the engine has him
+        elif not works:
+            others.append(id)
+        elif id != _sawyer:
+            helpers.append(id)
+    if _sawyer != "":
+        if _put(_sawyer, SAWYER - ANCHOR + mill.position, delta):
+            _pose()
+    sweeping = false
+    var waiting := 0
+    for i in helpers.size():
+        if i == 0 and (making != "" or heap > 0.0):
+            _help(helpers[i], making != "", delta)
+        elif i == 1 and YARD.has(making):
+            var job: Array = YARD[making]
+            _work(helpers[i], job[0], "east", job[1] if _bout < BOUT_SECONDS else "idle", delta)
+        else:
+            if waiting >= WAITING.size():
+                others.append(helpers[i])      # no room on the floor
+                continue
+            var place: Array = WAITING[waiting]
+            _work(helpers[i], place[0], place[1], "idle", delta)
+            waiting += 1
+    for i in others.size():
+        var npc: Node2D = world.placed_npcs[others[i]]
+        if i > 0 and str(npc.get_meta("actor_kind", "")) != "pc":
+            var home: Vector2 = _known(others[i])["home"]
+            _work(others[i], home + AT_THE_STEPS[i % AT_THE_STEPS.size()] + MORE_AT_THE_STEPS * (i / AT_THE_STEPS.size()) - mill.position + ANCHOR, "south", "idle", delta)
+        elif _crew.has(others[i]):
+            _let_go(others[i])
+    _settled = true
+
+
+## The helper: a hand on the log while it is sawn, and the broom when the heap is full or
+## the saw has stopped.
+func _help(id: String, working: bool, delta: float) -> void:
+    var who: Dictionary = _known(id)
+    if heap >= 1.0 or (heap > 0.0 and not (working and cutting(at))):
+        _broom = true
+    if _broom:
+        who["hold"] = 0.0
+        if _work(id, SWEEPER, "east", "sweep", delta):
+            heap = maxf(heap - delta / SWEEP_SECONDS, 0.0)
+            sweeping = heap > 0.0
+            _broom = sweeping      # before the saw throws more
         return
-    _home = npc.position
-    npc.position = stand(mill.position)
+    var along: float = who["hold"]
+    if _work(id, GUIDE_FROM + Vector2(along, along * SLOPE).round(), "east", "push" if cutting(at) else "idle", delta) and cutting(at):
+        who["hold"] = minf(along + CUT_LENGTH / CUT_SECONDS * delta, GUIDE_LENGTH)
+    elif not cutting(at):
+        who["hold"] = 0.0
 
 
-func _release() -> void:
-    var npc := _npc()
-    _sawyer = ""
-    # Somebody who has set off, or whom the engine has put elsewhere, is not ours to move.
-    if npc != null and not npc.has_meta("walking") and npc.position.is_equal_approx(stand(mill.position) if is_instance_valid(mill) else npc.position):
-        npc.position = _home
-        if _free(npc):
-            world.play_npc_animation(npc, "south", "idle")
+## Sends him to a place on the mill's frame, and has him in that pose when he is there.
+## Returns whether he is.
+func _work(id: String, place: Vector2, facing: String, kind: String, delta: float) -> bool:
+    if not _put(id, place - ANCHOR + mill.position, delta):
+        return false
+    var npc: Node2D = world.placed_npcs[id]
+    npc.remove_meta("saw_pose")
+    npc.set_meta("facing", facing)
+    world.play_npc_animation(npc, facing, kind)
+    _pace(npc, SLOW.get(kind, 1.0))
+    return true
+
+
+## How fast his pose plays.
+func _pace(npc: Node2D, speed: float) -> void:
+    var doll: AnimatedSprite2D = world._npc_sprite(npc)
+    if doll != null:
+        doll.speed_scale = speed
+
+
+func _known(id: String) -> Dictionary:
+    var npc: Node2D = world.placed_npcs[id]
+    if not _crew.has(id) or _crew[id]["node"] != npc.get_instance_id():
+        _crew[id] = {"node": npc.get_instance_id(), "home": npc.position, "put": npc.position, "hold": 0.0,
+            "jump": not _settled or _crew.has(id)}
+    elif npc.position != _crew[id]["put"]:
+        _crew[id].merge({"home": npc.position, "put": npc.position, "jump": true}, true)       # the engine's word
+    return _crew[id]
+
+
+## One step on his way to a place. Who was there when the mill came into the picture, or has
+## been drawn anew, or was put on his tile by a fresh read of the village, is there at once.
+func _put(id: String, to: Vector2, delta: float) -> bool:
+    var who := _known(id)
+    var npc: Node2D = world.placed_npcs[id]
+    var left := to - npc.position
+    if who["jump"] or left.length() <= maxf(WALK * delta, 1.5):
+        npc.position = to
+        who["jump"] = false
+        who["put"] = npc.position
+        return true
+    npc.position += left.normalized() * WALK * delta
+    who["put"] = npc.position
+    npc.remove_meta("saw_pose")
+    var facing: String = world.facing_from_vec(left)
+    npc.set_meta("facing", facing)
+    world.play_npc_animation(npc, facing, "walk")
+    _pace(npc, 1.0)
+    return false
+
+
+## He goes back to the engine's tile. Somebody who has set off, or whom the engine has put
+## elsewhere, is not ours to move.
+func _let_go(id: String) -> void:
+    var who: Dictionary = _crew[id]
+    _crew.erase(id)
+    var npc = world.placed_npcs.get(id, null) if is_instance_valid(world) else null
+    if not is_instance_valid(npc) or npc.get_instance_id() != who["node"]:
+        return
+    npc.remove_meta("saw_pose")
+    _pace(npc, 1.0)
+    if npc.has_meta("walking") or npc.position != who["put"]:
+        return
+    npc.position = who["home"]
+    if _free(npc):
+        npc.set_meta("facing", "south")
+        world.play_npc_animation(npc, "south", "idle")
 
 
 ## The lever's picture: 0 where it stands, 1 to 3 where his hands have it in the pose that
@@ -276,16 +449,54 @@ func _pose() -> void:
     var npc := _npc()
     if npc == null:
         return
-    if npc.position != stand(mill.position):
-        # A fresh read of the village has put him back at the steps.
-        _home = npc.position
-        npc.position = stand(mill.position)
     var kind := "pull" if not cutting(at) and cut_done(at) < 1.0 and cut_done(at) > 0.0 else "idle"
-    if str(npc.get_meta("saw_pose", "")) == kind and world._npc_sprite(npc).animation == StringName("west_" + kind):
+    if str(npc.get_meta("saw_pose", "")) == kind and world._npc_sprite(npc) != null and world._npc_sprite(npc).animation == StringName("west_" + kind):
         return
     npc.set_meta("saw_pose", kind)
     npc.set_meta("facing", "west")
     world.play_npc_animation(npc, "west", kind)
+    _pace(npc, 1.0)
+
+
+## The heap of sawdust at a step of its growth, 1 to HEAP_STEPS: a low mound with a ragged
+## foot along the floor's fall, lit from the upper left, as the painted one before the mill is.
+static func heap_image(step: int) -> Image:
+    var art := Image.create_empty(HEAP_SIZE.x, HEAP_SIZE.y, false, Image.FORMAT_RGBA8)
+    var full := float(step) / HEAP_STEPS
+    var wide := lerpf(0.45, 1.0, sqrt(full))
+    for x in HEAP_SIZE.x:
+        var off := (x + 0.5 - HEAP_SIZE.x / 2.0) / (HEAP_SIZE.x / 2.0) / wide
+        var r := hash(Vector2i(x, step / 3))
+        if absf(off) >= 1.0:
+            continue
+        var foot := 17.0 + (x - HEAP_SIZE.x / 2.0) * SLOPE + r % 2
+        var high := full * 15.0 * pow(1.0 - absf(off), 0.9) + (r / 7) % 2
+        for y in range(int(foot - high), int(foot) + 1):
+            if y < 0 or y >= HEAP_SIZE.y:
+                continue
+            var grain := hash(Vector3i(x, y, 5)) % 10
+            var shade := 0 if off < 0.15 else 1
+            if y - (foot - high) < 1.5 and off < 0.3:
+                shade = 2
+            elif y >= int(foot) or off > 0.7:
+                shade = 3
+            elif grain == 0:
+                shade = 3 if shade == 1 else 1
+            elif grain == 1:
+                shade = 2 if shade == 0 else 0
+            art.set_pixel(x, y, DUST[shade])
+    return art
+
+
+## What the broom sends over the edge of the floor: [place, which colour].
+func swept() -> Array:
+    var out := []
+    for i in 12 if sweeping else 0:
+        var turn := dust_at / 0.5 + i * 0.618
+        var age := fposmod(turn, 1.0)
+        var r := hash(Vector2i(i + 99, int(floor(turn))))
+        out.append([Vector2(163 + r % 22, 209) + Vector2(6.0 * age, -4.0 * age + 20.0 * age * age).round(), (r / 30) % DUST.size()])
+    return out
 
 
 func _draw() -> void:
@@ -310,6 +521,14 @@ func _draw() -> void:
         for grain in grains():
             draw_rect(Rect2(grain[0] - ANCHOR, Vector2(grain[2], 1)), DUST[grain[1]] * tint)
     draw_texture_rect_region(FRONT_SHEET, Rect2(-ANCHOR, FRAME), Rect2(Vector2(row * FRAME.x, 0), FRAME))
+    # Before the front's posts: the heap lies against the foot of one.
+    if _drawn[8] > 0:
+        if _heaps.is_empty():
+            for step in HEAP_STEPS:
+                _heaps.append(ImageTexture.create_from_image(heap_image(step + 1)))
+        draw_texture(_heaps[_drawn[8] - 1], HEAP_AT - ANCHOR, tint)
+    for grain in swept():
+        draw_rect(Rect2(grain[0] - ANCHOR, Vector2.ONE), DUST[grain[1]] * tint)
     draw_texture_rect_region(LEVER_SHEET, Rect2(LEVER_AT - ANCHOR, LEVER_FRAME), Rect2(Vector2(_drawn[7] * LEVER_FRAME.x, 0), LEVER_FRAME), tint)
 
 

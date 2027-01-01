@@ -150,6 +150,10 @@ const TESTS := [
     "_test_near_door_kept_open_by_keeper",
     "_test_magistrate_comes_and_goes",
     "_test_magistrate_out_on_one_clock",
+    "_test_the_court_is_faced",
+    "_test_eyes_go_to_the_speaker",
+    "_test_who_keeps_looking_their_own_way",
+    "_test_only_hearers_turn_outside_a_court",
     "_test_court_art_packed",
     "_test_tent_bedroll_tap",
     "_test_sleep_tint",
@@ -7846,6 +7850,188 @@ func _test_magistrate_comes_and_goes() -> void:
     _check("with his papers, the door shut", [_on_the_pulpit(), _panel._court_hold], [["court"], 0.0])
     him.free()
     _world.placed_npcs.erase("court-magistrate")
+    _panel.close()
+    _done()
+
+
+## Someone on `square` of the Meeting House.
+func _stood(id: String, square: Array, extra := {}) -> void:
+    _person(id, _farmer(), MEETING).set_meta("room_square", square)
+    for key in extra:
+        _world.placed_npcs[id].set_meta(key, extra[key])
+
+
+func _spoke(who: String, heard := [], to := "", sid := MEETING) -> void:
+    _panel._on_npc_spoke(who, "", "Aye.", "npc", "", sid, [], 0.0, 0.0, "", to, "", {}, true, heard)
+
+
+func _look_of(id: String) -> String:
+    return str(_panel._facing_of(_panel._holder(id)))
+
+
+## LLM-1712: on open floor people look at the Magistrate once he is in his place, one
+## after another when he comes, and at once in a window opened while he sits.
+func _test_the_court_is_faced() -> void:
+    _clear_people()
+    _panel.close()
+    _stood("back", [5, 8])
+    _stood("west", [1, 5])
+    _stood("east", [9, 6])
+    _stood("pc", [3, 9])
+    _panel._attend_rng.seed = 7
+    _panel.open(MEETING)
+    _check("no court: as open floor has them", ["back", "west", "east"].map(_look_of), ["south", "south", "south"])
+    var him := _person("court-magistrate", _farmer(), MEETING)
+    var place: Vector2i = _panel.room["court"]["square"]
+    him.set_meta("room_square", [place.x, place.y])
+    _panel.refresh()
+    _panel._attend(_panel.TURN_MAX)
+    _panel._attend(_panel.TURN_MAX)
+    _check("not while he is on his way in", _look_of("back"), "south")
+    _finish_walk(_panel._holder("court-magistrate"))
+    _panel._attend(0.0)
+    _check("nobody turns at once", ["back", "west", "east"].map(_look_of), ["south", "south", "south"])
+    var waits := ["back", "west", "east"].map(func(id): return float(_panel._looks[id]["wait"]))
+    _check("each waits a while of their own", waits.all(func(w): return w >= _panel.TURN_MIN and w <= _panel.TURN_MAX)
+        and waits[0] != waits[1] and waits[1] != waits[2], true)
+    _panel._attend(waits.min() + 0.001)
+    _check("then one turns, the others not yet", ["back", "west", "east"].map(_look_of).count("south"), 2)
+    _panel._attend(_panel.TURN_MAX)
+    _check("all look at him", ["back", "west", "east"].map(_look_of), ["north", "east", "west"])
+    _check("the player's character too", _look_of("pc"), "north")
+    _check("he looks at the room", _look_of("court-magistrate"), "south")
+    _panel.close()
+    _panel.open(MEETING)
+    _check("found looking at him", ["back", "west", "east"].map(_look_of), ["north", "east", "west"])
+    _panel.close()
+    _done()
+
+
+## LLM-1712: while the court sits a line turns everyone who stands, whoever it was said
+## to; the speaker looks at the one they answer; a redraw turns nobody; then all turn back.
+func _test_eyes_go_to_the_speaker() -> void:
+    _clear_people()
+    _panel.close()
+    _stood("west", [1, 5])
+    _stood("middle", [5, 6])
+    _stood("east", [9, 6])
+    _stood("court-magistrate", [_catalog().rooms[MEETING]["court"]["square"][0], _catalog().rooms[MEETING]["court"]["square"][1]])
+    _panel.open(MEETING)
+    _check("at the start, at him", ["west", "middle", "east"].map(_look_of), ["east", "north", "west"])
+    _spoke("west", ["east"])
+    _panel._attend(0.0)
+    _check("nobody turns at once", _look_of("middle"), "north")
+    _panel._attend(_panel.TURN_MAX)
+    _check("the middle one looks west, heard or not", _look_of("middle"), "west")
+    _spoke("east")
+    _panel._attend(0.0)
+    _panel._attend(_panel.TURN_MAX)
+    _check("then east, at the next", [_look_of("middle"), _look_of("west")], ["east", "east"])
+    _check("who still looks at the one before", _look_of("east"), "west")
+
+    _stood("late", [3, 9])
+    _panel.refresh()
+    _check("a newcomer's redraw turns nobody", ["west", "middle", "east"].map(_look_of), ["east", "east", "west"])
+    _spoke("middle", [], "west")
+    _panel._attend(0.0)
+    _panel._attend(_panel.TURN_MAX)
+    _check("a speaker looks at the one they speak to", _look_of("middle"), "west")
+    _panel._attend(_panel.ATTEND_MAX)
+    _check("the line is old: still so for a moment", _look_of("middle"), "west")
+    _panel._attend(_panel.TURN_MAX)
+    _check("and back at the Magistrate", _look_of("middle"), "north")
+
+    _spoke("west")
+    _world.placed_npcs.erase("west")
+    _panel.refresh()
+    _check("nobody looks after one who left", _panel._attention.values().any(func(a): return a["to"] == "west"), false)
+    _spoke("east")
+    _check("they look at the one who speaks", _panel._attention.has("middle"), true)
+    var middle: Node2D = _world.placed_npcs["middle"]
+    _world.placed_npcs.erase("middle")
+    _panel.refresh()
+    _check("who leaves forgets it", _panel._attention.has("middle"), false)
+    _world.placed_npcs["middle"] = middle
+    _check("the others do not", _panel._attention.is_empty(), false)
+    _panel.close()
+    _check("a shut window forgets", _reopened_attention(), {})
+    _panel.close()
+    _done()
+
+
+func _reopened_attention() -> Dictionary:
+    _panel.open(MEETING)
+    return _panel._attention
+
+
+## LLM-1712: a sitter, the player, a mender, an animal and someone on the move keep
+## their way.
+func _test_who_keeps_looking_their_own_way() -> void:
+    _clear_people()
+    _panel.close()
+    _stood("speaker", [1, 9])
+    _stood("sitter", [7, 6])
+    _stood("pc", [5, 6])
+    _stood("mender", [9, 5], {"source_activity_object_id": MEETING, "source_activity_kind": "repair"})
+    _stood("dog", [5, 8], {"actor_kind": "decorative"})
+    _stood("walker", [3, 9])
+    var all := ["sitter", "pc", "mender", "dog", "walker"]
+    _panel.open(MEETING)
+    _panel._mend(0.0)
+    var before := {}
+    for id in ["sitter", "pc", "mender", "dog"]:
+        before[id] = _anim(_panel._holder(id))
+    _world.apply_npc_room_square_change({"id": "walker", "structure_id": MEETING, "square": [7, 9], "path": [[3, 9], [4, 9], [5, 9], [6, 9], [7, 9]]})
+    _panel.refresh()
+    _panel._mend(0.0)
+    _spoke("speaker", all)
+    _panel._attend(0.0)
+    _panel._attend(_panel.TURN_MAX)
+    for id in before:
+        _check("the %s keeps their way" % id, _anim(_panel._holder(id)), before[id])
+    _check("the walker walks on", String(_anim(_panel._holder("walker"))).ends_with("_walk"), true)
+    # Drawn anew in the middle of it, and a frame of the window after.
+    _stood("late", [1, 5])
+    _panel.refresh()
+    _check("a redraw does not turn the mender to the speaker", _panel._looks.has("mender"), false)
+    _panel._process(0.01)
+    _check("who is at it again within the frame", _anim(_panel._holder("mender")), before["mender"])
+    _finish_walk(_panel._holder("walker"))
+    _panel._attend(0.0)
+    _check("and looks at the speaker once there", _look_of("walker"), "west")
+    _panel.close()
+    _done()
+
+
+## LLM-1712: in any other room a line turns those who heard it; someone at a chore or
+## in another talk goes on as they were.
+func _test_only_hearers_turn_outside_a_court() -> void:
+    _clear_people()
+    _panel.close()
+    _stood("speaker", [1, 9])
+    _stood("hearer", [5, 8])
+    _stood("other", [7, 9])
+    _panel.open(MEETING)
+    _spoke("speaker", ["hearer"])
+    _panel._attend(0.0)
+    _panel._attend(_panel.TURN_MAX)
+    _check("the hearer turns, the other does not", [_look_of("hearer"), _look_of("other")], ["west", "south"])
+    _spoke("speaker")
+    _check("nobody heard it: no eyes drawn", _panel._attention.has("other"), false)
+    _panel.close()
+
+    # Someone at a chore, in its pauses too: the chore has a rule of its own (_chores).
+    _clear_people()
+    var inn := "019d98af-ac9b-7833-8e03-5a7015bb5b0c"
+    _person("hand", _salem(), inn).set_meta("room_square", [5, 4])
+    _world.placed_npcs["hand"].set_meta("room_chore", "pot")
+    _person("guest", _salem(), inn)
+    _panel.open(inn)
+    _panel._chores(0.1)
+    _spoke("guest", ["hand"], "", inn)
+    for i in 80:
+        _panel._process(0.25)
+    _check("a hand at the pot is not turned", _panel._looks.has("hand"), false)
     _panel.close()
     _done()
 
