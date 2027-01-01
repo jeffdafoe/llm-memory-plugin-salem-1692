@@ -1617,6 +1617,7 @@ func _on_pc_me_completed(result: int, code: int, _headers: PackedStringArray, bo
     # Cached for the character creator (LLM-691): it opens on the current
     # name and, for a layered outfit, the current clothes.
     _pc_character_name = str(data.get("character_name", ""))
+    _settle_watch_hut()
     var sprite = data.get("sprite", null)
     _pc_sprite = sprite if sprite is Dictionary else {}
     if top_bar != null:
@@ -2297,6 +2298,19 @@ func _on_watch_hut_answer(_r: int, code: int, _h: PackedStringArray, body: Packe
         var next := _watch_hut_next
         _watch_hut_next = []
         _post_watch_hut(next[0], next[1])
+
+## The engine and this page can differ on who is up in the hut, after either was started anew:
+## a game that goes on takes its place again, and somebody with no game climbs down.
+func _settle_watch_hut() -> void:
+    if world == null or _pc_actor_id == "" or not _world_ready_fired:
+        return
+    var hut: String = world.watch_hut.hut_of(_pc_actor_id)
+    if hut == _my_watch_hut or world.watch_hut.is_busy(_pc_actor_id):
+        return
+    if _my_watch_hut != "":
+        _post_watch_hut(_my_watch_hut, "play")
+    else:
+        _post_watch_hut(hut, "down")
 
 ## The player's character has reached the platform: the game begins.
 func _on_hut_climbed(who_id: String) -> void:
@@ -3063,9 +3077,7 @@ func _on_world_ready() -> void:
     _world_ready_fired = true
     _set_modal_blocker("world_loading", false)
     _on_object_sign_changed(_read_sign_id)
-    # The engine was started anew and has nobody in the hut, while this player's game goes on.
-    if night_watch_layer != null and night_watch_layer.visible and world.watch_hut.hut_of(_pc_actor_id) != _my_watch_hut:
-        _post_watch_hut(_my_watch_hut, "play")
+    _settle_watch_hut()
     _put_out_loading_lamp()
     if login_screen == null:
         return

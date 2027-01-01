@@ -335,6 +335,18 @@ func _test_the_engine_starts_anew() -> void:
     _check("the game goes on, and the hut is asked for again", [_game.visible, _main._watch_hut_asked], [true, "play"])
     _up()
     _check("up there again", _me().position, AT + _world.watch_hut.UP)
+
+    # The page was loaded anew: no game, and the engine still has them up there.
+    _game.visible = false
+    _main._my_watch_hut = ""
+    _main._pc_http_watch_hut.cancel_request()
+    _main._watch_hut_asked = ""
+    _world.reset_world_state()
+    _place("me")
+    _person("me", HOME)
+    _run(0.1)
+    _main._on_world_ready()
+    _check("they climb down", _main._watch_hut_asked, "down")
     _completed["_test_the_engine_starts_anew"] = true
 
 
