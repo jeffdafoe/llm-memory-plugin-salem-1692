@@ -127,8 +127,9 @@ def crib(snow):
 
 def fence(snow):
     """Every way to join, as a maze needs: the movement is a number, 1 for a neighbor in the
-    north, 2 east, 4 south, 8 west."""
-    return thing(**{str(ways): still(L.rail_fence(ways, snow)) for ways in range(16)})
+    north, 2 east, 4 south, 8 west. And the rails to one that only touches its corner."""
+    return thing(**{str(ways): still(L.rail_fence(ways, snow)) for ways in range(16)},
+                 **{toward: still(L.corner_rails(toward, snow)) for toward in ("nw", "ne", "sw", "se")})
 
 
 def things():

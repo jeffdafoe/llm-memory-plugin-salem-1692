@@ -45,6 +45,18 @@ def rail_fence(ways, snow=False):
         legs += [((CX - 1, CY - 2), (35, CY + 3))]
     if not ways:                                             # two that lie across each other
         legs += [((5, CY + 3), (27, CY - 2)), ((5, CY - 2), (27, CY + 3))]
+    return _lay(legs, snow)
+
+
+def corner_rails(toward, snow=False):
+    """From the middle of a cell to one of its corners: "ne", "se", "sw" or "nw". The fence that
+    touches it there brings the other half, and the two bend to different sides."""
+    east, south = 1 if toward[1] == "e" else -1, toward[0] == "s"
+    bend = (CX + 11 * east, CY + 2) if south else (CX + 5 * east, CY - 13)
+    return _lay([((CX, CY - 2), bend), (bend, (CX + 16 * east, CY + (16 if south else -16)))], snow)
+
+
+def _lay(legs, snow):
     legs.sort(key=lambda leg: leg[0][1] + leg[1][1])
     f = {}
     for k in range(COURSES):                                 # course by course, or nothing lies on anything

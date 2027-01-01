@@ -16,6 +16,7 @@ const Run = Watch.Run
 const TESTS := [
     "_test_whole_watches_in_every_season",
     "_test_fences_join",
+    "_test_fences_join_at_corners",
     "_test_a_jump_is_drawn_where_it_is",
     "_test_corn_that_is_eaten_is_gone",
     "_test_the_crib_gets_emptier",
@@ -174,42 +175,87 @@ func _test_fences_join() -> void:
     s.watch.place("apples", _cell(s, 7, 4))
     s.watch.place("fence", _cell(s, 7, 5))
     s.watch.place("fence", _cell(s, 7, 3))
-    var ways := {}
-    for p in _all(s, "fence"):
-        ways[Vector2i((p.at.get_center() / Stage.CELL).floor())] = p.move
-    _check("a cross", ways.get(Vector2i(5, 4)), "15")
-    _check("an end", ways.get(Vector2i(4, 4)), "2")
-    _check("up to the boy", ways.get(Vector2i(6, 4)), "10")
-    _check("not over his feet", ways.get(Vector2i(7, 5)), "0")
-    _check("but down behind him", ways.get(Vector2i(7, 3)), "4")
-    _check("alone", ways.get(Vector2i(9, 8)), "0")
+    _check("a cross", _fence_at(s, 5, 4), "15")
+    _check("an end", _fence_at(s, 4, 4), "2")
+    _check("up to the boy", _fence_at(s, 6, 4), "10")
+    _check("not over his feet", _fence_at(s, 7, 5), "0")
+    _check("but down behind him", _fence_at(s, 7, 3), "4")
+    _check("alone", _fence_at(s, 9, 8), "0")
     # A fence that is only aimed at: the ones beside it reach over, and nothing is built.
-    var ways_at := func(x: int, y: int) -> String:
-        for p in _all(s, "fence"):
-            if Vector2i((p.at.get_center() / Stage.CELL).floor()) == Vector2i(x, y):
-                return p.move
-        return ""
     var built := s.watch.pieces.size()
     s.joining = _cell(s, 10, 8)
-    _check("it reaches over", ways_at.call(9, 8), "2")
-    _check("the aimed one joins too", s.fence_look(s.joining).move, "8")
+    _check("it reaches over", _fence_at(s, 9, 8), "2")
+    _check("the aimed one joins too", _aimed(s), "8")
     s.joining = _cell(s, 9, 9)
-    _check("down to it", ways_at.call(9, 8), "4")
-    _check("and up from it", s.fence_look(s.joining).move, "1")
+    _check("down to it", _fence_at(s, 9, 8), "4")
+    _check("and up from it", _aimed(s), "1")
     s.joining = _cell(s, 10, 9)
-    _check("not across a corner", [ways_at.call(9, 8), s.fence_look(s.joining).move], ["0", "0"])
+    _check("across a corner", [_fence_at(s, 9, 8), _aimed(s)], ["se", "nw"])
     s.joining = _cell(s, 7, 6)
-    _check("under a fence under a boy", [ways_at.call(7, 5), s.fence_look(s.joining).move], ["4", "1"])
+    _check("under a fence under a boy", [_fence_at(s, 7, 5), _aimed(s)], ["4", "1"])
     s.joining = -1
-    _check("as before when nobody aims", [ways_at.call(9, 8), ways_at.call(7, 5)], ["0", "0"])
+    _check("as before when nobody aims", [_fence_at(s, 9, 8), _fence_at(s, 7, 5)], ["0", "0"])
     _check("nothing was built", [s.watch.pieces.size(), _all(s, "fence").size()], [built, built - 1])
     # The last cell of a row and the first of the next one are not beside each other.
     s.watch.pieces.clear()
     s.watch._put("fence", _cell(s, s.watch.cols - 1, 7), 0)
     s.watch._put("fence", _cell(s, 0, 8), 0)
     _check("not round the edge", _all(s, "fence").map(func(p: Stage.Picture) -> String: return p.move), ["0", "0"])
+    s.watch.pieces.clear()
+    s.watch._put("fence", _cell(s, s.watch.cols - 1, 6), 0)
+    s.watch._put("fence", _cell(s, 0, 8), 0)
+    _check("nor across a corner there", _all(s, "fence").map(func(p: Stage.Picture) -> String: return p.move), ["0", "0"])
     s.free()
     _done()
+
+
+## Fences that touch at a corner are a wall, and look like one.
+func _test_fences_join_at_corners() -> void:
+    for snowy in [false, true]:
+        var s := _stage("winter" if snowy else "summer", snowy)
+        var w := s.watch
+        for c in [[4, 3], [5, 4], [6, 3], [7, 3], [6, 5]]:
+            w._put("fence", _cell(s, c[0], c[1]), 0)
+        _check("the end of a slant", _fence_at(s, 4, 3), "se")
+        _check("the middle, the farthest first", _fence_at(s, 5, 4), "nw+ne+se")
+        _check("from a slant into a row", _fence_at(s, 6, 3), "2+sw")
+        _check("the other end", _fence_at(s, 6, 5), "nw")
+        _check("a row is not touched by it", _fence_at(s, 7, 3), "8")
+        # With a fence between them they are joined by way of that one.
+        w._put("fence", _cell(s, 5, 5), 0)
+        _check("no corner where a fence is between", [_fence_at(s, 5, 4), _fence_at(s, 6, 5)], ["nw+ne+4", "8"])
+        # A piece that is no fence has no rails to take.
+        w._put("apples", _cell(s, 8, 4), 0)
+        _check("not to a boy", _fence_at(s, 7, 3), "8")
+        s.free()
+    # What looks like a wall is one: nobody walks through between two that are joined.
+    var t := _stage()
+    t.watch._put("fence", _cell(t, 8, 4), 0)
+    t.watch._put("fence", _cell(t, 9, 5), 0)
+    var steps: PackedInt32Array = t.watch._steps_from(_cell(t, 9, 4), false)
+    var to := []
+    for i in range(0, steps.size(), 2):
+        to.append(steps[i])
+    _check("nobody walks through", to.has(_cell(t, 8, 5)), false)
+    t.free()
+    _done()
+
+
+## How the fence in that cell is drawn, the farthest picture first: "2+sw" has rails to the
+## east and to the south-west corner. "" for none.
+func _fence_at(s: Stage, x: int, y: int) -> String:
+    var moves: Array[String] = []
+    for p: Stage.Picture in s.pictures():
+        if not p.who.begins_with("fence"):
+            continue
+        var foot := p.at.position - Art.look(p.who, p.move, "south", 0.0).at.position - Vector2(0, Stage.FOOT)
+        if Vector2i((foot / Stage.CELL).floor()) == Vector2i(x, y):
+            moves.append(p.move)
+    return "+".join(moves)
+
+
+func _aimed(s: Stage) -> String:
+    return "+".join(s.fence_looks(s.joining).map(func(l: Art.Look) -> String: return l.move))
 
 
 func _test_a_jump_is_drawn_where_it_is() -> void:
