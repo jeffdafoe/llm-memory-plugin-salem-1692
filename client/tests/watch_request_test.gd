@@ -345,6 +345,9 @@ func _test_lost_answers() -> void:
         _main._pc_http_watch_hut.cancel_request()
         _main._on_watch_hut_answer(HTTPRequest.RESULT_TIMEOUT if code == 0 else HTTPRequest.RESULT_SUCCESS, code, PackedStringArray(), PackedByteArray())
     _main._post_watch_hut(HUT, "play")
+    # Nothing listens at that address, which the request finds out sooner or later: only what
+    # `answer` says counts here.
+    _main._pc_http_watch_hut.request_completed.disconnect(_main._on_watch_hut_answer)
     _up()
     answer.call(0)
     _check("up there before the answer was lost: the game goes on", [_game.visible, _said()], [true, []])
