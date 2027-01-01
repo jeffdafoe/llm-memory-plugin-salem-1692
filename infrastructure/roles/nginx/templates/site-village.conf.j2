@@ -26,9 +26,10 @@ limit_req_zone $binary_remote_addr zone=village_login:10m rate=1r/s;
 limit_req_zone $village_api_key zone=village_api:10m rate=30r/s;
 limit_req_zone $village_umbilical_key zone=village_umbilical:10m rate=20r/s;
 
-# How long a browser keeps the file of a big subgame (LLM-1674): for good, but never the
-# answer that there is no such file, which a deploy gives while it builds.
-map $status $village_subgame_cache {
+# How long a browser keeps a file with the hash of its content in its name, of a big
+# subgame (LLM-1674) or an instrument (LLM-1483): for good, but never the answer that
+# there is no such file, which a deploy gives while it builds.
+map $status $village_hashed_cache {
     default         "no-store";
     "~^(200|206|304)$"  "public, max-age=31536000, immutable";
 }
@@ -152,10 +153,11 @@ server {
         add_header Strict-Transport-Security "max-age=86400; includeSubDomains" always;
     }
 
-    # The files of the big subgames (LLM-1674). The hash of what is in a file is in its
-    # name, so the browser keeps it for good, across deploys too.
-    location ~ "^/subgames/[a-z-]+\.[0-9a-f]{16}\.pck$" {
-        add_header Cache-Control $village_subgame_cache always;
+    # The files of the big subgames (LLM-1674) and the instruments of the Tavern's music
+    # (LLM-1483). The hash of what is in a file is in its name, so the browser keeps it
+    # for good, across deploys too.
+    location ~ "^/(subgames/[a-z-]+\.[0-9a-f]{16}\.pck|music/[a-z-]+\.[0-9a-f]{16}\.bin)$" {
+        add_header Cache-Control $village_hashed_cache always;
         add_header X-Frame-Options "SAMEORIGIN" always;
         add_header X-Content-Type-Options "nosniff" always;
         add_header X-XSS-Protection "1; mode=block" always;
