@@ -27,7 +27,6 @@ const TESTS := [
     "_test_closing",
     "_test_on_somebodys_table",
     "_test_everything_is_on_the_screen",
-    "_test_the_menu_line",
 ]
 ## Name, window, touch.
 const SCREENS := [
@@ -399,21 +398,3 @@ func _test_everything_is_on_the_screen() -> void:
 
 
 ## Only for those to whom the engine opens it.
-func _test_the_menu_line() -> void:
-    var guard := root.get_node("OrientationGuard")
-    guard._apply_base()
-    var bar: Control = load("res://scripts/top_bar.gd").new()
-    root.add_child(bar)
-    await _settle()
-    var game: Node = load("res://scripts/main.gd").new()
-    game.top_bar = bar
-    game._camera_to_pc = false
-    var there := []
-    for games in ['', ', "test_games": ["night-watch"]', ', "test_games": ["night-watch", "tray"]', '']:
-        var answer := '{"exists": true, "sprite_id": "s"%s}' % games
-        game._on_pc_me_completed(HTTPRequest.RESULT_SUCCESS, 200, PackedStringArray(), answer.to_utf8_buffer())
-        there.append(bar.menu.tray_row.visible)
-    _check("the line follows the answer", there, [false, false, true, false])
-    game.free()
-    bar.free()
-    _done()

@@ -525,9 +525,6 @@ type Snapshot struct {
 	// TestGames mirrors WorldSettings.TestGames for the lock-free pc/me read (LLM-1699).
 	TestGames string
 
-	// StoreGuestKnown: the guest of the store room has been here (StoreGuestHasCome, LLM-1702).
-	StoreGuestKnown bool
-
 	// SnowTier is the tier the snow cover shows at publish (snow.go, LLM-850),
 	// resolved here because the thresholds are settings the lock-free /world
 	// read cannot reach.

@@ -89,18 +89,6 @@ func storeGuestName(texts map[TextKey]string) string {
 	return textIn(texts, StoreGuestTexts, storeTextName, DefaultLanguage)
 }
 
-// StoreGuestHasCome reports whether he has been here at least once: from then on the game on his
-// table is played there and not from the menu.
-func (s *Snapshot) StoreGuestHasCome() bool { return s.StoreGuestKnown }
-
-func (w *World) storeGuestKnown() bool {
-	if w.Actors[StoreGuestID] != nil {
-		return true
-	}
-	name := storeGuestName(w.Texts)
-	return name != "" && w.recurringVisitorByName(name) != nil
-}
-
 // theStore is the building with a store room, and that room.
 func theStore(w *World) (StructureID, *Room) {
 	var at StructureID
@@ -369,8 +357,7 @@ func (m TrayMoment) Valid() bool {
 func AtTheTray(actorID ActorID, moment TrayMoment, begun bool, now time.Time) Command {
 	return Command{Fn: func(w *World) (any, error) {
 		pc, guest := w.Actors[actorID], w.Actors[StoreGuestID]
-		if pc == nil || guest == nil || pc.Kind != KindPC || storeRoomOf(w, pc) == 0 || storeRoomOf(w, pc) != storeRoomOf(w, guest) ||
-			!slices.Contains(TestGamesOf(w.Settings.TestGames, pc.LoginUsername), "tray") {
+		if pc == nil || guest == nil || pc.Kind != KindPC || storeRoomOf(w, pc) == 0 || storeRoomOf(w, pc) != storeRoomOf(w, guest) {
 			return "", nil
 		}
 		rv := w.promoteVisitorIfNeeded(guest, now)
