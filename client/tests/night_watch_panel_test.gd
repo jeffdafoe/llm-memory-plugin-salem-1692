@@ -30,6 +30,8 @@ const TESTS := [
     "_test_refused",
     "_test_too_dear",
     "_test_acorns_come_and_go_under_a_resting_mouse",
+    "_test_each_piece_says_what_it_does",
+    "_test_turned_with_a_piece_selected",
     "_test_the_page_at_the_start",
     "_test_the_finger_shows_its_cell",
     "_test_a_piece_that_stands",
@@ -313,7 +315,22 @@ func _test_everything_is_on_the_screen() -> void:
             _fits("%s, a piece in %s" % [s[0], corner])
             _check("%s: the popup does not hide the piece in %s" % [s[0], corner],
                 _panel.popup.get_global_rect().has_point(_at(corner[0], corner[1])), false)
+        # Each kind has other words in its popup, and Moses another button.
+        w.acorns = 1000
+        for kind: String in PanelScript.DOES:
+            _panel.select(null)
+            w.sell(w.piece_at(_cell(20, 1)))
+            _check("%s: %s in the corner" % [s[0], kind], w.place(kind, _cell(20, 1)), Why.OK)
+            _panel.select(w.piece_at(_cell(20, 1)))
+            await _settle()
+            _fits("%s, selected: %s" % [s[0], kind])
+            _check("%s: the popup does not hide it: %s" % [s[0], kind], _panel.popup.get_global_rect().has_point(_at(20, 1)), false)
+        w.acorns = 1888
         _panel.select(null)
+        for kind: String in PanelScript.DOES:
+            _panel._say(PanelScript.DOES[kind])
+            await _settle()
+            _fits("%s, what it does: %s" % [s[0], kind])
         _panel._say(PanelScript.WHY[Why.CLOSES])
         await _settle()
         _fits(s[0] + ", a refusal")
@@ -339,6 +356,7 @@ func _test_a_reason_for_every_refusal() -> void:
         _check("a text for %d" % why, PanelScript.WHY.has(why) and (why == Why.OK or PanelScript.WHY[why] != ""), true)
     for kind in Watch.PIECES:
         _check("a card for %s" % kind, PanelScript.CARDS.has(kind), true)
+        _check("what it does, in two lines: %s" % kind, PanelScript.DOES.get(kind, "").count("\n"), 1)
         _check("a word for each level of %s" % kind, Watch.PIECES[kind].size() <= PanelScript.LEVELS.size(), true)
     _done()
 
@@ -726,6 +744,66 @@ func _test_acorns_come_and_go_under_a_resting_mouse() -> void:
     _press(_at(12, 5), false)
     await _settle()
     _check("spent, it is wiped away", [w.acorns, _panel._aiming(), drawn[0] > 0], [0, false, true])
+    _done()
+
+
+## When its card is chosen, and when one that stands is selected.
+func _test_each_piece_says_what_it_does() -> void:
+    for screen in [[Vector2i(1280, 720), false], [Vector2i(600, 960), true]]:
+        await _start(screen[0], screen[1])
+        var upright: bool = screen[1]
+        var w: Watch = _panel.watch()
+        _check("nothing before the player does something", _panel.say_label.text, "")
+        for kind: String in PanelScript.DOES:
+            # The fence is chosen from the beginning.
+            if _panel.chosen == kind:
+                _tap_on(_panel.cards[kind])
+            w.acorns = 100
+            _panel._process(0.0)
+            _tap_on(_panel.cards[kind])
+            _check("%s: its card" % kind, [_panel.chosen, _panel.say_label.text, _panel.say_box.visible], [kind, PanelScript.DOES[kind], true])
+            _tap(_at(9, 5))
+            _check("%s: read, and it goes when one is built" % kind, [_kind_at(9, 5), _panel.say_label.text], [kind, ""])
+            _tap(_at(9, 5))
+            await _settle()
+            _check("%s: one that stands" % kind, [_panel.popup.visible, _panel.popup_does.visible, _panel.popup_does.text], [true, not upright, PanelScript.DOES[kind]])
+            _check("%s: upright it is over the field" % kind, _panel.say_label.text, PanelScript.DOES[kind] if upright else "")
+            _tap_on(_panel.sell_button)
+        # Long enough to read, and then it goes by itself.
+        _tap_on(_panel.cards["smoke"])
+        _panel._process(PanelScript.TELL_FOR - 0.5)
+        _check("still there", _panel.say_label.text, PanelScript.DOES["smoke"])
+        _panel._process(1.0)
+        _check("gone", _panel.say_label.text, "")
+        _tap_on(_panel.cards["dog"])
+        _tap_on(_panel.cards["dog"])
+        _check("put back, it says nothing", [_panel.chosen, _panel.say_label.text], ["", ""])
+        # One that is too dear.
+        w.acorns = 5
+        _panel._process(0.0)
+        _tap_on(_panel.cards["smoke"])
+        _check("too dear, and it still says it", [_panel.cards["smoke"].disabled, _panel.chosen, _panel.say_label.text], [true, "", PanelScript.DOES["smoke"]])
+    _done()
+
+
+## The popup has the words on a wide screen and the field on a narrow one, also when a tablet
+## is turned with the piece selected.
+func _test_turned_with_a_piece_selected() -> void:
+    await _start(Vector2i(1280, 720), true)
+    var w: Watch = _panel.watch()
+    w.acorns = 100
+    w.place("smoke", _cell(9, 5))
+    _panel.select(w.piece_at(_cell(9, 5)))
+    _check("wide: in the popup", [_panel.popup_does.visible, _panel.say_label.text], [true, ""])
+    root.size = Vector2i(720, 1280)
+    root.get_node("OrientationGuard")._apply_base()
+    await _settle()
+    _check("turned: over the field", [_panel.popup.visible, _panel.popup_does.visible, _panel.say_label.text], [true, false, PanelScript.DOES["smoke"]])
+    _panel._say("")
+    root.size = Vector2i(1280, 720)
+    root.get_node("OrientationGuard")._apply_base()
+    await _settle()
+    _check("and back", [_panel.popup_does.visible, _panel.say_label.text], [true, ""])
     _done()
 
 

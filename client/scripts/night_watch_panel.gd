@@ -47,6 +47,17 @@ const CARDS := {
     "scarecrow": {"name": "Scarecrow", "a": "a scarecrow", "long": "Scarecrow"},
     "moses": {"name": "Moses", "a": "Moses", "long": "Moses and his musket"},
 }
+## What each of them does, in two short lines (LLM-1723): a player took the smoke for something
+## that drives the animals off.
+const DOES := {
+    "fence": "They walk around it.\nDeer jump over a single one.",
+    "apples": "Throws apples at whoever comes near,\ncrows too.",
+    "smoke": "Smoke slows them down, it does not\ndrive them off. Put boys around it.",
+    "dog": "Runs after whoever is nearest to the corn,\nanywhere on the field.",
+    "duck": "Goes for the biggest one near it,\nand scares those close by.",
+    "scarecrow": "Startles whoever comes near, crows too.\nEach one falls for him only once.",
+    "moses": "Press him, then Fire: all around him run back.\nAfterwards he has to load again.",
+}
 const LEVELS := ["first level", "second level", "third level"]
 ## Why a piece cannot go there.
 const WHY := {
@@ -80,6 +91,7 @@ const EDGE := 6.0
 const PAD := 12.0
 const GAP := 8.0
 const SAY_FOR := 2.6
+const TELL_FOR := 6.0  # what a piece does takes longer to read
 ## Animals move while a cell is aimed at, so it is asked about again.
 const ASK_AGAIN := 0.25
 
@@ -126,6 +138,7 @@ var say_box: PanelContainer = null
 var say_label: Label = null
 var popup: PanelContainer = null
 var popup_label: Label = null
+var popup_does: Label = null
 var better_button: Button = null
 var sell_button: Button = null
 ## Only for Moses: the player says when.
@@ -350,7 +363,15 @@ func choose(kind: String) -> void:
     chosen = "" if chosen == kind else kind
     select(null)
     _clear_aim()
+    _say(DOES.get(chosen, ""), TELL_FOR)
     _sync()
+
+
+## A card that is too dear cannot be chosen, but it says what one would save for.
+func _on_card_input(event: InputEvent, kind: String) -> void:
+    if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+        if cards[kind].disabled and watch().state == Watch.State.ON:
+            _say(DOES[kind], TELL_FOR)
 
 
 func _on_pause_pressed() -> void:
@@ -383,6 +404,7 @@ func _on_better_pressed() -> void:
 func _on_fire_pressed() -> void:
     if paused or not watch().fire():
         return
+    _say("")  # upright it is over the field, where there is something to see now
     select(null)
     _changed()
 
@@ -405,6 +427,9 @@ func _changed() -> void:
 ## Shows a piece that stands: its reach, its level and what can be done with it. Null for
 ## none.
 func select(piece: Watch.Piece) -> void:
+    # Upright the popup has the room of the cards, and none for this.
+    if piece != null and piece != selected and _popup_room.has_area():
+        _say(DOES[piece.kind], TELL_FOR)
     selected = piece
     popup.visible = piece != null
     aim.queue_redraw()
@@ -582,9 +607,9 @@ func _words(why: Watch.Why, kind: String) -> String:
     return WHY[why]
 
 
-func _say(text: String) -> void:
+func _say(text: String, seconds := SAY_FOR) -> void:
     say_label.text = text
-    _say_left = SAY_FOR if text != "" else 0.0
+    _say_left = seconds if text != "" else 0.0
     _sync_say()
 
 
@@ -677,6 +702,7 @@ func _sync_popup() -> void:
     if levels > 1:
         text += ", " + ("best level" if best else LEVELS[selected.level])
     popup_label.text = text
+    popup_does.text = DOES[selected.kind]
     better_button.visible = not best
     if not best:
         better_button.text = "Better: %d" % Watch.PIECES[selected.kind][selected.level + 1]["cost"]
@@ -993,6 +1019,7 @@ func _button(text: String, act: Callable, on: Node = null) -> Button:
 
 func _build_card(kind: String) -> void:
     var card := _button("", choose.bind(kind))
+    card.gui_input.connect(_on_card_input.bind(kind))
     cards[kind] = card
     var column := VBoxContainer.new()
     column.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -1045,6 +1072,7 @@ func _build_send() -> void:
 func _build_say() -> void:
     say_box = _plate()
     say_label = _label("", 18)
+    say_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
     say_box.add_child(say_label)
     say_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 
@@ -1057,6 +1085,9 @@ func _build_popup() -> void:
     popup.add_child(column)
     popup_label = _label("", 17)
     column.add_child(popup_label)
+    popup_does = _label("", 15)
+    popup_does.modulate.a = 0.8
+    column.add_child(popup_does)
     var row := HBoxContainer.new()
     row.add_theme_constant_override("separation", 8)
     column.add_child(row)
@@ -1138,6 +1169,10 @@ func _lay_out() -> void:
         press = 56.0
     for b: Button in [pause_button, close_button, better_button, sell_button, fire_button, end_again, end_close]:
         b.custom_minimum_size.y = press
+    # Turned upright with a piece selected, its popup loses this and the field says it.
+    if narrow and popup_does.visible and selected != null:
+        _say(DOES[selected.kind], TELL_FOR)
+    popup_does.visible = not narrow
     var card_h := 116.0 if OrientationGuard.is_touch() else 104.0
     var counters_h := maxf(38.0, counters.get_combined_minimum_size().y)
     var top := press + (GAP + counters_h if narrow else 0.0)
