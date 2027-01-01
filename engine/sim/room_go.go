@@ -35,6 +35,7 @@ const (
 	roomRefusedLet      = "That room is let to another guest."
 	roomRefusedNotYours = "That room is not yours. Ask the keeper for a room."
 	roomRefusedKeeper   = "That is the keeper's own room."
+	roomRefusedStore    = "That's only stores."
 	// For a guest who holds another room here (LLM-847, roomRefusedLineFor).
 	roomRefusedNotYoursHeld = "That room is not yours."
 )
@@ -118,6 +119,8 @@ func roomRefusedLine(w *World, rm *Room, now time.Time) string {
 		return roomRefusedHall
 	case RoomKindStaff:
 		return roomRefusedKeeper
+	case RoomKindStore:
+		return roomRefusedStore
 	case RoomKindPrivate:
 		if roomHeld(w, rm.ID, now) {
 			return roomRefusedLet

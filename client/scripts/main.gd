@@ -1603,6 +1603,8 @@ func _on_pc_me_completed(result: int, code: int, _headers: PackedStringArray, bo
         top_bar.menu.set_clothes_visible(_pc_exists)
         top_bar.menu.set_night_watch_visible(may_play_night_watch(data))
         top_bar.menu.set_tray_visible("tray" in data.get("test_games", []))
+    if interior_panel_layer != null:
+        interior_panel_layer.behind_blanket = "tray" in data.get("test_games", [])
     if str(data.get("sprite_id", "")) != "":
         # PC already has a sprite — nothing to bootstrap. The shirt icon
         # reopens the creator.

@@ -52,9 +52,9 @@ func TestPlaceKeeperPCAndGuests(t *testing.T) {
 	for _, st := range l.Stations {
 		stations[st.Square] = true
 	}
-	// Guests fill the stations first — each its own, but for the stage and the
-	// dance floor — then plain floor.
-	kept := 1 + len(l.Places(UseDance))
+	// Guests fill the stations first — each its own, but for the stage, the
+	// dance floor and the blanket behind the stage — then plain floor.
+	kept := 2 + len(l.Places(UseDance))
 	for i := 0; i < len(l.Stations)-kept; i++ {
 		s, ok := l.Place(RoleGuest, "guest"+string(rune('a'+i)), taken)
 		if !ok || !stations[s] || taken[s] || l.SetAside(s) {
@@ -127,7 +127,7 @@ func TestPlaceGuestsSeatsAndBarBeforeTheHearth(t *testing.T) {
 		}
 	}
 	taken := map[Square]bool{}
-	for i := 0; i < len(l.Stations)-2-len(l.Places(UseDance)); i++ { // all but the hearth, the stage and the dance floor
+	for i := 0; i < len(l.Stations)-3-len(l.Places(UseDance)); i++ { // all but the hearth, the stage, the blanket and the dance floor
 		s, ok := l.Place(RoleGuest, "g"+string(rune('a'+i)), taken)
 		if !ok || s == hearth.Square {
 			t.Fatalf("guest %d went to %v %v before the other stations were full", i, s, ok)
@@ -610,8 +610,8 @@ func TestWaysFaceIntoTheRoom(t *testing.T) {
 			}
 		}
 	}
-	if seen != 12 {
-		t.Errorf("checked %d ways, want the 2 stair feet and the 10 hall doors", seen)
+	if seen != 13 {
+		t.Errorf("checked %d ways, want the 2 stair feet, the 10 hall doors and the blanket", seen)
 	}
 }
 

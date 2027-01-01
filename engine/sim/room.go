@@ -1,6 +1,9 @@
 package sim
 
-import "time"
+import (
+	"slices"
+	"time"
+)
 
 // Room primitive (ZBBS-149) — first-class rooms within a structure with
 // per-instance IDs and access control. In-memory port of engine/room.go.
@@ -38,13 +41,16 @@ const (
 	// RoomKindHall: an inn's upstairs hall (LLM-801), the way to the bedrooms
 	// — its lodgers' and its keeper's, nobody else's.
 	RoomKindHall RoomKind = "hall"
+	// RoomKindStore: the store room behind the Tavern's stage (LLM-1702). Still
+	// in test: see mayEnterStore.
+	RoomKindStore RoomKind = "store"
 )
 
 // RoomKindScoped reports whether speech in a room of this kind stays in it —
-// the bedrooms, the keeper's quarters and the upstairs hall, as against the
+// the bedrooms, the keeper's quarters, the upstairs hall and the store room, as against the
 // common room everyone in the building hears.
 func RoomKindScoped(k RoomKind) bool {
-	return k == RoomKindPrivate || k == RoomKindStaff || k == RoomKindHall
+	return k == RoomKindPrivate || k == RoomKindStaff || k == RoomKindHall || k == RoomKindStore
 }
 
 // roomByName returns the structure's room with that name, or nil.
@@ -126,6 +132,7 @@ func commonRoomForStructure(w *World, structureID StructureID) RoomID {
 //   - private: require an unexpired Active RoomAccess row on actor
 //   - staff: require actor.WorkStructureID == room.StructureID
 //   - hall: the structure's keeper, or a lodger there (LLM-801)
+//   - store: a player on the list, while a villager is in it (LLM-1702)
 //   - unknown: fail closed
 //
 // MUST be called from inside a Command.Fn. Unexported by design.
@@ -161,9 +168,27 @@ func canEnterRoom(w *World, actor *Actor, roomID RoomID, now time.Time) bool {
 		return actor.WorkStructureID == room.StructureID
 	case RoomKindHall:
 		return actor.WorkStructureID == room.StructureID || actorIsLodgerAt(w, actor, room.StructureID, now)
+	case RoomKindStore:
+		return mayEnterStore(w, actor, room)
 	default:
 		return false
 	}
+}
+
+// mayEnterStore reports whether actor may go into a store room (LLM-1702): a
+// player who may open the game in test called "tray", and only while somebody of
+// the village is in there. To everybody else, and at any other time, it is a shut
+// store. The client draws light behind its blanket by the same people in it.
+func mayEnterStore(w *World, actor *Actor, room *Room) bool {
+	if actor.Kind != KindPC || !slices.Contains(TestGamesOf(w.Settings.TestGames, actor.LoginUsername), "tray") {
+		return false
+	}
+	for _, a := range w.Actors {
+		if a != nil && a.Kind != KindPC && a.InsideStructureID == room.StructureID && a.InsideRoomID == room.ID {
+			return true
+		}
+	}
+	return false
 }
 
 // IsActiveLedgerGrant reports whether ra is an active, unexpired *ledger*

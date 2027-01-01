@@ -8,7 +8,7 @@
                 "##################",
                 "##################",
                 "##########.###.###",
-                ".#................",
+                "..................",
                 "...............#k.",
                 ".................k",
                 ".................."
@@ -35,6 +35,7 @@
                 {"id": "near_3", "kind": "seat", "square": [7, 6], "at": [113, 105], "facing": "north", "pose": "seat", "serve": [113, 89]},
                 {"id": "near_4", "kind": "seat", "square": [8, 6], "at": [137, 105], "facing": "north", "pose": "seat", "serve": [137, 89]},
                 {"id": "stage", "kind": "stand", "square": [0, 4], "at": [12, 69], "facing": "south", "use": ["fiddle"]},
+                {"id": "blanket", "kind": "stand", "square": [1, 4], "at": [19, 62], "facing": "south", "use": ["aside"], "leads": "store", "tap": [2, 8, 25, 50]},
                 {"id": "dance_1", "kind": "stand", "square": [0, 6], "at": [14, 102], "facing": "east", "use": ["dance"]},
                 {"id": "dance_2", "kind": "stand", "square": [1, 6], "at": [30, 102], "facing": "west", "use": ["dance"]},
                 {"id": "dance_3", "kind": "stand", "square": [11, 4], "at": [184, 78], "facing": "east", "use": ["dance"]},
@@ -504,6 +505,36 @@
                 {"id": "dresser", "kind": "store", "squares": [[6, 3], [6, 4]]},
                 {"id": "chair", "kind": "chair", "squares": [[5, 5], [5, 6]]},
                 {"id": "chest", "kind": "store", "squares": [[1, 6], [2, 6], [1, 7], [2, 7]]}
+            ]
+        },
+        {
+            "structure_id": "019dbcd2-c0b1-7bf9-98c2-0610cfb7f5e9",
+            "rooms": ["store"],
+            "art": "tavern_store",
+            "name": "the store room",
+            "grid": [
+                "########",
+                "########",
+                "........",
+                "#.......",
+                "#.......",
+                "#.......",
+                "#.######"
+            ],
+            "door": {"square": [1, 6], "at": [26, 97], "facing": "north", "leads": "common", "tap": [14, 86, 24, 16]},
+            "stations": [
+                {"id": "stool_west", "kind": "seat", "square": [4, 4], "at": [65, 70], "facing": "east", "pose": "seat", "serve": [76, 60]},
+                {"id": "stool_east", "kind": "seat", "square": [6, 4], "at": [103, 70], "facing": "west", "pose": "seat", "serve": [92, 60]},
+                {"id": "stool_near", "kind": "seat", "square": [5, 5], "at": [95, 84], "facing": "north", "pose": "seat", "serve": [90, 62]},
+                {"id": "bench", "kind": "seat", "square": [6, 2], "at": [102, 46], "facing": "south", "pose": "seat"}
+            ],
+            "pieces": [
+                {"id": "table", "kind": "table", "squares": [[4, 3], [5, 3], [5, 4]]},
+                {"id": "stool_west", "kind": "chair", "squares": [[4, 4]]},
+                {"id": "stool_east", "kind": "chair", "squares": [[6, 4]]},
+                {"id": "stool_near", "kind": "chair", "squares": [[5, 5]]},
+                {"id": "bench", "kind": "bench", "squares": [[5, 2], [6, 2], [7, 2]]},
+                {"id": "crates", "kind": "store", "squares": [[6, 5], [7, 5]]}
             ]
         },
         {
