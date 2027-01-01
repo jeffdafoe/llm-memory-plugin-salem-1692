@@ -84,6 +84,9 @@ func TestIntegration_ForestCatalog(t *testing.T) {
 		}
 		look, stage, _ := strings.Cut(state, "growth-")
 		want := []string{"growth-" + stage}
+		if lies, ok := strings.CutSuffix(state, "felled"); ok { // LLM-1722
+			look, want = lies, []string{"felled"}
+		}
 		if look != "" {
 			want = append(want, "season-"+strings.TrimSuffix(look, "-"))
 		}
@@ -98,9 +101,9 @@ func TestIntegration_ForestCatalog(t *testing.T) {
 		t.Fatalf("%d forest trees, want 21", len(states))
 	}
 	for name, n := range states {
-		want := 4 + 3*8 // a stump's four looks, and eight for each of the other stages
+		want := 2*4 + 3*8 // four looks of a stump and of a felled tree, and eight for each other stage
 		if strings.HasPrefix(name, "Forest Pine") || strings.HasPrefix(name, "Forest Hemlock") {
-			want = 4 + 3*2
+			want = 2*4 + 3*2
 		}
 		if n != want {
 			t.Errorf("%s has %d looks, want %d", name, n, want)
@@ -388,5 +391,81 @@ func TestIntegration_ForestOutlivesACheckpoint(t *testing.T) {
 	}
 	if n := buryingCount(t, f, `SELECT count(*) FROM object_refresh WHERE gather_item = 'log' AND available_quantity = 6`); n != 25+43 {
 		t.Errorf("after two saves: %d full trees, want 68", n)
+	}
+
+	// A tree that a man felled and left lies there over a restart, with its logs (LLM-1722).
+	dir, err := findMigrationsDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	up, err := os.ReadFile(filepath.Join(dir, "LLM-1722-felled-trees_up.sql"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	apply(string(up)) // the forest's own rerun above took its states out
+	apply(`UPDATE village_object SET current_state = 'felled' WHERE id = '019e5f00-c401-7a10-9e00-000015271053'`)
+	loadAndSave()
+	loadAndSave()
+	if n := buryingCount(t, f, `SELECT count(*) FROM village_object o JOIN object_refresh r ON r.object_id = o.id
+		WHERE o.id = '019e5f00-c401-7a10-9e00-000015271053' AND o.current_state LIKE '%felled' AND r.available_quantity = 6`); n != 1 {
+		t.Errorf("after two restarts the felled tree does not lie there with six logs")
+	}
+}
+
+// TestIntegration_FelledTrees: every forest tree has a felled look for each look of its
+// stump, with the stump's picture (LLM-1722). A rerun changes nothing. The down takes them
+// out and stands a tree that lies there up again, whole; the up brings them back.
+func TestIntegration_FelledTrees(t *testing.T) {
+	f := beforeThings(t, newFixture(t))
+	ctx := t.Context()
+	dir, err := findMigrationsDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	run := func(way string) {
+		t.Helper()
+		sql, err := os.ReadFile(filepath.Join(dir, "LLM-1722-felled-trees_"+way+".sql"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := f.Pool.Exec(ctx, string(sql)); err != nil {
+			t.Fatalf("%s: %v", way, err)
+		}
+	}
+	read := func(sql string) (s string) {
+		t.Helper()
+		if err := f.Pool.QueryRow(ctx, sql).Scan(&s); err != nil {
+			t.Fatalf("%v\n%s", err, sql)
+		}
+		return s
+	}
+	const felled = `SELECT count(*) || ' of ' || count(DISTINCT s.asset_id) || ' ' || coalesce(md5(string_agg(s.asset_id || s.state || s.src_x
+		|| array(SELECT tag FROM asset_state_tag WHERE state_id = s.id ORDER BY tag)::text, ',' ORDER BY s.asset_id, s.state)), '')
+		FROM asset_state s JOIN asset_state_tag t ON t.state_id = s.id AND t.tag = 'felled'`
+	const like = `SELECT count(*)::text FROM asset_state s JOIN asset_state b ON b.asset_id = s.asset_id AND b.state = replace(s.state, 'felled', 'growth-1')
+		WHERE s.state LIKE '%felled' AND (s.sheet, s.src_x, s.src_y, s.src_w, s.src_h) = (b.sheet, b.src_x, b.src_y, b.src_w, b.src_h)`
+	first := read(felled)
+	if !strings.HasPrefix(first, "84 of 21 ") || read(like) != "84" {
+		t.Fatalf("felled looks: %s, %s with the stump's picture; want 84 of 21 trees, all", first, read(like))
+	}
+	run("up")
+	if again := read(felled); again != first {
+		t.Errorf("a rerun changed the looks: %s, before %s", again, first)
+	}
+	const tree = `'019e5f00-c401-7a10-9e00-000015271099'`
+	if _, err := f.Pool.Exec(ctx, `INSERT INTO village_object (id, x, y, asset_id, current_state, display_name, placed_by, snapshot_gen)
+		VALUES (`+tree+`, 100, 100, '019e5f00-c401-7a10-9e00-000001527001', 'winter-felled', 'White Pine', 'home', 7)`); err != nil {
+		t.Fatal(err)
+	}
+	run("down")
+	if got := read(felled); !strings.HasPrefix(got, "0 of 0") {
+		t.Errorf("after the down: %s felled looks", got)
+	}
+	if got := read(`SELECT current_state FROM village_object WHERE id = ` + tree); got != "growth-4" {
+		t.Errorf("after the down the tree that lay there is %q, want growth-4", got)
+	}
+	run("up")
+	if again := read(felled); again != first {
+		t.Errorf("down and up: %s, before %s", again, first)
 	}
 }

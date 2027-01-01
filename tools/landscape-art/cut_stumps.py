@@ -34,15 +34,18 @@ FOOT = round(FH * ANCHOR)
 LOOKS = ["summer", "autumn", "winter", "winter-snowy"]
 WOOD = ["5c4028", "86623e", "ae8656", "cda874", "e4c896", "f3e2bc"]
 
-# name -> (kind of tree, how wide with its roots, frame px, seed)
+# name -> (kind of tree, how wide its painting is with its roots, frame px, seed, and how
+# much of the painting's width and height is drawn). The paintings are as thick as an old
+# oak; a stump must be as thick as its own tree's trunk, for the tree is seen to fall off
+# it (LLM-1722, client/scripts/felled_tree.gd).
 STUMPS = {
-    "stump-red-oak": ("red-oak", 38, 31),
-    "stump-white-ash": ("white-ash", 32, 12),
-    "stump-sugar-maple": ("sugar-maple", 33, 9),
-    "stump-american-chestnut": ("american-chestnut", 40, 3),
-    "stump-paper-birch": ("paper-birch", 26, 5),
-    "stump-white-pine": ("white-pine", 36, 7),
-    "stump-hemlock": ("hemlock", 34, 8),
+    "stump-red-oak": ("red-oak", 38, 31, 0.92, 0.66),
+    "stump-white-ash": ("white-ash", 32, 12, 0.50, 0.50),
+    "stump-sugar-maple": ("sugar-maple", 33, 9, 0.56, 0.52),
+    "stump-american-chestnut": ("american-chestnut", 40, 3, 0.64, 0.50),
+    "stump-paper-birch": ("paper-birch", 26, 5, 0.68, 0.56),
+    "stump-white-pine": ("white-pine", 36, 7, 0.55, 0.50),
+    "stump-hemlock": ("hemlock", 34, 8, 0.50, 0.54),
 }
 
 
@@ -88,9 +91,13 @@ def cut_face(a):
 
 
 def looks(name):
-    sp, seed = species(name), STUMPS[name][2]
+    sp, (_, _, seed, across, high) = species(name), STUMPS[name]
     B.use_frame(sp)
-    stump = Image.open(painting(name)).convert("RGBA")
+    stump = Image.open(painting(name)).convert("RGBa")
+    small = stump.resize((round(B.W * across), round(B.H * high)), Image.LANCZOS)
+    stump = Image.new("RGBa", stump.size)            # smaller, on the same foot
+    stump.paste(small, ((B.W - small.width) // 2, round((B.BASE_Y + S) * (1 - high))))
+    stump = stump.convert("RGBA")
     face = cut_face(np.asarray(stump))
     sq = 0.4                      # the stump's shape laid on the ground, to the right
     shadow = stump.getchannel("A").transform((B.W, B.H), Image.AFFINE, (1, 0.3 / sq, -2 * S - 0.3 / sq * B.BASE_Y, 0, 1 / sq, B.BASE_Y - B.BASE_Y / sq),
@@ -153,7 +160,7 @@ def check(out_dir):
             continue
         for i, look in enumerate(LOOKS):
             f = a[:, i * FW:(i + 1) * FW]
-            if not (f[FOOT - 5, FW // 2 - 4:FW // 2 + 4, 3] > E.SOLID).all():
+            if not (f[FOOT - 4, FW // 2 - 2:FW // 2 + 2, 3] > E.SOLID).all():
                 bad.append("%s %s: is not on the anchor" % (name, look))
             if (f[:, [0, -1], 3] > E.SOLID).any() or (f[0, :, 3] > 0).any():
                 bad.append("%s %s: touches the frame's edge" % (name, look))

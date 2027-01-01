@@ -69,6 +69,11 @@ const SOUNDS := {
     # (LLM-804).
     "quack_watch": {"files": ["duck_quack_twice.ogg"], "db": -16.0, "pitch": 0.03},
     "quack_alarm": {"files": ["duck_alarm_1.ogg", "duck_alarm_2.ogg"], "db": -16.0, "pitch": 0.04},
+    # Felling a tree (LLM-1722), heard from where it stands: the axe in the wood, and
+    # the tree cracking, creaking over and crashing down, in one recording that the
+    # fall is timed to (felled_tree.gd).
+    "axe_chop": {"files": ["axe_0.ogg", "axe_1.ogg", "axe_2.ogg", "axe_3.ogg", "axe_4.ogg"], "db": -14.0, "pitch": 0.05, "reach": 18.0},
+    "tree_fall": {"files": ["tree_fall.ogg"], "db": -8.0, "pitch": 0.0, "reach": 32.0},
     # A cow fed sage (LLM-797), heard from where she stands.
     "cow_moo": {"files": ["cow_moo.ogg"], "db": -16.0, "pitch": 0.06, "reach": 16.0},
     # A player in an outhouse (LLM-806): its door, and what goes on inside. The

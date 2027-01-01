@@ -29,5 +29,9 @@ Freesound (freesound.org), CC0, cut from the HQ previews with ffmpeg:
   fart_3.ogg        — 183551 "Juicy Fart5" by Zott820. Silence trimmed both ends, 7 dB down to match the others, mono (LLM-806).
   quench.ogg        — 436470 "ShovelSizzle8_mod.MP3" by rabban625. Hot iron into water: 0.05-3.38 s, faded out over
       the last 0.12 s (a cricket chirps after it), peak to -3 dB, mono (LLM-1248).
+  axe_0-4.ogg       — 573813 "Axe chop sequence v1 MIXED" by TRP. Five single blows (5.84, 11.34, 14.06, 19.00,
+      40.64 s), 0.55 s each, tail faded, mono (LLM-1722).
+  tree_fall.ogg     — 637910 "tree cut crack and fall in forest1 mono" by kyles. 2.33-6.43 s: the crack at the start, the
+      crash 2.5 s later, tail faded, mono (LLM-1722).
 
 The Tavern's music (LLM-1483) is not here: see client/web/music/CREDITS.txt.
