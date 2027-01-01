@@ -1772,11 +1772,11 @@ func _motion(at: Vector2) -> InputEventMouseMotion:
 
 
 ## The animations drawn as part of the wall, not counting the near door and
-## its shadow (LLM-1233).
+## its shadow (LLM-1233), nor the blanket (LLM-1702).
 func _wall_anim_count() -> int:
     var n := 0
     for child in _panel._anims.get_children():
-        if child != _panel._near_door and child != _panel._near_shade:
+        if child != _panel._near_door and child != _panel._near_shade and child != _panel._blanket:
             n += 1
     return n
 
@@ -4825,8 +4825,8 @@ func _test_room_squares() -> void:
     var spot := InteriorRooms.spot_at(room, InteriorRooms.square_of(st["square"]))
     _check("a station's square is drawn at the station", [spot["x"], spot["y"], spot["pose"]], [int(st["at"][0]), int(st["at"][1]), st["pose"]])
     _check("the door's square at the door", InteriorRooms.spot_at(room, InteriorRooms.square_of(plan["door"]["square"])), room["door"])
-    var floor := InteriorRooms.spot_at(room, Vector2i(1, 4))
-    _check("a plain square at its middle, standing", [floor["x"], floor["y"], floor["pose"]], [24, 78, "stand"])
+    var floor := InteriorRooms.spot_at(room, Vector2i(10, 5))
+    _check("a plain square at its middle, standing", [floor["x"], floor["y"], floor["pose"]], [168, 94, "stand"])
     _check("off the grid: nowhere", InteriorRooms.spot_at(room, Vector2i(9, 9)), {})
     _check("no square: nowhere", InteriorRooms.spot_at(room, Vector2i(-1, -1)), {})
     _check("no plan merged: nowhere", InteriorRooms.spot_at(InteriorRooms.room_for(_sid), Vector2i(0, 4)), {})
@@ -4844,12 +4844,12 @@ func _test_room_squares() -> void:
     _check("no square: not drawn, counted", [_panel._people.get_node_or_null("unplaced") == null, _panel.more_label.text], [true, "and 1 more"])
 
     # The engine moves the guest: npc_room_square_changed.
-    _world.apply_npc_room_square_change({"id": "guest", "structure_id": _sid, "square": [1, 4]})
-    _check("the frame sets the square", _world.placed_npcs["guest"].get_meta("room_square"), [1, 4])
+    _world.apply_npc_room_square_change({"id": "guest", "structure_id": _sid, "square": [10, 5]})
+    _check("the frame sets the square", _world.placed_npcs["guest"].get_meta("room_square"), [10, 5])
     _panel.refresh()
     guest = _panel._people.get_node("guest")
     _finish_walk(guest)
-    _check("drawn on the new square", guest.position, Vector2(24, 78))
+    _check("drawn on the new square", guest.position, Vector2(168, 94))
     _world.apply_npc_room_square_change({"id": "guest", "structure_id": _sid})
     _check("a frame with no square takes it away", _world.placed_npcs["guest"].has_meta("room_square"), false)
     _world.apply_npc_inside_change({"id": "guest", "inside": true, "inside_structure_id": _sid, "room_square": [2, 4]})

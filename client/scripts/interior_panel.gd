@@ -146,6 +146,7 @@ const WorkChipsScript = preload("res://scripts/work_chips.gd")
 const Pointer = preload("res://scripts/pointer.gd")
 const SleepFade = preload("res://scripts/sleep_fade.gd")
 const ViewFollow := preload("res://scripts/view_follow.gd")
+const StageBlanket := preload("res://scripts/stage_blanket.gd")
 const BUBBLE_NODE := "SpeechBubble"
 const BUBBLE_ANCHOR_Y := -36.0
 ## How often an open stall re-reads its shelf.
@@ -401,6 +402,11 @@ const HALL_DOOR_SOUND := "outhouse_door"
 const FLAP_SWING := 0.35
 const FLAP_SOUND := "bar_flap"
 const FLAP_CLEAR := Vector2(22.0, 8.0)
+## A room with one candle for its light (InteriorRooms `candle`, LLM-1702): the colour of its
+## light on people, and how wide (room art px) and how strong its glow is as the flame plays.
+const CANDLE_LIGHT := Color(1.0, 0.93, 0.8)
+const CANDLE_GLOW := 46.0
+const CANDLE_GLOW_ALPHA := 0.16
 ## What _swing_open calls the Magistrate's door, which leads to no room (LLM-1326).
 const COURT_DOOR := "court"
 const TAG_TEXT_WIDTH := 200.0
@@ -491,6 +497,12 @@ var vacant_rooms: Array = []
 ## The bedroom the player holds here, from /pc/me (LLM-847): a pointer
 ## (LLM-855) marks its door in the hall. "" for none.
 var my_room := ""
+## Whether the player may go behind the Tavern's blanket (LLM-1702), from /pc/me. The engine
+## decides; by this the blanket is not drawn aside for somebody it will turn away.
+var behind_blanket := false
+var _blanket: StageBlanket = null
+## The glow of the room's one candle (_draw_candle), null in every other room.
+var _candle_glow: Sprite2D = null
 ## Where the last tap on a door or the stairs fell (room art px): a refusal's
 ## line is shown there.
 var _way_tap := Vector2.ZERO
@@ -1582,6 +1594,7 @@ func _process(delta: float) -> void:
         _carry_follow()
         _eat()
         _turn_fiddler(delta)
+        _by_candle()
         _chores(delta)
         _dance()
     if _asks_wares():
@@ -1650,6 +1663,7 @@ func _lay_fire() -> void:
 func refresh() -> void:
     if world == null or room.is_empty():
         return
+    _hang_blanket()
     var cast := occupants()
     var sig := JSON.stringify(cast) + "|%d" % k
     if sig == _signature:
@@ -1988,6 +2002,7 @@ func _draw_people(cast: Dictionary) -> void:
             resumed[id] = true
         if str(c.get_meta("dormant", "")) == "resting":
             spr.modulate = RESTING_DIM
+            holder.set_meta("resting", true)
         # Someone found in bed was never seen walking to it: they are just there.
         if _entrances and not stays and not asleep:
             _walk_in(holder, spot, true)
@@ -2236,6 +2251,8 @@ func _aside(door: String) -> Vector2:
 func _door_frame(door: String) -> Rect2:
     if door == COURT_DOOR:
         return room["court_art"]["opening"]
+    if _is_blanket(door):
+        return room["blanket"]["opening"]
     for spot in room.get("spots", []):
         if str(spot.get("leads", "")) == door and spot.get("tap", null) is Rect2:
             return Rect2((spot["tap"] as Rect2).position + HALL_DOORWAY.position, HALL_DOORWAY.size)
@@ -2249,7 +2266,7 @@ func _in_doorway(door: String, at: Vector2) -> bool:
     if _is_near_door(door):
         return at.y > _way_point(door).y + 0.5
     var frame := _door_frame(door)
-    var beside := 0.0 if door == COURT_DOOR else DOORWAY_ASIDE
+    var beside := 0.0 if door == COURT_DOOR or _is_blanket(door) else DOORWAY_ASIDE
     return at.y < frame.end.y and at.x >= frame.position.x and at.x <= frame.end.x + beside
 
 
@@ -4343,7 +4360,9 @@ func _other_than_me(thing: Dictionary) -> Dictionary:
 func _go_now() -> void:
     var to := str(_after_walk.get("to", ""))
     # A hall door opens before they step through it (LLM-1227).
-    if _swings(to) and not bool(_after_walk.get("opening", false)):
+    # (The blanket not for one who will be turned away: they would see in.)
+    if _swings(to) and not bool(_after_walk.get("opening", false)) \
+            and (not _is_blanket(to) or (behind_blanket and _lit_behind_blanket())):
         _swing_open(to)
         _after_walk = {"to": to, "square": _after_walk.get("square", Vector2i(-1, -1)),
             "opening": true, "left": HALL_DOOR_SWING}
@@ -4377,6 +4396,7 @@ func _draw_open_doors() -> void:
             child.free()
     _draw_near_door()
     _draw_court_door()
+    _hang_blanket()
     var open_door := _texture(str(room.get("door_open", ""))) if room.has("door_open") else null
     if open_door == null:
         return
@@ -4405,12 +4425,100 @@ func _swings(to: String) -> bool:
         return true
     if to == COURT_DOOR:
         return room.has("court_art")
+    if _is_blanket(to):
+        return true
     if not room.has("door_open"):
         return false
     for spot in room.get("spots", []):
         if str(spot.get("leads", "")) == to and spot.get("tap", null) is Rect2:
             return true
     return false
+
+
+## Whether the way to `to` is behind the blanket on the Tavern's stage (LLM-1702).
+func _is_blanket(to: String) -> bool:
+    return to != "" and str(room.get("blanket", {}).get("leads", "")) == to
+
+
+## Whether somebody of the village is in the room behind the blanket: their candle is lit.
+## Not for a player who is still in there, as the engine opens it for nobody then (mayEnterStore).
+func _lit_behind_blanket() -> bool:
+    var to := str(room.get("blanket", {}).get("leads", ""))
+    if to == "" or world == null:
+        return false
+    return world.placed_npcs.values().any(func(c: Variant) -> bool:
+        return is_instance_valid(c) and bool(c.get_meta("inside", false)) and str(c.get_meta("room", "")) == to \
+            and str(c.get_meta("inside_structure_id", "")) == structure_id and str(c.get_meta("actor_kind", "")) != "pc")
+
+
+## The blanket as it hangs now: drawn aside while somebody goes through, and lit from behind.
+func _hang_blanket() -> void:
+    if _blanket != null and is_instance_valid(_blanket):
+        _blanket.hang(_lit_behind_blanket(), _door_open_left.has(str(room.get("blanket", {}).get("leads", ""))))
+
+
+func _draw_blanket() -> void:
+    if _blanket != null and is_instance_valid(_blanket):
+        _blanket.free()
+    _blanket = null
+    if not room.has("blanket"):
+        return
+    var cloth := _texture(str(room["blanket"]["sheet"]))
+    var light := _texture(str(room["blanket"]["light"]))
+    if cloth == null or light == null:
+        return
+    _blanket = StageBlanket.new()
+    _blanket.setup(room["blanket"], cloth, light, _density())
+    _anims.add_child(_blanket)
+    _hang_blanket()
+
+
+## The room's one candle (LLM-1702): a round glow over its flame, under everyone.
+func _draw_candle() -> void:
+    _candle_glow = null
+    if not room.has("candle"):
+        return
+    var ramp := Gradient.new()
+    ramp.set_color(0, Color(1.0, 0.72, 0.36))
+    ramp.set_color(1, Color(0, 0, 0))
+    var round := GradientTexture2D.new()
+    round.gradient = ramp
+    round.fill = GradientTexture2D.FILL_RADIAL
+    round.fill_from = Vector2(0.5, 0.5)
+    round.fill_to = Vector2(1.0, 0.5)
+    _candle_glow = Sprite2D.new()
+    _candle_glow.texture = round
+    _candle_glow.scale = Vector2.ONE * CANDLE_GLOW * 2.0 / round.width
+    _candle_glow.position = room["candle"]["flame"]
+    var add := CanvasItemMaterial.new()
+    add.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD
+    _candle_glow.material = add
+    _anims.add_child(_candle_glow)
+
+
+## Each frame in a room with one candle: it flickers, and everybody is as bright as the light
+## that reaches them, as tavern_store.py lights the room itself.
+func _by_candle() -> void:
+    if not room.has("candle"):
+        return
+    var high := StageBlanket.flame(Time.get_ticks_msec() / 1000.0)
+    if _candle_glow != null and is_instance_valid(_candle_glow):
+        _candle_glow.modulate.a = CANDLE_GLOW_ALPHA * clampf(high, 0.0, 1.0)
+    for holder in _people.get_children():
+        var spr := _sprite_of(holder) if not holder.has_meta("piece") else null
+        if spr != null:
+            var lit := candle_light(room, holder.position) * (1.0 + 0.08 * (high - 0.46))
+            # On the whole figure: the clothes are layers over the body.
+            spr.modulate = Color(CANDLE_LIGHT.r * lit, CANDLE_LIGHT.g * lit, CANDLE_LIGHT.b * lit) \
+                * (RESTING_DIM if holder.has_meta("resting") else Color.WHITE)
+
+
+## How bright somebody is whose feet are at `feet`, in a room with one candle: about 1 at its
+## table, a third in the corners.
+static func candle_light(of: Dictionary, feet: Vector2) -> float:
+    var size := Vector2(of["size"])
+    var off := (feet + Vector2(0, -12) - (of["candle"]["at"] as Vector2)) / size
+    return 0.86 * clampf(1.22 - 1.25 * maxf(0.0, Vector2(off.x, off.y * 0.85).length() - 0.06), 0.36, 1.18)
 
 
 ## The hall door to `to` swings open, or stays open HALL_DOOR_HOLD longer. It
@@ -4431,7 +4539,8 @@ func _swing_open(to: String) -> void:
         _door_open_left[to] = HALL_DOOR_HOLD
         if shut:
             _draw_open_doors()
-    if shut:
+    # Cloth makes no creak.
+    if shut and not _is_blanket(to):
         var sound := get_node_or_null("/root/Sound")
         if sound != null and visible:
             sound.play(HALL_DOOR_SOUND)
@@ -4699,7 +4808,7 @@ static func way_label(to: String, from: String) -> String:
     if to == InteriorRooms.OUTSIDE:
         return "Outside"
     if to == "common":
-        return "Downstairs"
+        return "Back to the Tavern" if from == "store" else "Downstairs"
     if to == "hall":
         return "Upstairs" if from == "" else "To the hall"
     if to == "keeper_quarters":
@@ -5087,6 +5196,8 @@ func _draw_anims() -> void:
     for child in _people.get_children():
         if child.has_meta("bed"):
             _tuck_in(child)
+    _draw_blanket()
+    _draw_candle()
     _draw_open_doors()
     # The player's own room (LLM-847): a pointer on its door (LLM-855), its tip
     # at the door's middle, so a guest finds it among the shut doors. Only a

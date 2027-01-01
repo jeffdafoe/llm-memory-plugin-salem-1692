@@ -123,6 +123,13 @@ const ROOMS := {
         "anims": [
             {"sheet": "res://assets/interiors/tavern_fire.png", "frames": 3, "fps": 8.0, "x": 200, "y": 46, "kind": "fire"},
         ],
+        # The old blanket behind the stage (LLM-1702, stage_blanket.gd), over the curtain that
+        # is on the room's sheet: the way it hangs before, and the doorway it leaves when it is
+        # drawn aside. Nothing says that it is a way: no tag, and no door to see.
+        "blanket": {"leads": "store",
+            "sheet": "res://assets/interiors/tavern_blanket.png", "at": Vector2(0, 7),
+            "light": "res://assets/interiors/tavern_blanket_light.png", "light_at": Vector2(0, 58),
+            "opening": Rect2(13, 16, 11, 42)},
         "seats": [
             {"kind": "ladder", "seat": "seat_west"},
             {"kind": "ladder", "seat": "seat_east", "west": true},
@@ -569,6 +576,26 @@ const ROOMS := {
         "seats": [
             {"kind": "stool", "seat": "chair", "west": true},
         ],
+    },
+    # The Tavern's store room, behind the blanket on the stage (LLM-1702), painted with its
+    # furniture in it: tools/interior-art/tavern_store.py cuts that out again as the pieces.
+    # It has no light but the candle on the table (`candle`, where it stands on the floor, and
+    # its flame): whoever is in the room is lit by it.
+    "tavern_store": {
+        "title": "Behind the blanket",
+        "sheet": "res://assets/interiors/tavern_store_common.png",
+        "pieces_sheet": "res://assets/interiors/tavern_store_pieces.png",
+        "density": 2,
+        "size": Vector2i(128, 102),
+        "pieces": [
+            {"x": 86, "y": 33, "w": 31, "h": 14, "sort_y": 41, "piece": "bench"},
+            {"x": 62, "y": 57, "w": 10, "h": 14, "sort_y": 69, "piece": "stool_west"},
+            {"x": 97, "y": 57, "w": 11, "h": 14, "sort_y": 69, "piece": "stool_east"},
+            {"x": 69, "y": 47, "w": 30, "h": 34, "sort_y": 68, "piece": "table"},
+            {"x": 90, "y": 70, "w": 11, "h": 15, "sort_y": 83, "piece": "stool_near"},
+            {"x": 92, "y": 75, "w": 35, "h": 23, "sort_y": 96, "piece": "crates"},
+        ],
+        "candle": {"at": Vector2(89, 56), "flame": Vector2(89, 50)},
     },
     # The player's tent (LLM-798): the Traveler's Camp interior, the bedroll
     # along the left (its front layer the sleeper's cover) and a small pack.

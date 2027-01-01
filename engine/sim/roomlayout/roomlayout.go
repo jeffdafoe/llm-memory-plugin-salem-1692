@@ -97,6 +97,10 @@ const UseFiddle = "fiddle"
 // couple. Nobody else is put there.
 const UseDance = "dance"
 
+// UseAside: a way through that nobody is put at (LLM-1702): the blanket behind
+// the Tavern's stage. Nothing points it out either, which is the client's part.
+const UseAside = "aside"
+
 // UseSleep: a bed (LLM-782). It stands on a bed square ('b' on the grid),
 // which nobody walks on; only someone asleep in the room is put there.
 const UseSleep = "sleep"
@@ -142,12 +146,13 @@ func (l *Layout) validateCourt() error {
 	return nil
 }
 
-// setAside reports whether the station is kept for the fiddler or the dancers.
+// setAside reports whether the station is kept for the fiddler or the dancers, or
+// is a way that nobody stands about at.
 func (st *Station) setAside() bool {
-	return st.has(UseFiddle) || st.has(UseDance)
+	return st.has(UseFiddle) || st.has(UseDance) || st.has(UseAside)
 }
 
-// SetAside reports whether s is the stage or on the dance floor: nobody is put
+// SetAside reports whether s is the stage or on the dance floor, or is set aside (UseAside): nobody is put
 // there or drifts there.
 func (l *Layout) SetAside(s Square) bool {
 	return slices.ContainsFunc(l.Stations, func(st Station) bool { return st.Square == s && st.setAside() })
