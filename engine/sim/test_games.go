@@ -23,6 +23,7 @@ const TestGamesSettingKey = "test_games"
 // same name.
 var testGames = []string{
 	"night-watch", // the maze game about Moses's corn (LLM-1621)
+	"tray",        // the chymist's tray, a puzzle (LLM-1702)
 }
 
 // testGameEntry is one entry of the setting.
