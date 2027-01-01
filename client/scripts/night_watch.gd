@@ -249,6 +249,10 @@ const WATCHES := {
     ],
 }
 
+## Which of the long watches comes on which day of the village. Eight days and not seven, or
+## who plays on Saturdays would always meet the same animals.
+const DAYS := ["short", "raccoons", "groundhogs", "short", "both", "raccoons", "short", "groundhogs"]
+
 ## Straight neighbours first: of two ways of the same length an animal takes the
 ## first found.
 const DX: Array[int] = [1, 0, 0, -1, 1, 1, -1, -1]
@@ -367,6 +371,27 @@ static func start(field: String, watch: String, rng_seed: int) -> RefCounted:
     w._lay_out(field, watch)
     w._rng.seed = rng_seed
     return w
+
+
+## The long watch of this day of the village ("1692-12-24"), the same for every player. The
+## usual one when the day is not known.
+static func of_the_day(date: String) -> String:
+    var parts := date.split("-")
+    if parts.size() != 3 or not (parts[0].is_valid_int() and parts[1].is_valid_int() and parts[2].is_valid_int()):
+        return DAYS[0]
+    @warning_ignore("integer_division")
+    var day := Time.get_unix_time_from_datetime_dict({"year": parts[0].to_int(), "month": parts[1].to_int(), "day": parts[2].to_int()}) / 86400
+    return DAYS[posmod(day, DAYS.size())]
+
+
+## The kinds of animals that come in this watch.
+func kinds() -> Array[String]:
+    var out: Array[String] = []
+    for wave: Array in _waves:
+        for group: Array in wave:
+            if not out.has(group[0]):
+                out.append(group[0])
+    return out
 
 
 func _lay_out(field: String, watch: String) -> void:

@@ -108,6 +108,8 @@ class Flight:
 signal over(won: bool)
 ## Moses has paid for a wave.
 signal paid(acorns: int)
+## A raccoon has pushed a smoke pot over.
+signal pot_fell()
 
 var watch: Watch = null
 var season := "summer"
@@ -238,6 +240,7 @@ func _on_event(e: Dictionary) -> void:
             var pot: Watch.Piece = watch.piece_at(watch.cell_at(e["pos"]))
             if pot != null:
                 _pushed[pot.id] = e["from"].x > pot.pos.x + 0.1
+            pot_fell.emit()
         "ate":
             _shaken = clock
             _lose_sheaf(e["pos"], clock)
@@ -759,6 +762,14 @@ func forget_pictures() -> void:
 func show_again() -> void:
     refresh()
     _floor.queue_redraw()
+
+
+## Loads what the animals of this watch are on. Else it would be loaded in the middle of the
+## game, when the first raccoon comes out of the woods.
+func bring_animals() -> void:
+    for kind: String in watch.kinds():
+        for who: String in Art.LOOKS[kind]:
+            _texture(Art.look(who, "walk", "south", 0.0).sheet)
 
 
 func _texture(path: String) -> Texture2D:

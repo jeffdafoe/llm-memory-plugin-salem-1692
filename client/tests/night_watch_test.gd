@@ -1431,6 +1431,19 @@ func _test_the_watches_of_other_days() -> void:
         var w := _play_short(_maze_plan(), 1, name)
         print("[night_watch_test] %s: wave %d, %d sheaves" % [name, w.wave, w.sheaves])
         _check("%s — a plain maze wins" % name, w.state, Watch.State.WON)
+        _check("%s — who comes" % name, [w.kinds().has("raccoon"), w.kinds().has("groundhog")], [name != "groundhogs", name != "raccoons"])
+    for day: String in Watch.DAYS:
+        _check("a day has a watch: %s" % day, Watch.WATCHES.has(day) and day != "first", true)
+    # One day after the other, over the end of a year too, and back where it began after eight.
+    var dates := ["1692-12-28", "1692-12-29", "1692-12-30", "1692-12-31", "1693-01-01", "1693-01-02", "1693-01-03", "1693-01-04"]
+    var row: Array = dates.map(func(d: String) -> String: return Watch.of_the_day(d))
+    var from := 0
+    while from < 8 and row != range(8).map(func(i: int) -> String: return Watch.DAYS[(from + i) % 8]):
+        from += 1
+    _check("the days follow each other", from < 8, true)
+    _check("after eight the first comes again", Watch.of_the_day("1693-01-05"), row[0])
+    for bad in ["", "soon", "1692-12", "1692-xx-01"]:
+        _check("no day, the usual watch: %s" % bad, Watch.of_the_day(bad), "short")
     _done()
 
 
