@@ -191,6 +191,7 @@ func TestHandlePCMe_Admin(t *testing.T) {
 // The way into a game in test (LLM-1699): only for a player to whom the setting opens it. For
 // anybody else the word is not even in the answer, an operator too.
 func TestHandlePCMe_TestGames(t *testing.T) {
+	testNightWatch(t)
 	for _, tc := range []struct {
 		value          string
 		want, operator bool

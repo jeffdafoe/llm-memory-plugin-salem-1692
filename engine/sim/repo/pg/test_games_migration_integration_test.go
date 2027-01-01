@@ -12,6 +12,9 @@ import (
 // TestTestGamesMigration_Integration runs LLM-1699 on each state the old row can be in: the
 // same players may open the night watch afterwards, and the engine takes the new value.
 func TestTestGamesMigration_Integration(t *testing.T) {
+	old := sim.GamesInTest
+	sim.GamesInTest = []string{"night-watch"}
+	t.Cleanup(func() { sim.GamesInTest = old })
 	f := newFixture(t)
 	ctx := context.Background()
 	dir, err := findMigrationsDir()

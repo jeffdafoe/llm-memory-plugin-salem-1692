@@ -3463,6 +3463,9 @@ func _place_object(data: Dictionary) -> void:
     container.set_meta("has_interior", bool(data.get("has_interior", false)))
     # A thing to look at closely (LLM-1563, LookSpots). Sent only when true.
     container.set_meta("look", bool(data.get("look", false)))
+    # The night watch begins here (LLM-1623). Not on a phone: a cell of that game is too
+    # small for a finger, so there a press only walks to it.
+    container.set_meta("night_watch", LookSpots.is_watch_asset(asset) and not OrientationGuard.is_phone())
     # What a road sign says (LLM-1628). Sent only for a signpost that leads to
     # another village; kept current by object_sign_changed.
     container.set_meta("sign", data.get("sign", null))

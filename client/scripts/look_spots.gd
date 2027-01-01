@@ -2,7 +2,8 @@ class_name LookSpots
 ## Where a player presses, and stands, to look closely at a thing (LLM-1563). A
 ## placed object can be looked at when the engine says so (`look` in the object
 ## list), and a road sign, to read it (LLM-1628). The window is look_panel.gd;
-## main.gd joins the two.
+## main.gd joins the two. The corn, its crib and the watch hut are pressed in the same way,
+## to keep watch (LLM-1623, watch_request.gd).
 ##
 ## Nothing shows that a thing can be looked at, neither a mark on the map nor the
 ## pointer over it: a player finds it out of curiosity. (A road sign shows its name,
@@ -26,13 +27,27 @@ static var _solid: Dictionary = {}
 
 
 static func can_look(node: Node2D) -> bool:
-    return bool(node.get_meta("look", false)) or is_sign(node)
+    return bool(node.get_meta("look", false)) or is_sign(node) or is_watch(node)
 
 
 ## A signpost that leads to another village. What it says is in its `sign`, which an
 ## ordinary object does not have.
 static func is_sign(node: Node2D) -> bool:
     return node.has_meta("sign") and node.get_meta("sign") is Dictionary
+
+
+## A thing at which the night watch begins (world.gd, _place_object).
+static func is_watch(node: Node2D) -> bool:
+    return bool(node.get_meta("night_watch", false))
+
+
+## Whether an asset is such a thing: the catalog says so, by a tag on its states.
+static func is_watch_asset(asset: Dictionary) -> bool:
+    for state in asset.get("states", []):
+        var tags = state.get("tags", [])
+        if tags is Array and tags.has("night-watch"):
+            return true
+    return false
 
 
 ## Whether the character stands near enough to read it.

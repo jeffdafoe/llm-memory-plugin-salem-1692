@@ -18,7 +18,7 @@ const COLOR_REPAIR = Color(0.93, 0.66, 0.45, 1.0)
 ## Scenery that says what it is, by its asset's category (LLM-1556). For players
 ## only: such a thing has no display_name, since a named thing is a place to the
 ## villagers, and one of them who stands near it would count as being there.
-const SCENERY_LABELS := {"survey": "Survey stake"}
+const SCENERY_LABELS := {"survey": "Survey stake", "watch-huts": "Watch hut"}
 
 var _tooltip_panel: PanelContainer = null
 var _name_label: Label = null

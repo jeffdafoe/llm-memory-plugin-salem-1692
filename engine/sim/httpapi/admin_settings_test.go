@@ -12,8 +12,17 @@ import (
 
 const settingsRoute = "/api/village/admin/settings"
 
+// testNightWatch puts one game in test for the length of a test.
+func testNightWatch(t *testing.T) {
+	t.Helper()
+	old := sim.GamesInTest
+	sim.GamesInTest = []string{"night-watch"}
+	t.Cleanup(func() { sim.GamesInTest = old })
+}
+
 // An admin reads the window and changes a setting. Nobody else can (LLM-1666).
 func TestSettingsWindow(t *testing.T) {
+	testNightWatch(t)
 	w := seededWorld(t)
 	seedAdmin(t, w, "pc-tester", "tester")
 	inWorld(t, w, func(w *sim.World) { w.Settings.TestGames = "night-watch:tester" }) // else one is left out
@@ -134,6 +143,7 @@ func TestSettingsWindowTellsOpenGames(t *testing.T) {
 
 // An admin who may not open every game in test does not read of one in the window: no key, no name.
 func TestSettingsWindowIsSilentAboutTestGames(t *testing.T) {
+	testNightWatch(t)
 	w := seededWorld(t)
 	seedAdmin(t, w, "pc-tester", "tester")
 	h := NewServer(w, okAuth{}).Handler()

@@ -12,6 +12,9 @@ import (
 // TestTrayNoTestMigration_Integration (LLM-1702d): the tray's entries leave the setting, the others
 // stay, and the engine takes what is left; the down opens the tray to everybody again.
 func TestTrayNoTestMigration_Integration(t *testing.T) {
+	old := sim.GamesInTest
+	sim.GamesInTest = []string{"night-watch"}
+	t.Cleanup(func() { sim.GamesInTest = old })
 	f := newFixture(t)
 	ctx := context.Background()
 	dir, err := findMigrationsDir()

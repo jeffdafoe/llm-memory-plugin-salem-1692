@@ -19,6 +19,7 @@ const VillageMapPanelScript = preload("res://scripts/village_map_panel.gd")
 const InventoryPanelScript = preload("res://scripts/inventory_panel.gd")
 const RepairPanelScript = preload("res://scripts/repair_panel.gd")
 const NightWatchPanelScript = preload("res://scripts/night_watch_panel.gd")
+const WatchRequestScript = preload("res://scripts/watch_request.gd")
 const SubgameWindowScript = preload("res://scripts/subgame_window.gd")
 const TrayPanelScript = preload("res://scripts/tray_panel.gd")
 const DoorPanelScript = preload("res://scripts/door_panel.gd")
@@ -70,9 +71,11 @@ var inventory_panel_layer: CanvasLayer = null
 ## The town's repair work for the player (LLM-690): offer dialog + mini-game.
 ## See client/scripts/repair_panel.gd.
 var repair_panel_layer: CanvasLayer = null
-## The maze game (LLM-1622). See client/scripts/night_watch_panel.gd. The menu opens it, for
-## a player whom the engine names in /pc/me (_on_pc_me_completed).
+## The maze game (LLM-1622). See client/scripts/night_watch_panel.gd. It begins at
+## the corn in the village (_ask_to_watch).
 var night_watch_layer: CanvasLayer = null
+## Asks the player at the corn to keep watch, and then opens it (LLM-1623).
+var watch_request_layer: CanvasLayer = null
 var subgame_window: CanvasLayer = null
 ## The chymist's tray (LLM-1702), a puzzle. See client/scripts/tray_panel.gd.
 var tray_layer: CanvasLayer = null
@@ -843,7 +846,14 @@ func _build_ui() -> void:
     add_child(subgame_window)
     subgame_window.opened.connect(func(): _set_modal_blocker("subgame", true))
     subgame_window.closed.connect(func(): _set_modal_blocker("subgame", false))
-    top_bar.menu.night_watch_pressed.connect(func(): subgame_window.bring("night-watch", "The Night Watch", night_watch_layer.open))
+
+    watch_request_layer = CanvasLayer.new()
+    watch_request_layer.name = "WatchRequestLayer"
+    watch_request_layer.set_script(WatchRequestScript)
+    add_child(watch_request_layer)
+    watch_request_layer.opened.connect(func(): _set_modal_blocker("watch_request", true))
+    watch_request_layer.closed.connect(func(): _set_modal_blocker("watch_request", false))
+    watch_request_layer.accepted.connect(func(): subgame_window.bring("night-watch", "The Night Watch", night_watch_layer.open))
 
     tray_layer = CanvasLayer.new()
     tray_layer.name = "TrayLayer"
@@ -1322,7 +1332,6 @@ func _show_login_screen(message: String) -> void:
     if top_bar != null:
         top_bar.menu.set_admin(false)
         top_bar.menu.set_settings_visible(false)
-        top_bar.menu.set_night_watch_visible(false)
         top_bar.visible = false
     if editor_panel != null:
         editor_panel.visible = false
@@ -1600,16 +1609,11 @@ func _on_pc_me_completed(result: int, code: int, _headers: PackedStringArray, bo
     _pc_sprite = sprite if sprite is Dictionary else {}
     if top_bar != null:
         top_bar.menu.set_clothes_visible(_pc_exists)
-        top_bar.menu.set_night_watch_visible(may_play_night_watch(data))
     if str(data.get("sprite_id", "")) != "":
         # PC already has a sprite — nothing to bootstrap. The shirt icon
         # reopens the creator.
         return
     _open_character_creator()
-
-## A game in test: the engine names those that this player may open, and no others.
-static func may_play_night_watch(pc_me: Dictionary) -> bool:
-    return "night-watch" in pc_me.get("test_games", []) and NightWatchPanelScript.playable()
 
 ## Open the character creator (LLM-691) — on first login (no PC, or a PC
 ## with no sprite yet) and from the menu's Your clothes.
@@ -2220,12 +2224,25 @@ func _look_meant(screen_pos: Vector2) -> String:
         return ""
     return id
 
-## The thing that was pressed, seen from near: a road sign or something with a look.
+## The thing that was pressed, seen from near: the corn to watch, a road sign or something
+## with a look.
 func _look_at(id: String) -> void:
+    if LookSpots.is_watch(world.placed_objects[id]):
+        _ask_to_watch(id)
+        return
     if world.sign_words(id) != "":
         _read_sign(id)
     else:
         _open_look(id)
+
+## Ask the player to keep watch over this corn (LLM-1623). As for a look, nothing opens over
+## another window.
+func _ask_to_watch(id: String) -> void:
+    if camera != null and camera.modal_open:
+        return
+    var owner := str(world.placed_objects[id].get_meta("owner", ""))
+    watch_request_layer.open(str(world.actor_names.get(owner, "")),
+        night_watch_layer != null and night_watch_layer.is_waiting())
 
 ## Read a road sign (LLM-1628): its words are in the object list already. As for a
 ## look, nothing opens over another window.

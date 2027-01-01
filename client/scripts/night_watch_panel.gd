@@ -164,6 +164,11 @@ func watch() -> Watch:
     return stage.watch
 
 
+## Whether the player left a watch that has begun and can go on with it.
+func is_waiting() -> bool:
+    return not _open and watch() != null and watch().state == Watch.State.ON and watch().wave > 0
+
+
 ## Not on a phone (Jeff, 2026-12-29): a cell there is too small for a finger. Whoever makes
 ## a way in can ask, and leave it out.
 static func playable() -> bool:
