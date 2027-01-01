@@ -172,6 +172,10 @@ func _occupation_shown(row: Dictionary) -> String:
     var api: Node = load("res://scripts/village_api.gd").new()
     _world._render_npc(api.normalize_agent(full))
     api.free()
+    return _occupation_line()
+
+
+func _occupation_line() -> String:
     _tip._show_panel_for(_world.placed_npcs["v"], Vector2.ZERO)
     return _tip._role_label.text if _tip._role_label.visible else ""
 
@@ -186,6 +190,12 @@ func _test_occupation_under_the_name() -> void:
     _check("no role: two that are none, then one that is",
         _occupation_shown({"attributes": ["businessowner", "forage_range", "merchant"]}), "Merchant")
     _check("an attribute of two words", _occupation_shown({"attributes": ["town_crier"]}), "Town crier")
+    _occupation_shown({"attributes": ["businessowner", "merchant"]})
+    _world.apply_npc_attributes_changed({"id": "v", "attributes": ["businessowner"]})
+    _check("no role, the occupation taken away: no line", _occupation_line(), "")
+    _occupation_shown({"role": "wright", "attributes": ["worker"]})
+    _world.apply_npc_attributes_changed({"id": "v", "attributes": ["fiddler", "worker"]})
+    _check("a new attribute leaves the role as it is", _occupation_line(), "Wright")
     _check("no role and no occupation: no line", _occupation_shown({"attributes": ["fiddler"]}), "")
     _check("nothing at all: no line", _occupation_shown({}), "")
     _check("a player: no line", _occupation_shown({"llm_memory_agent": "", "role": "wright"}), "")
