@@ -75,15 +75,17 @@ func carrierOfLoad(o *Order) string {
 }
 
 // RestockDue reports whether a keeper is to buy more of a good of his restock lines: have is
-// what he owns of a good, and coming what is paid for and still to be brought of this one.
+// what he owns of a good, making what he has a batch of in the works, and coming what is paid
+// for and still to be brought of this one.
 // The wake and every line that speaks of buying ask this one.
 //
 // A keg is the exception to the two batches that a maker keeps of everything else
 // (ReorderFloors): one fills twenty mugs, so he orders the next when he has none and the mugs
-// of the last one run low.
-func RestockDue(policy *RestockPolicy, e RestockEntry, have func(ItemKind) int, coming, pct, floor int) bool {
+// of the last one run low. The keg that he is tapping is spent from the start of the batch and
+// its mugs are not there before the end of it: until then he waits for those.
+func RestockDue(policy *RestockPolicy, e RestockEntry, have func(ItemKind) int, making ItemKind, coming, pct, floor int) bool {
 	if e.Item == CiderKeg && policy.Produces(CiderItemKind) {
-		return pct > 0 && have(CiderKeg)+coming <= 0 && have(CiderItemKind) <= KegsRunLow
+		return pct > 0 && making != CiderItemKind && have(CiderKeg)+coming <= 0 && have(CiderItemKind) <= KegsRunLow
 	}
 	return RestockReorderThresholdMet(have(e.Item)+coming, e.Cap(), pct, floor)
 }

@@ -95,15 +95,17 @@ func TestKegIsDueWhenTheMugsRunLow(t *testing.T) {
 	for _, tc := range []struct {
 		kegs, mugs, coming, pct int
 		want                    bool
-	}{{0, 0, 0, 25, true}, {0, KegsRunLow, 0, 25, true}, {0, KegsRunLow + 1, 0, 25, false}, {1, 0, 0, 25, false}, {0, 0, 1, 25, false}, {0, 0, 0, 0, false}} {
+		making                  ItemKind
+	}{{0, 0, 0, 25, true, ""}, {0, KegsRunLow, 0, 25, true, ""}, {0, KegsRunLow + 1, 0, 25, false, ""}, {1, 0, 0, 25, false, ""}, {0, 0, 1, 25, false, ""}, {0, 0, 0, 0, false, ""},
+		{0, 4, 0, 25, false, CiderItemKind}, {0, 4, 0, 25, true, "stew"}} {
 		have := GoodsOf(map[ItemKind]int{CiderKeg: tc.kegs, CiderItemKind: tc.mugs})
-		if got := RestockDue(tapsKegs(), keg, have.Count, tc.coming, tc.pct, 2); got != tc.want {
+		if got := RestockDue(tapsKegs(), keg, have.Count, tc.making, tc.coming, tc.pct, 2); got != tc.want {
 			t.Errorf("%+v: due %v", tc, got)
 		}
 	}
 	// Everything else goes by the two batches as before.
 	have := GoodsOf(map[ItemKind]int{"flour": 3})
-	if !RestockDue(tapsKegs(), RestockEntry{Item: "flour", Max: 12}, have.Count, 0, 25, 4) || RestockDue(tapsKegs(), RestockEntry{Item: "flour", Max: 12}, have.Count, 1, 25, 4) {
+	if !RestockDue(tapsKegs(), RestockEntry{Item: "flour", Max: 12}, have.Count, "", 0, 25, 4) || RestockDue(tapsKegs(), RestockEntry{Item: "flour", Max: 12}, have.Count, "", 1, 25, 4) {
 		t.Error("flour no longer goes by its floor")
 	}
 }
@@ -283,5 +285,35 @@ func TestPackhorseRound_TakenUpAgain(t *testing.T) {
 	liveOn(t, w, now.Add(packhorseRests), 8*time.Minute, nil)
 	if old.State != OrderStateDelivered {
 		t.Errorf("the next round leaves the old one %s", old.State)
+	}
+}
+
+// The wake over one keg: due, not while it is tapped, not with its mugs on the shelf, and due
+// again when they run low.
+func TestKegWakeOverABatch(t *testing.T) {
+	w := ciderStreet(t)
+	w.Recipes[CiderKeg] = &ItemRecipe{OutputItem: CiderKeg, OutputQty: 1, RateQty: 1, RatePerHours: 4}
+	john := w.Actors["john"]
+	john.Goods = GoodsOf(map[ItemKind]int{CiderItemKind: 4})
+	due := func() bool {
+		t.Helper()
+		w.republish()
+		e, _, ok := firstActionableLowEntry(john, w, 25, tenOClock, false)
+		return ok && e.Item == CiderKeg
+	}
+	if !due() {
+		t.Fatal("with four mugs and no keg none is due")
+	}
+	john.ProductionActivity = &ProductionActivity{Item: CiderItemKind, BatchQty: 20, RemainingSeconds: 1800, TotalSeconds: 1800}
+	if due() {
+		t.Error("a keg is due while one is tapped")
+	}
+	landProductionCycle(w, john.ID, john, john.ProductionActivity, tenOClock)
+	if n := john.Goods.Count(CiderItemKind); n != 24 || john.ProductionActivity != nil || due() {
+		t.Errorf("after the batch: %d mugs, still at it %v, due %v", n, john.ProductionActivity != nil, due())
+	}
+	john.Goods.Set(CiderItemKind, KegsRunLow)
+	if !due() {
+		t.Error("with eight mugs left none is due")
 	}
 }

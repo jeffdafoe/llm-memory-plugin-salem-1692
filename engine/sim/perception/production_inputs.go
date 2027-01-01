@@ -252,7 +252,7 @@ func buildProductionInputs(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *s
 			if sim.AlwaysBrought(in.Item) {
 				coming = sim.LoadsOfSnapshot(snap).OnOrder(actorID, in.Item)
 			}
-			if !sim.RestockDue(actorSnap.RestockPolicy, sim.RestockEntry{Item: in.Item, Max: cap}, actorSnap.Owned().Count, coming, pct, floors[in.Item]) {
+			if !sim.RestockDue(actorSnap.RestockPolicy, sim.RestockEntry{Item: in.Item, Max: cap}, actorSnap.Owned().Count, actorSnap.ProductionItem, coming, pct, floors[in.Item]) {
 				continue // not low yet — the same batch-floored gate Restocking uses
 			}
 			if !itemHasActionableBuyPath(snap, actorID, actorSnap, in.Item) {
