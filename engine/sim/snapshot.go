@@ -525,6 +525,9 @@ type Snapshot struct {
 	// TestGames mirrors WorldSettings.TestGames for the lock-free pc/me read (LLM-1699).
 	TestGames string
 
+	// WatchHuts is who is up in each watch hut (LLM-1623), nil when nobody is in any.
+	WatchHuts map[VillageObjectID]ActorID
+
 	// SnowTier is the tier the snow cover shows at publish (snow.go, LLM-850),
 	// resolved here because the thresholds are settings the lock-free /world
 	// read cannot reach.

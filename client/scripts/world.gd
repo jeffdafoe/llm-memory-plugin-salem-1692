@@ -63,6 +63,7 @@ const LightRamps = preload("res://scripts/light_ramps.gd")
 const StallLamp = preload("res://scripts/stall_lamp.gd")
 const ForgeFire = preload("res://scripts/forge_fire.gd")
 const OuthouseDoor = preload("res://scripts/outhouse_door.gd")
+const WatchHut = preload("res://scripts/watch_hut.gd")
 const ChimneySmoke = preload("res://scripts/chimney_smoke.gd")
 const FurnaceWork = preload("res://scripts/furnace_work.gd")
 const CiderWork = preload("res://scripts/cider_work.gd")
@@ -487,6 +488,7 @@ var building_doors := BuildingDoors.new(self)
 ## How bright each placed light is: up with the dusk, down with the dawn (LLM-1350).
 var light_ramps := LightRamps.new(self)
 var outhouse_door := OuthouseDoor.new(self)
+var watch_hut := WatchHut.new(self)
 ## Fish schools whose fish swim round their water (LLM-1269).
 var roaming_fish := RoamingFish.new(self)
 var _npc_sheets: Dictionary = {}    # sheet_path -> Texture2D (an ImageTexture downloaded, or a packed CompressedTexture2D)
@@ -1189,6 +1191,10 @@ func apply_outhouse_used(data: Dictionary) -> void:
         if who != null and is_instance_valid(who):
             who.remove_meta("outhouse_until_ms")
             who.visible = _compute_npc_visible(bool(who.get_meta("inside", false)), str(who.get_meta("inside_structure_id", ""))))
+
+## A player climbed up into a watch hut, climbed down or fell out (LLM-1623).
+func apply_watch_hut_changed(data: Dictionary) -> void:
+    watch_hut.apply(str(data.get("object_id", "")), str(data.get("actor_id", "")), str(data.get("move", "")))
 
 ## One fart, then the next after a pause, while there is still room before
 ## farts_end (seconds on the ticks clock) for the shortest one, and while the
@@ -2054,6 +2060,10 @@ func _on_work_frame(container: Node2D, sprite: AnimatedSprite2D) -> void:
 
 ## A puff of dust off a tent as it stands up from its bundle (LLM-798).
 func camp_tent_raised(node: Node2D) -> void:
+    puff_of_dust(node)
+
+## Dust to both sides of a thing that lands or stands up.
+func puff_of_dust(node: Node2D) -> void:
     if not is_instance_valid(node):
         return
     for side in [Vector2.LEFT, Vector2.RIGHT]:
@@ -2359,6 +2369,7 @@ func _process(delta: float) -> void:
         seen_ground.tick(delta) # after the walks
         _ask_seen_ground_when_back()
     outhouse_door.tick(delta)
+    watch_hut.tick()
     roaming_fish.tick(delta)
 
 ## Test seam (LLM-640): when >= 0, _tick_npc_walk reads this instead of the
@@ -3463,9 +3474,6 @@ func _place_object(data: Dictionary) -> void:
     container.set_meta("has_interior", bool(data.get("has_interior", false)))
     # A thing to look at closely (LLM-1563, LookSpots). Sent only when true.
     container.set_meta("look", bool(data.get("look", false)))
-    # The night watch begins here (LLM-1623). Not on a phone: a cell of that game is too
-    # small for a finger, so there a press only walks to it.
-    container.set_meta("night_watch", LookSpots.is_watch_asset(asset) and not OrientationGuard.is_phone())
     # What a road sign says (LLM-1628). Sent only for a signpost that leads to
     # another village; kept current by object_sign_changed.
     container.set_meta("sign", data.get("sign", null))
@@ -3535,6 +3543,8 @@ func _place_object(data: Dictionary) -> void:
             _refresh_closed_roads()
 
     placed_objects[obj_id] = container
+    if LookSpots.is_watch_hut(container):
+        watch_hut.meet(str(obj_id), str(data.get("watched_by", "")))
     if seen_ground != null and container.get_meta("has_interior"):
         seen_ground.buildings_changed()
     # An unread door note (LLM-19) pins a paper to the door; live changes ride

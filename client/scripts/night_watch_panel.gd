@@ -78,6 +78,9 @@ const NO_LINE := Color(0.90, 0.30, 0.20, 0.9)
 
 signal opened()
 signal closed()
+## The watch is over, and the player asks for another.
+signal ended()
+signal again()
 
 ## Its village_season and snowy_ground() are those of the watch. Set by main.gd.
 var world: Node2D = null
@@ -655,6 +658,12 @@ func _on_over(won: bool) -> void:
     end_text.text = "\n".join(lines)
     _show_end(true)
     _sync()
+    ended.emit()
+
+
+func _on_again() -> void:
+    new_watch()
+    again.emit()
 
 
 func _show_end(on: bool) -> void:
@@ -980,7 +989,7 @@ func _build_end() -> void:
     row.alignment = BoxContainer.ALIGNMENT_CENTER
     row.add_theme_constant_override("separation", 12)
     column.add_child(row)
-    end_again = _button("Play again", new_watch, row)
+    end_again = _button("Play again", _on_again, row)
     PeriodTheme.make_primary(end_again)
     end_close = _button("Close", close, row)
     for b: Button in [end_again, end_close]:

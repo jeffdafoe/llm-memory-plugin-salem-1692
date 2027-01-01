@@ -1664,6 +1664,9 @@ type World struct {
 	// outhouseVisits holds each outhouse a player is in (LLM-806, outhouse.go).
 	// Transient and lazy-allocated; a restart loses at most one stay.
 	outhouseVisits map[VillageObjectID]outhouseVisit
+	// watchHutStays holds each watch hut a player is up in (LLM-1623, watch_hut.go).
+	// Transient and lazy-allocated.
+	watchHutStays map[VillageObjectID]watchHutStay
 	// outhouseReliefAt is when each player last had an outhouse ease their
 	// tiredness (LLM-811). Transient and lazy-allocated.
 	outhouseReliefAt map[ActorID]time.Time
@@ -3126,6 +3129,7 @@ func (w *World) buildPublishedSnapshot() *Snapshot {
 		ZoomMinRegular:                w.Settings.ZoomMinRegular,
 		NightColor:                    w.Settings.NightColor,
 		TestGames:                     w.Settings.TestGames,
+		WatchHuts:                     watchHutHolders(w, now),
 		SnowTier:                      SnowTierNow(w),
 		Music:                         w.music,
 
