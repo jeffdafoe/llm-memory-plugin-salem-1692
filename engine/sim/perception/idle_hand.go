@@ -143,24 +143,24 @@ func buildIdleHand(snap *sim.Snapshot, actorID sim.ActorID, actorSnap *sim.Actor
 	if snap == nil || actorSnap == nil || snap.Recipes == nil {
 		return nil
 	}
-	if !snap.IsMaker(actorSnap) {
-		makerID := makerBeside(snap, actorID)
-		if makerID == "" {
-			return nil // a hand's worth to them is not output
-		}
-		// A hand mends only his employer's own stall, so the maker's is no work for him.
-		view := buildMakersIdleHand(snap, makerID, snap.Actors[makerID])
-		if view != nil {
-			view.Maker = employerLabelFor(snap, actorSnap, makerID)
-		}
-		return view
-	}
 	// Not while the mend is the wright's paid work (LLM-1092): a hand may not
 	// do it then, so there is no stall for him to mend.
 	if stall := sim.OwnedWearableStall(snap.VillageObjects, actorID); stall != nil &&
 		sim.StallRepairable(stall, snap.StallWearRepairThreshold, snap.StallWearDegradeThreshold) &&
 		!repairIsWrightsWork(snap, stall) {
 		return nil // a hand has a stall to mend
+	}
+	if !snap.IsMaker(actorSnap) {
+		makerID := makerBeside(snap, actorID)
+		if makerID == "" {
+			return nil // a hand's worth to them is not output
+		}
+		// The maker's worn stall is no work for him: a hand mends only his employer's.
+		view := buildMakersIdleHand(snap, makerID, snap.Actors[makerID])
+		if view != nil {
+			view.Maker = employerLabelFor(snap, actorSnap, makerID)
+		}
+		return view
 	}
 	return buildMakersIdleHand(snap, actorID, actorSnap)
 }

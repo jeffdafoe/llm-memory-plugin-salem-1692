@@ -222,6 +222,17 @@ func TestIdleHand_HandsOfAColleague(t *testing.T) {
 		t.Errorf("the father's work clock counts %d hands, want 1", len(c.hands))
 	}
 
+	// A worn stall of the son's own is work for his hand; his father's is not.
+	for owner, want := range map[sim.ActorID]bool{woodcutterID: false, sawyerID: true} {
+		worn := garrickHireSnapshot(17, 39)
+		worn.StallWearRepairThreshold, worn.StallWearDegradeThreshold = 60, 90
+		worn.VillageObjects["booth"] = &sim.VillageObject{ID: "booth", OwnerActorID: owner, Tags: []string{sim.TagBusiness}, Wear: 70}
+		worn.VillageObjects[sim.VillageObjectID(sawmillID)].OwnerActorID = ""
+		if got := read(worn, woodcutterID) != ""; got != want {
+			t.Errorf("the worn stall is %s's: the son reads the line %v, want %v", owner, got, want)
+		}
+	}
+
 	// Somebody who works elsewhere, or beside two who make goods, reads nothing.
 	away := garrickHireSnapshot(17, 39)
 	away.Actors[woodcutterID].WorkStructureID = "elsewhere"
