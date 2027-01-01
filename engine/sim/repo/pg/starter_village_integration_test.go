@@ -19,6 +19,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim"
+	"github.com/jeffdafoe/llm-memory-plugin-salem-1692/engine/sim/pgtest"
 )
 
 // readMigrationsFile is a file of the repository's migrations directory.
@@ -155,7 +156,7 @@ func makeDatabase(ctx context.Context, name, template string, fill func(*pgxpool
 		return err
 	}
 	defer admin.Close()
-	if _, err := admin.Exec(ctx, "CREATE DATABASE "+quoteIdent(name)+" TEMPLATE "+quoteIdent(template)); err != nil {
+	if _, err := admin.Exec(ctx, "CREATE DATABASE "+quoteIdent(name)+" TEMPLATE "+quoteIdent(template)+pgtest.CopyFiles); err != nil {
 		return err
 	}
 	pool, err := pgxpool.New(ctx, dsnForDB(name))

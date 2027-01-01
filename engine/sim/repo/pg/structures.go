@@ -194,6 +194,7 @@ func (r *StructuresRepo) loadAllRooms(ctx context.Context, structures map[sim.St
 // Empty structures map: both gens still bump, no UPSERTs run, both
 // DELETEs sweep their tables.
 func (r *StructuresRepo) SaveSnapshot(ctx context.Context, tx sim.Tx, structures map[sim.StructureID]*sim.Structure) error {
+	var writes rowWrites
 	if tx == nil {
 		return fmt.Errorf("pg structures SaveSnapshot: nil tx")
 	}
@@ -272,15 +273,18 @@ func (r *StructuresRepo) SaveSnapshot(ctx context.Context, tx sim.Tx, structures
 
 	// Step 2: upsert each structure.
 	for _, s := range structures {
-		if _, err := tx.Exec(ctx, upsertSQLS,
+		writes.add(func(err error) error {
+			return fmt.Errorf("pg structures SaveSnapshot: upsert structure id=%s: %w", s.ID, err)
+		}, upsertSQLS,
 			string(s.ID),   // $1 id
 			s.DisplayName,  // $2 display_name
 			s.Tags,         // $3 tags (TEXT[])
 			s.LeadsToRealm, // $4 leads_to_realm
 			structGen,      // $5 snapshot_gen
-		); err != nil {
-			return fmt.Errorf("pg structures SaveSnapshot: upsert structure id=%s: %w", s.ID, err)
-		}
+		)
+	}
+	if err := writes.send(ctx, tx); err != nil {
+		return err
 	}
 
 	// Step 3: prune absent parents. FK CASCADE drops their rooms (and
@@ -299,16 +303,19 @@ func (r *StructuresRepo) SaveSnapshot(ctx context.Context, tx sim.Tx, structures
 	// happened in the pre-pass.)
 	for _, s := range structures {
 		for _, room := range s.Rooms {
-			if _, err := tx.Exec(ctx, upsertSQLSR,
+			writes.add(func(err error) error {
+				return fmt.Errorf("pg structures SaveSnapshot: upsert room id=%d structure=%s: %w", room.ID, room.StructureID, err)
+			}, upsertSQLSR,
 				int64(room.ID),           // $1 id
 				string(room.StructureID), // $2 structure_id
 				string(room.Kind),        // $3 kind
 				room.Name,                // $4 name
 				roomGen,                  // $5 snapshot_gen
-			); err != nil {
-				return fmt.Errorf("pg structures SaveSnapshot: upsert room id=%d structure=%s: %w", room.ID, room.StructureID, err)
-			}
+			)
 		}
+	}
+	if err := writes.send(ctx, tx); err != nil {
+		return err
 	}
 
 	// Step 6: prune absent room rows.

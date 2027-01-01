@@ -5,9 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
-	"log"
-	"os"
 	"regexp"
 	"slices"
 	"strings"
@@ -37,13 +34,8 @@ func TestAGuestsVisit(t *testing.T) {
 	if testing.Short() {
 		t.Skip("needs PostgreSQL")
 	}
+	t.Parallel()
 	dsn := newBeverly(t)
-	old := log.Writer()
-	log.SetOutput(io.Discard)
-	if os.Getenv("VISIT_LOG") != "" {
-		log.SetOutput(old)
-	}
-	defer log.SetOutput(old)
 
 	synctest.Test(t, func(t *testing.T) {
 		loc, err := time.LoadLocation(sim.DefaultTimezone)

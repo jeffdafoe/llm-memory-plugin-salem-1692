@@ -331,7 +331,7 @@ func twoDatabases(t *testing.T) (salem, beverly string) {
 	beverly = beverlyDSN[strings.LastIndex(beverlyDSN, "/")+1:]
 	beverly, _, _ = strings.Cut(beverly, "?")
 	salem = beverly + "_salem"
-	pgtest.Exec(t, pgtest.Address(t, "postgres"), "CREATE DATABASE "+salem+" TEMPLATE "+beverly)
+	pgtest.Exec(t, pgtest.Address(t, "postgres"), "CREATE DATABASE "+salem+" TEMPLATE "+beverly+pgtest.CopyFiles)
 	t.Cleanup(func() {
 		pgtest.Exec(t, pgtest.Address(t, "postgres"), "DROP DATABASE "+salem+" WITH (FORCE)")
 	})

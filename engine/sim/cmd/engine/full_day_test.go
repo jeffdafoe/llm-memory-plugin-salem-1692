@@ -4,8 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
-	"log"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -45,15 +43,13 @@ func TestDayNamesTheVillage(t *testing.T) {
 	if testing.Short() {
 		t.Skip("needs PostgreSQL")
 	}
+	t.Parallel()
 	// A Tuesday, from before anybody is up or from just before the first traveler.
 	hour, minute, length := 14, 58, 15*time.Minute
 	if os.Getenv("FULL_DAY") != "" {
 		hour, minute, length = 4, 0, 24*time.Hour
 	}
 	dsn := newBeverly(t)
-	old := log.Writer()
-	log.SetOutput(io.Discard) // the engine says a lot in a day
-	defer log.SetOutput(old)
 
 	c := &promptReader{kinds: map[string]int{}, spoken: map[string]int{}}
 	synctest.Test(t, func(t *testing.T) {

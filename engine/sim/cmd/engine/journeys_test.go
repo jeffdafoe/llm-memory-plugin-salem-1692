@@ -179,7 +179,7 @@ func (j *journeyTest) copyOf(db string) string {
 	j.t.Helper()
 	copied := fmt.Sprintf("%.20s_copy%d", db, journeyCopies.Add(1))
 	admin := pgtest.Address(j.t, "postgres")
-	pgtest.Exec(j.t, admin, "CREATE DATABASE "+copied+" TEMPLATE "+db)
+	pgtest.Exec(j.t, admin, "CREATE DATABASE "+copied+" TEMPLATE "+db+pgtest.CopyFiles)
 	j.t.Cleanup(func() { pgtest.Exec(j.t, admin, "DROP DATABASE IF EXISTS "+copied+" WITH (FORCE)") })
 	return copied
 }

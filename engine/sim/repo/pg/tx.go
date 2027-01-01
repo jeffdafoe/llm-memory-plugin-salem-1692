@@ -2,6 +2,8 @@ package pg
 
 import (
 	"context"
+	"errors"
+	"fmt"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -66,3 +68,60 @@ type rowAdapter struct {
 }
 
 func (a rowAdapter) Scan(dest ...any) error { return a.row.Scan(dest...) }
+
+// rowWrites collects the writes of a loop, one row each, and sends them together. With one
+// Exec for each row, a save waited for the database hundreds of times: that was most of the
+// time of a save (LLM-1700).
+//
+// The database still runs them one after another in the order of add, in the transaction of the
+// save, and stops at the first one that fails.
+type rowWrites struct {
+	rows []rowWrite
+}
+
+type rowWrite struct {
+	sql  string
+	args []any
+	// failed says in an error which row it was.
+	failed func(error) error
+}
+
+func (w *rowWrites) add(failed func(error) error, sql string, args ...any) {
+	w.rows = append(w.rows, rowWrite{sql: sql, args: args, failed: failed})
+}
+
+// send writes what was added since the last send. It returns when the database has done all of
+// it, so what comes after it in the save sees these rows.
+func (w *rowWrites) send(ctx context.Context, tx sim.Tx) error {
+	rows := w.rows
+	w.rows = nil
+	if len(rows) == 0 {
+		return nil
+	}
+	a, ok := tx.(*txAdapter)
+	if !ok { // the stand-ins of the tests take one statement at a time
+		for _, row := range rows {
+			if _, err := tx.Exec(ctx, row.sql, row.args...); err != nil {
+				return row.failed(err)
+			}
+		}
+		return nil
+	}
+	var batch pgx.Batch
+	for _, row := range rows {
+		batch.Queue(row.sql, row.args...)
+	}
+	results := a.tx.SendBatch(ctx, &batch)
+	for _, row := range rows {
+		if _, err := results.Exec(); err != nil {
+			_ = results.Close() // it has the same error
+			// Before pgx sends anything, it prepares each statement and encodes all values. When
+			// that fails, for whichever row, it says so here too, with an error of this type.
+			if early := (pgx.ErrPreprocessingBatch{}); errors.As(err, &early) {
+				return fmt.Errorf("pg: %d writes sent together: %w", len(rows), err)
+			}
+			return row.failed(err)
+		}
+	}
+	return results.Close()
+}

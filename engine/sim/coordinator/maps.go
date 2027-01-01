@@ -173,9 +173,9 @@ func (s *Server) keepMaps(ctx context.Context) {
 func (s *Server) fetchMap(ctx context.Context, v *village) {
 	h := s.hub
 	h.mu.Lock()
-	l, name := v.link, v.Name
+	l, name, row := v.link, v.Name, v.Row // install writes them again at each refresh
 	h.mu.Unlock()
-	problem := s.askForMap(ctx, v, name)
+	problem := s.askForMap(ctx, v, row, name)
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	v.mapAsking, v.mapTried = false, h.diary.now()
@@ -197,8 +197,9 @@ func (s *Server) fetchMap(ctx context.Context, v *village) {
 // notKept is why there is no new map when the fault is ours.
 const notKept = "not_stored"
 
-// askForMap returns why there is no answer that could be stored, or "".
-func (s *Server) askForMap(ctx context.Context, v *village, name string) string {
+// askForMap returns why there is no answer that could be stored, or "". It does not hold the
+// hub's lock, so row and name come from the caller, who has read them under it.
+func (s *Server) askForMap(ctx context.Context, v *village, row int64, name string) string {
 	h := s.hub
 	store := func(what string, f func(context.Context) error) bool {
 		short, cancel := context.WithTimeout(ctx, h.limits.mapStore)
@@ -211,7 +212,7 @@ func (s *Server) askForMap(ctx context.Context, v *village, name string) string 
 	}
 	var have string
 	if !store("look for", func(ctx context.Context) (err error) {
-		have, err = s.store.mapVersion(ctx, v.Row)
+		have, err = s.store.mapVersion(ctx, row)
 		return err
 	}) {
 		return notKept
@@ -243,7 +244,7 @@ func (s *Server) askForMap(ctx context.Context, v *village, name string) string 
 		return why
 	}
 	m.AsOf = h.diary.now().UTC()
-	if !store("store", func(ctx context.Context) error { return s.store.storeMap(ctx, v.Row, by, m) }) {
+	if !store("store", func(ctx context.Context) error { return s.store.storeMap(ctx, row, by, m) }) {
 		return notKept
 	}
 	return ""
