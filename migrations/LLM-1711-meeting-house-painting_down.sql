@@ -19,6 +19,9 @@ BEGIN
      WHERE s.asset_id = house_art AND s.state = v.state;
     UPDATE asset_state_light l SET offset_x = -21, pair_offset_x = 60
       FROM asset_state s WHERE s.id = l.state_id AND s.asset_id = house_art AND s.state = 'lit';
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'LLM-1711 down: the lit Meeting House has no light (LLM-1303 makes it)';
+    END IF;
 END $$;
 
 COMMIT;

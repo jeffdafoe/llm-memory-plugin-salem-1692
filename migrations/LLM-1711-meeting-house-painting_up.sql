@@ -37,6 +37,9 @@ BEGIN
      WHERE s.asset_id = house_art AND s.state = v.state;
     UPDATE asset_state_light l SET offset_x = -27, pair_offset_x = 74
       FROM asset_state s WHERE s.id = l.state_id AND s.asset_id = house_art AND s.state = 'lit';
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'LLM-1711: the lit Meeting House has no light (LLM-1303 makes it)';
+    END IF;
 
     -- Room for the house, wherever one stands, and a free row before it.
     FOR thing IN
@@ -52,12 +55,13 @@ BEGIN
     END LOOP;
 
     -- An actor's saved tile counts from world (0, 0). Whoever is inside is saved on the
-    -- door's tile, which stays.
+    -- door's tile, which stays; whoever stands on it outside is in nobody's way.
     UPDATE actor a SET current_y = floor(t.y / 32) + 2
       FROM village_object t
      WHERE t.asset_id = house_art AND a.inside_structure_id IS NULL
        AND floor(a.current_x) BETWEEN floor(t.x / 32) - 6 AND floor(t.x / 32) + 6
-       AND floor(a.current_y) BETWEEN floor(t.y / 32) - 10 AND floor(t.y / 32) + 1;
+       AND floor(a.current_y) BETWEEN floor(t.y / 32) - 10 AND floor(t.y / 32) + 1
+       AND NOT (floor(a.current_x) = floor(t.x / 32) - 1 AND floor(a.current_y) = floor(t.y / 32) + 1);
 END $$;
 
 COMMIT;

@@ -31,7 +31,8 @@ func TestMeetingHousePaintingMigration_Integration(t *testing.T) {
 		VALUES ('`+house+`', 560, -1488, '`+art+`', 'Meeting House', 'open', 2, 2, 7, 'home')`,
 		`INSERT INTO structure (id, display_name, snapshot_gen) VALUES ('`+house+`', 'Meeting House', 9)`,
 		`INSERT INTO actor (id, display_name, llm_memory_agent, current_x, current_y) VALUES
-		   ('019d0000-0000-7000-8000-000000001711', 'Test East', 'test-east', 23, -50), ('019d0000-0000-7000-8000-000000001712', 'Test Behind', 'test-behind', 17, -58)`,
+		   ('019d0000-0000-7000-8000-000000001711', 'Test East', 'test-east', 23, -50), ('019d0000-0000-7000-8000-000000001712', 'Test Behind', 'test-behind', 17, -58),
+		   ('019d0000-0000-7000-8000-000000001715', 'Test North', 'test-north', 17, -57), ('019d0000-0000-7000-8000-000000001716', 'Test Doorstep', 'test-doorstep', 16, -46)`,
 		`INSERT INTO actor (id, display_name, llm_memory_agent, current_x, current_y, inside_structure_id) VALUES ('019d0000-0000-7000-8000-000000001713', 'Test Inside', 'test-inside', 16, -46, '`+house+`')`)
 
 	wants := func(when, sql, want string) {
@@ -53,13 +54,27 @@ func TestMeetingHousePaintingMigration_Integration(t *testing.T) {
 		wants(step.when+", the place", place, stands)
 	}
 
-	// East of the old wall: before the house now. Behind the belfry and inside: as they were.
-	wants("people", `SELECT string_agg(concat_ws(',', current_x, current_y), ' ' ORDER BY id) FROM actor WHERE id::text LIKE '019d0000-0000-7000-8000-00000000171%'`, "23,-45 17,-58 16,-46")
+	// East of the old wall and on the new north edge: before the house now. Behind the belfry,
+	// inside and on the doorstep: as they were.
+	wants("people", `SELECT string_agg(concat_ws(',', current_x, current_y), ' ' ORDER BY id) FROM actor WHERE id::text LIKE '019d0000-0000-7000-8000-00000000171%'`, "23,-45 17,-58 16,-46 17,-45 16,-46")
 
-	execAll(t, f, `INSERT INTO village_object (id, x, y, asset_id, display_name, snapshot_gen, placed_by)
-		SELECT '019d0000-0000-7000-8000-000000001714', 368, -1700, id, '', 7, 'home' FROM asset WHERE name = 'Woodpile (Saw)'`)
-	if _, err := f.Pool.Exec(t.Context(), up); err == nil || !strings.Contains(err.Error(), "stands where the larger Meeting House comes") {
-		t.Errorf("up with a woodpile in the way: %v", err)
+	execAll(t, f, `INSERT INTO asset (id, name, category, is_obstacle, footprint_left, footprint_right, footprint_top, footprint_bottom, render_scale)
+		VALUES ('019d0000-0000-7000-8000-000000001717', 'Test Stone', 'prop', true, 0, 0, 0, 0, 1)`,
+		`INSERT INTO village_object (id, x, y, asset_id, display_name, snapshot_gen, placed_by)
+		VALUES ('019d0000-0000-7000-8000-000000001714', 368, -1700, '019d0000-0000-7000-8000-000000001717', '', 7, 'home')`)
+	refused := func(when, want string) {
+		t.Helper()
+		if _, err := f.Pool.Exec(t.Context(), up); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: err = %v, want %q", when, err, want)
+		}
 	}
+	const inTheWay = "stands where the larger Meeting House comes"
+	refused("a stone on the new west column", inTheWay)
+	execAll(t, f, `UPDATE village_object SET x = 560, y = -1430 WHERE id = '019d0000-0000-7000-8000-000000001714'`)
+	refused("a stone on the row before the house", inTheWay)
 	wants("the refused up", catalog, before)
+	execAll(t, f, `UPDATE village_object SET y = -1400 WHERE id = '019d0000-0000-7000-8000-000000001714'`, up, down,
+		`DELETE FROM asset_state_light l USING asset_state s WHERE s.id = l.state_id AND s.asset_id = '`+art+`'`)
+	refused("no light", "has no light")
+	wants("the up without a light", catalog, strings.TrimSuffix(before, " -21,0,60"))
 }
