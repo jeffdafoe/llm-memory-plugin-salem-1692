@@ -63,7 +63,7 @@ def sheets():
     store = Image.new("RGBA", (CRIB_W * 5, CRIB_H * 2))
     for snow in range(2):
         for full in range(5):
-            f = crib.crib(full, bool(snow), wide=CRIB_WIDE)
+            f = crib.crib(full, bool(snow), wide=CRIB_WIDE, weathered=True)
             store.paste(cell(f, (CRIB_W, CRIB_H), 68, 101, (0.14, 0.06)), (full * CRIB_W, snow * CRIB_H))
     return {CORN: plants, CRIB: store}
 

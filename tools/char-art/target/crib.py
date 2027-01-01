@@ -2,7 +2,8 @@
 (paintings/corn-crib*.png, their prompts beside them). They lie exactly on each other, so the
 fillings between are made here: the heap sinks behind the front boards, and the braids under
 the eaves go one by one. Shrunk to the size of the game, with a dark line round it like
-our own drawings, and our snow.
+our own drawings, and our snow. The night watch has it in bright new wood, which suits the
+game; the village has it weathered, like its other buildings (LLM-1714).
 
 Given as the other drawings are: {(x, y): colour}, the ground on row 63, the middle on
 column 20.
@@ -26,6 +27,11 @@ BRAIDS = (89, 157, 345, 412)   # their middles
 BRAID_END = 226
 GOES = (3, 0, 2, 1)            # which braid goes first, second ...: the last is the one that stays
 SINKS = (None, 78, 52, 26, 0)  # how far the heap has gone down, from empty to full
+BOARD = (182, 72, 306, 157)    # the sign hangs in here, a little crooked
+COB = (191, 83, 299, 149)      # and this much of it is board and cob only, no roof
+
+# Weathered: how much of its colour and of its light each part keeps.
+WOOD, SIGN, CORN = (0.52, 0.84), (0.72, 0.78), (0.86, 0.90)
 
 
 def _load(name):
@@ -69,9 +75,32 @@ def _filled(full):
     return out
 
 
+def _within(box, x, y):
+    return box[0] <= x <= box[2] and box[1] <= y <= box[3]
+
+
+def _weathered(im):
+    """The painting in grey old wood. Corn is what the empty painting does not have there. The
+    shrink gives colour and contrast back afterwards, so this goes further than what one sees."""
+    im, bare = im.copy(), _load("corn-crib-empty").load()
+    p = im.load()
+    for x in range(im.width):
+        for y in range(im.height):
+            *c, alpha = p[x, y]
+            if sum(abs(v - b) for v, b in zip(c, bare[x, y][:3])) > 48:
+                colour, light = CORN
+            elif _within(COB, x, y) or (_within(BOARD, x, y) and min(c) > 150):
+                colour, light = SIGN
+            else:
+                colour, light = WOOD
+            grey = 0.3 * c[0] + 0.59 * c[1] + 0.11 * c[2]
+            p[x, y] = tuple(max(0, min(255, round((grey + (v - grey) * colour) * light))) for v in c) + (alpha,)
+    return im
+
+
 @functools.lru_cache(None)
-def _small(full, snow, wide=WIDE):
-    im = _filled(full)
+def _small(full, snow, wide=WIDE, weathered=False):
+    im = _weathered(_filled(full)) if weathered else _filled(full)
     high = round(im.height * wide / im.width)
     p = im.convert("RGBa").resize((wide, high), Image.BOX).convert("RGBA").load()
     f = {}
@@ -96,10 +125,10 @@ def _small(full, snow, wide=WIDE):
     return {(x - wide // 2 + MID, y - high + 64): c for (x, y), c in f.items()}
 
 
-def crib(full=4, snow=True, jolt=0, wide=WIDE):
+def crib(full=4, snow=True, jolt=0, wide=WIDE, weathered=False):
     """full: 0 empty to 4. jolt: px that it shakes, because somebody is at it. wide: the
-    village has it larger than the game."""
-    return {(x + jolt, y): c for (x, y), c in _small(full, snow, wide).items()}
+    village has it larger than the game. weathered: in old grey wood, for the village."""
+    return {(x + jolt, y): c for (x, y), c in _small(full, snow, wide, weathered).items()}
 
 
 def crib_shakes(full=4, snow=True):
