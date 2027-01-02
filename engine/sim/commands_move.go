@@ -426,7 +426,7 @@ func resolvePathTarget(w *World, actor *Actor, dest MoveDestination, grid *WalkG
 
 // structureMembershipAllows reports whether actor is a MEMBER of
 // structureID — the access check behind EntryPolicyOwner ("owner-only").
-// Membership is the union of four sources:
+// Membership is the union of these sources:
 //
 //   - Resident — the actor's HomeStructureID is this structure. A whole
 //     family shares one HomeStructureID, so a household enters its own
@@ -443,6 +443,8 @@ func resolvePathTarget(w *World, actor *Actor, dest MoveDestination, grid *WalkG
 //     taken on to help here is staff for the window and may enter to do the
 //     job, the same way the permanent Staff leg admits a regular employee. The
 //     grant evaporates when the offer settles or the sweep voids it.
+//   - Store guest — the guest of the store room, in the building with that room,
+//     until he leaves for good (storeGuestStaysAt, LLM-1702).
 //
 // now is the expiry clock for the lodger leg — caller-controlled to keep
 // the check deterministic in tests, matching canEnterRoom's pattern.
@@ -480,6 +482,9 @@ func structureMembershipAllows(w *World, actor *Actor, structureID StructureID, 
 	}
 	// Guest (LLM-20): a resident let them in, and the pass has not run out.
 	if guestPassAt(w, actor.ID, structureID, now) {
+		return true
+	}
+	if storeGuestStaysAt(w, actor, structureID) {
 		return true
 	}
 	return actorIsLodgerAt(w, actor, structureID, now)

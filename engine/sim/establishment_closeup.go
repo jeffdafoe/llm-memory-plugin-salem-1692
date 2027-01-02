@@ -33,7 +33,8 @@ import (
 // "Non-tenant" is the complement of structureMembershipAllows (resident / staff
 // keeper / owner / lodger) — exactly "who is entitled to be in here", so the
 // keeper asleep in the staff room and a lodger asleep in a private room both
-// stay; everyone else is turned out.
+// stay, and so does the guest of the store room (LLM-1702); everyone else is
+// turned out.
 //
 // The grace timer is an in-memory time.AfterFunc (the summon-errand TTL pattern,
 // summon.go) — restart-lossy by design: a process restart during the ~5-minute

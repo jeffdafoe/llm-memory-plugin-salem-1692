@@ -208,3 +208,40 @@ func TestNobodyComesWithoutTexts(t *testing.T) {
 		t.Errorf("%q comes without a character", name)
 	}
 }
+
+// The Tavern shuts for the night: the closing call and the turning out are for the customers, and
+// for a player who is in the store with him, but not for him.
+func TestStoreGuestIsNotAskedToLeaveAtClosing(t *testing.T) {
+	now := time.Date(2027, 1, 2, 8, 0, 0, 0, time.UTC)
+	w := guestWorld(t, now)
+	setActorRoom(w, w.Actors["ann"], storeRoom)
+	keeper := closeupKeeper("john")
+	keeper.WorkStructureID = upTavern
+	w.Actors[keeper.ID] = keeper
+	setActorInsideStructure(w, keeper, upTavern)
+	w.NarrationPools = keeperTavernWorld(true).NarrationPools
+	rec := &spokeRecorder{}
+	w.Subscribe(rec)
+
+	maybeBeginEstablishmentCloseup(w, keeper, now)
+
+	if len(rec.spokes) != 1 {
+		t.Fatalf("%d closing calls, want 1", len(rec.spokes))
+	}
+	if got := rec.spokes[0].RecipientIDs; !slices.Equal(got, []ActorID{"guest", "lewis"}) {
+		t.Errorf("villagers asked to leave: %v, want the two customers", got)
+	}
+	if got := rec.spokes[0].PCBystanderIDs; !slices.Equal(got, []ActorID{"ann", "ben"}) {
+		t.Errorf("players asked to leave: %v, want ann (in the store) and ben", got)
+	}
+
+	// He belongs to this house alone, and no longer when he is leaving.
+	guest := w.Actors[StoreGuestID]
+	if structureMembershipAllows(w, guest, "elsewhere", now) {
+		t.Error("a shut door elsewhere lets him in")
+	}
+	guest.VisitorState.Phase = VisitorPhaseDeparting
+	if structureMembershipAllows(w, guest, upTavern, now) {
+		t.Error("on his way out of the village, the shut Tavern lets him in again")
+	}
+}
