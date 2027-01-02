@@ -223,25 +223,27 @@ func TestStoreGuestAtClosing(t *testing.T) {
 		// A business with nobody there who works in it: its door is shut.
 		tavern := world.VillageObjects[sim.VillageObjectID(tavernID)]
 		tavern.Tags = append(tavern.Tags, sim.TagBusiness)
+		// Its door tile lies inside it, so that a walk through the door ends in the building.
+		asset := world.Assets[tavern.AssetID]
+		asset.FootprintLeft, asset.FootprintRight, asset.FootprintTop, asset.FootprintBottom = 1, 1, 1, 2
+		sim.RegisterStoreGuest(world)
 	})
 	if _, err := w.Send(sim.ForceVisitorSpawn(sim.ForceVisitorStore, visitorSpawnNight, nil)); err != nil {
 		t.Fatal(err)
 	}
+	walkUntilArrived(t, w, sim.StoreGuestID, visitorSpawnNight)
 	do(func(world *sim.World) {
 		guest := world.Actors[sim.StoreGuestID]
-		if guest.MoveIntent == nil || guest.MoveIntent.Destination.Kind != sim.MoveDestinationStructureEnter {
-			t.Errorf("he comes to a shut door and does not walk into the building")
+		if guest.InsideStructureID != tavernID || guest.InsideRoomID != 2 {
+			t.Errorf("he came to the shut door: in %q, room %d; want him in the store", guest.InsideStructureID, guest.InsideRoomID)
 		}
-		guest.MoveIntent = nil
 		inside := guest.Pos
 		for id, kind := range map[sim.ActorID]sim.ActorKind{"buyer": sim.KindNPCStateful, "ann": sim.KindPC} {
 			world.Actors[id] = &sim.Actor{ID: id, DisplayName: string(id), Kind: kind, Pos: inside, State: sim.StateIdle}
 			world.SetActorInsideForTest(world.Actors[id], tavernID)
 		}
 		world.Actors["ann"].InsideRoomID = 2
-		world.SetActorInsideForTest(guest, tavernID)
 	})
-	tick(visitorSpawnNight.Add(time.Minute)) // to his room
 
 	evicted, err := w.Send(sim.EvictNonTenantsAtClose(tavernID, visitorSpawnNight.Add(5*time.Minute)))
 	if err != nil {
