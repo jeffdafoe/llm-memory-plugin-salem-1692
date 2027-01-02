@@ -114,6 +114,17 @@ func storeRoomOf(w *World, a *Actor) RoomID {
 	return 0
 }
 
+// storeGuestStaysAt reports whether a is the guest of the store room and structureID the building
+// where he stays. He belongs to the house until he leaves: he is not turned out when it shuts for
+// the night, and a shut door lets him in.
+func storeGuestStaysAt(w *World, a *Actor, structureID StructureID) bool {
+	if a == nil || !IsStoreGuest(a.ID) || a.VisitorState == nil || a.VisitorState.Phase == VisitorPhaseDeparting {
+		return false
+	}
+	at, store := theStore(w)
+	return store != nil && at == structureID
+}
+
 // --- his days ---
 
 // storeGuestStay is the stay that now falls in: from Friday at dusk to Sunday at daybreak, in the
@@ -176,7 +187,7 @@ func tendStoreGuest(w *World, now time.Time, r *rand.Rand) {
 		takeStoreSeat(w, a) // a restart gives everybody a square, not each his own
 		return
 	}
-	// A shut door, or a restart on his way.
+	// A restart on his way, or something held him up.
 	if !seatStoreGuest(w, a, now) {
 		if at, store := theStore(w); store != nil {
 			walkStoreGuest(w, a, at, now)
@@ -230,14 +241,16 @@ func bringStoreGuest(w *World, until, now time.Time, r *rand.Rand) bool {
 	return true
 }
 
-// walkStoreGuest sends him into the building, or to its door when it is shut. Whoever spoke to him
-// at the door does not hold him there.
+// walkStoreGuest sends him into the building, or to its door when he cannot get in. Whoever spoke
+// to him at the door does not hold him there.
 func walkStoreGuest(w *World, a *Actor, at StructureID, now time.Time) {
 	_, err := MoveActor(a.ID, NewStructureEnterDestination(at), true, now).Fn(w)
 	if err == nil {
 		return
 	}
-	if a.InsideStructureID == "" && conversationalScopeStructure(w, a) == at {
+	// By the place alone: conversationalScopeStructure knows no door while the house is shut, and he
+	// would walk to it again on every tick.
+	if AtDoorOf(w.VillageObjects, w.Assets, a.InsideStructureID, a.Pos, at) {
 		return // he waits at the door
 	}
 	if _, err := MoveActor(a.ID, NewStructureVisitDestination(at), true, now).Fn(w); err != nil {

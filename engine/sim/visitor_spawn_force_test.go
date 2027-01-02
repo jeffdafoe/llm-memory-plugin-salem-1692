@@ -193,3 +193,90 @@ func TestStoreGuestComesAndGoes(t *testing.T) {
 		}
 	})
 }
+
+// TestStoreGuestAtClosing: when the Tavern shuts, the customers and a player in the store room are
+// turned out and the guest of the store room (LLM-1702) stays. Outside at the shut door he goes in,
+// and where he cannot get in he stands and waits, with no new walk on each tick.
+func TestStoreGuestAtClosing(t *testing.T) {
+	vw := newVisitorWorld()
+	tavernID := vw.seedTavern(t)
+	vw.handles.Structures.Seed(map[sim.StructureID]*sim.Structure{tavernID: {ID: tavernID, DisplayName: "The Tavern", Rooms: []*sim.Room{
+		{ID: 1, StructureID: tavernID, Kind: sim.RoomKindCommon, Name: "common"},
+		{ID: 2, StructureID: tavernID, Kind: sim.RoomKindStore, Name: "store"},
+	}}})
+	w, cancel := vw.load(t)
+	defer cancel()
+	do := func(f func(world *sim.World)) {
+		t.Helper()
+		if _, err := w.Send(sim.Command{Fn: func(world *sim.World) (any, error) { f(world); return nil, nil }}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	tick := func(at time.Time) {
+		t.Helper()
+		if _, err := w.Send(sim.TickVisitorCascade(sim.VisitorTickInputs{Now: at, Rand: rand.New(rand.NewSource(1))})); err != nil {
+			t.Fatal(err)
+		}
+	}
+	do(func(world *sim.World) {
+		world.Texts = map[sim.TextKey]string{{Group: sim.StoreGuestTexts, Index: 1, Language: "en"}: "Abel Test", {Group: sim.StoreGuestTexts, Index: 2, Language: "en"}: "He tests."}
+		// A business with nobody there who works in it: its door is shut.
+		tavern := world.VillageObjects[sim.VillageObjectID(tavernID)]
+		tavern.Tags = append(tavern.Tags, sim.TagBusiness)
+	})
+	if _, err := w.Send(sim.ForceVisitorSpawn(sim.ForceVisitorStore, visitorSpawnNight, nil)); err != nil {
+		t.Fatal(err)
+	}
+	do(func(world *sim.World) {
+		guest := world.Actors[sim.StoreGuestID]
+		if guest.MoveIntent == nil || guest.MoveIntent.Destination.Kind != sim.MoveDestinationStructureEnter {
+			t.Errorf("he comes to a shut door and does not walk into the building")
+		}
+		guest.MoveIntent = nil
+		inside := guest.Pos
+		for id, kind := range map[sim.ActorID]sim.ActorKind{"buyer": sim.KindNPCStateful, "ann": sim.KindPC} {
+			world.Actors[id] = &sim.Actor{ID: id, DisplayName: string(id), Kind: kind, Pos: inside, State: sim.StateIdle}
+			world.SetActorInsideForTest(world.Actors[id], tavernID)
+		}
+		world.Actors["ann"].InsideRoomID = 2
+		world.SetActorInsideForTest(guest, tavernID)
+	})
+	tick(visitorSpawnNight.Add(time.Minute)) // to his room
+
+	evicted, err := w.Send(sim.EvictNonTenantsAtClose(tavernID, visitorSpawnNight.Add(5*time.Minute)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if evicted != 2 {
+		t.Errorf("turned out %v, want 2", evicted)
+	}
+	tick(visitorSpawnNight.Add(6 * time.Minute))
+	do(func(world *sim.World) {
+		guest := world.Actors[sim.StoreGuestID]
+		if guest.MoveIntent != nil || guest.InsideRoomID != 2 {
+			t.Errorf("after closing: walks %v, room %d; want him in the store", guest.MoveIntent != nil, guest.InsideRoomID)
+		}
+		for _, id := range []sim.ActorID{"buyer", "ann"} {
+			if world.Actors[id].MoveIntent == nil {
+				t.Errorf("%s was not turned out", id)
+			}
+			delete(world.Actors, id)
+		}
+		// Nobody at all gets in now, and he is at the door.
+		world.VillageObjects[sim.VillageObjectID(tavernID)].EntryPolicy = sim.EntryPolicyClosed
+		world.SetActorInsideForTest(guest, "")
+		pin, ok := sim.ObjectLoiterPin(world.VillageObjects, world.Assets, sim.VillageObjectID(tavernID))
+		if !ok {
+			t.Error("the tavern has no door to wait at")
+			return
+		}
+		guest.Pos = pin
+		guest.Pos.X++
+	})
+	tick(visitorSpawnNight.Add(7 * time.Minute))
+	do(func(world *sim.World) {
+		if world.Actors[sim.StoreGuestID].MoveIntent != nil {
+			t.Error("at the door he walks to the door again")
+		}
+	})
+}
