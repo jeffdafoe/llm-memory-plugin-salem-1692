@@ -10,6 +10,8 @@ import (
 func TestUsefulHandsMigration_Integration(t *testing.T) {
 	f := newInstall(t)
 	up, down := readMigrationsFile(t, "LLM-1716-useful-hands_up.sql"), readMigrationsFile(t, "LLM-1716-useful-hands_down.sql")
+	// Downs run newest first: the trigger kinds of LLM-1725 do not pass the CHECK of this one.
+	execAll(t, f, readMigrationsFile(t, "LLM-1725-player-lot_down.sql"))
 	state := func() string {
 		t.Helper()
 		return column(t, f, `SELECT concat_ws(' ',

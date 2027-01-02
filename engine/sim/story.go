@@ -89,6 +89,11 @@ const (
 	// StoryTriggerLotsVisited: the player walks to the house lots. Finishing it puts their
 	// letter on a post (LLM-1716, markLot).
 	StoryTriggerLotsVisited StoryTriggerKind = "lots_visited"
+	// StoryTriggerLotAsked: the player speaks and the constable hears it. Finishing it gives
+	// them a house lot (LLM-1725, giveLot).
+	StoryTriggerLotAsked StoryTriggerKind = "lot_asked"
+	// StoryTriggerCampOnLot: the player's tent stands on their own house lot (LLM-1725).
+	StoryTriggerCampOnLot StoryTriggerKind = "camp_on_lot"
 )
 
 // StoryTriggerArgs are a beat's trigger parameters (story_mission.trigger_args).
@@ -590,6 +595,10 @@ func storyStateHolds(w *World, actor *Actor, m *StoryMission, now time.Time) boo
 	switch m.Trigger {
 	case StoryTriggerCampPitched:
 		return storyTentIsHome(w, actor)
+	case StoryTriggerLotAsked:
+		return ownLot(houseLots(w), actor.ID) != nil
+	case StoryTriggerCampOnLot:
+		return tentOnOwnLot(w, actor)
 	case StoryTriggerCampFireLit:
 		camp := FindCamp(w.VillageObjects, actor.ID)
 		return camp != nil && CampFireLit(camp.Fire, now)
@@ -709,7 +718,7 @@ func (w *World) storyBeatAfter(actor *Actor, m *StoryMission, now time.Time) *St
 			if byHour != nil {
 				return byHour
 			}
-		case storyBeatPossible(w, next):
+		case storyBeatPossible(w, actor, next):
 			return next
 		}
 		id = next.NextID
@@ -736,7 +745,7 @@ func (w *World) pickStoryBeat(actor *Actor, chapter string, now time.Time) (next
 			open = open || p.Open()
 			continue
 		}
-		if !storyBeatPossible(w, m) {
+		if !storyBeatPossible(w, actor, m) {
 			continue
 		}
 		// Go gives a map in no fixed order, so every beat is weighed against the
@@ -850,6 +859,9 @@ func handleStoryEvent(w *World, evt Event) {
 	case *NPCHomeStructureChanged:
 		if actor := storyPlayer(w, e.ActorID); actor != nil && storyTentIsHome(w, actor) {
 			w.finishStoryBeatsByTrigger(actor, StoryTriggerCampPitched, nil, e.At)
+			if w.hasOpenStoryBeat(actor.ID, StoryTriggerCampOnLot) && tentOnOwnLot(w, actor) {
+				w.finishStoryBeatsByTrigger(actor, StoryTriggerCampOnLot, nil, e.At)
+			}
 		}
 	case *VillageObjectStateChanged:
 		obj := w.VillageObjects[e.ObjectID]
@@ -884,6 +896,12 @@ func handleStoryEvent(w *World, evt Event) {
 		actor := storyPlayer(w, e.SpeakerID)
 		if actor == nil {
 			return
+		}
+		for _, id := range e.RecipientIDs {
+			if ActorIsConstable(w.Actors[id]) && w.hasOpenStoryBeat(actor.ID, StoryTriggerLotAsked) && giveLot(w, actor, e.At) {
+				w.finishStoryBeatsByTrigger(actor, StoryTriggerLotAsked, nil, e.At)
+				break
+			}
 		}
 		for _, id := range e.RecipientIDs {
 			if a := w.Actors[id]; a != nil && isAgentNPC(a) {
@@ -1219,6 +1237,7 @@ func ResetStory(actorID ActorID, now time.Time) Command {
 			a.Standing = 0
 			a.StandingRankSeen = ""
 			unmarkLots(w, a.ID, now)
+			takeLots(w, a.ID, now)
 			w.startStory(a, now)
 			w.emitStoryChanged(a, now)
 			return w.storyViewFor(a), nil

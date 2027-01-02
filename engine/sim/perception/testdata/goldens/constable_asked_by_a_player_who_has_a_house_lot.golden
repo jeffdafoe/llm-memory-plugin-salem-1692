@@ -1,0 +1,28 @@
+# Your turn
+
+## Since your last turn
+(nothing specific — this is a routine check-in)
+
+
+## You
+Coins in your purse: 0 — you have no coins to spend, so you cannot pay for anything until you earn some.
+
+## Around you
+You are inside the General Store, with Jefferey, the shopkeeper.
+It is morning in the village.
+It is about 10 in the morning.
+
+You keep your trade at the Meeting House (destination: meeting_house) — you can head back there whenever you wish.
+
+It is your working hours, yet you are away from your post — make your way to the Meeting House (destination: meeting_house) now.
+
+## Coin between you and those here, this past week
+- No coin has passed between you and Jefferey.
+
+## Town rate
+The town pays your wage out of the estate rate. When you call at a shop on your rounds and the keeper is there, the rate on their estate is taken into the town chest as you arrive — none of it passes through your purse. A keeper holding 100 coins or fewer owes nothing today. You never ask for the rate or name a sum: what is due is taken without a word from you, and what is taken is the town's, not yours to hand back.
+## The town's house lots
+The town has given Jefferey one of the house lots that are marked out with stakes. It is set down on paper, it is theirs to keep, and they owe nothing for it.
+## The magistrates
+Matters you cannot settle yourself — a theft, a debt in dispute, a wrong one villager lays at another's door — go before the magistrates in Salem Town. They sit each day at noon, read what passed in the village, and send word of their ruling to everyone the matter concerns; their ruling ends it. You may bring up to 2 new matters a day with bring_before_magistrates, naming the villagers concerned and saying what the matter is.
+Weigh what's in front of you — obligations and pressing needs come before idle matters. Choose one action, then call done() when nothing pressing remains.

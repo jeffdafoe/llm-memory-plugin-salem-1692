@@ -47,7 +47,9 @@ func checkSeededChapters(t *testing.T, f *integrationFixture) {
 		"signs-1":   {"Signs", sim.StoryTriggerOmenWitnessed, "signs-2", sim.StoryPartAny, 1},
 		"signs-2":   {"Signs", sim.StoryTriggerSpokeWithVillager, "signs-3", sim.StoryPartAny, 2},
 		"signs-3":   {"Signs", sim.StoryTriggerItemAcquired, "signs-4", sim.StoryPartAny, 3},
-		"signs-4":   {"Signs", sim.StoryTriggerWardPlaced, "", sim.StoryPartAny, 4},
+		"signs-4":   {"Signs", sim.StoryTriggerWardPlaced, "ground-1", sim.StoryPartAny, 4},
+		"ground-1":  {"Ground of Your Own", sim.StoryTriggerLotAsked, "ground-2", sim.StoryPartAny, 1},
+		"ground-2":  {"Ground of Your Own", sim.StoryTriggerCampOnLot, "", sim.StoryPartAny, 2},
 	}
 	if len(missions) != len(want) {
 		t.Fatalf("loaded %d missions, want %d", len(missions), len(want))

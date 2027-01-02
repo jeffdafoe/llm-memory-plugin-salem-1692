@@ -48,6 +48,7 @@ func TestStoryHoursMigration_Integration(t *testing.T) {
 	const oldWords = "No one in Salem knows who you are yet. Find one of the villagers and talk with them."
 
 	// Later migrations are undone first: LLM-1716 put a chapter behind this one, and LLM-1541 put {village} into the words.
+	exec("down LLM-1725", readMigrationsFile(t, "LLM-1725-player-lot_down.sql"))
 	exec("down LLM-1716", readMigrationsFile(t, "LLM-1716-useful-hands_down.sql"))
 	exec("down LLM-1541", readMigrationsFile(t, "LLM-1541-village-identity_down.sql"))
 	newWords := one(wordsSQL)

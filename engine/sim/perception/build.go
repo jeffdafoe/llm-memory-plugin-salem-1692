@@ -491,6 +491,7 @@ func Build(snap *sim.Snapshot, actorID sim.ActorID, warrants []sim.WarrantMeta, 
 	p.FarmUpkeep = buildFarmUpkeep(snap, actorID, actorSnap)
 	p.WorkClothes = buildWorkClothes(snap, actorID, actorSnap)
 	p.EstateRateCollector = buildEstateRateCollector(snap, actorID, actorSnap)
+	p.HouseLots = buildHouseLots(snap, actorID, actorSnap)
 	p.Court = buildCourt(snap, actorID, actorSnap)
 	p.CourtMatters = buildCourtMatters(snap, actorID, actorSnap)
 	p.CourtRulings = buildCourtRulings(snap, actorID)

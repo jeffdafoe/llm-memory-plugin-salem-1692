@@ -257,6 +257,10 @@ func _show_tooltip(node: Node2D) -> void:
     if cut != "":
         _berry_label.text = cut
         _berry_label.visible = true
+    # A lot that somebody has carries their name in place of "Survey stake" (LLM-1725).
+    var is_lot: bool = owner != "" and str(asset.get("category", "")) == "survey" and not is_editing
+    if is_lot:
+        scenery = LotMarks.lot_of(owner, world.get_owner_display_name(owner))
     if display_name_meta != "":
         _name_label.text = display_name_meta
     elif scenery != "" and not is_editing:
@@ -264,7 +268,7 @@ func _show_tooltip(node: Node2D) -> void:
     else:
         _name_label.text = asset.get("name", asset_id)
 
-    if owner != "":
+    if owner != "" and not is_lot:
         var display_name: String = world.get_owner_display_name(owner)
         _owner_label.text = "Owner: " + display_name
         _owner_label.visible = true

@@ -45,6 +45,15 @@ static func draw(post: Node2D) -> void:
         post.add_child(cut)
 
 
+## What the tooltip calls the post of a lot that somebody has (LLM-1725): "Jefferey's lot". owner is
+## the actor id on the post, and name what the client found for it, which is the id again for
+## somebody it does not know.
+static func lot_of(owner: String, name: String) -> String:
+    if name == "" or name == owner:
+        return "Somebody's lot"
+    return name + "'s lot"
+
+
 ## What the tooltip says of them, or "".
 static func words(tags: Variant) -> String:
     var found := letters(tags).filter(func(letter: String) -> bool: return letter != "+")

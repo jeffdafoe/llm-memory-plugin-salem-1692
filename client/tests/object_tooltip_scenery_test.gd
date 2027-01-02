@@ -12,6 +12,7 @@ extends SceneTree
 const TESTS := [
     "_test_a_stake_says_what_it_is",
     "_test_a_letter_in_a_stake",
+    "_test_a_lot_says_whose_it_is",
     "_test_other_scenery_is_silent",
     "_test_a_name_wins",
     "_test_the_editor_shows_the_asset",
@@ -134,6 +135,35 @@ func _test_a_letter_in_a_stake() -> void:
     _check("nothing to tell", [marks.words(["lot-mark:+:b"]), marks.words(["lot-mark:", "lot-mark:j:a"]), marks.words(null)], ["", "", ""])
     post.free()
     _done()
+
+
+## The post of a lot that the town gave to a player (LLM-1725) says whose it is, once.
+func _test_a_lot_says_whose_it_is() -> void:
+    var marks: GDScript = load("res://scripts/lot_marks.gd")
+    _check("somebody's", _lot("moses-id", false), ["Moses James's lot", false])
+    _check("nobody's", _lot("", false), ["Survey stake", false])
+    _check("in the editor", _lot("moses-id", true), ["Survey Stake 2", true])
+    _check("an owner the client does not know", marks.lot_of("some-id", "some-id"), "Somebody's lot")
+    _done()
+
+
+## What the tooltip calls a post with this owner, and whether it has an owner's line too.
+func _lot(owner: String, editing: bool) -> Array:
+    var tip = load("res://scripts/object_tooltip.gd").new()
+    root.add_child(tip)
+    var world := FakeWorld.new()
+    tip.world = world
+    var editor := FakeEditor.new()
+    if editing:
+        tip.editor = editor
+    var node := Node2D.new()
+    node.set_meta("asset_id", "stake")
+    node.set_meta("owner", owner)
+    tip._show_tooltip(node)
+    var said := [tip._name_label.text, tip._owner_label.visible]
+    for thing in [node, editor, world, tip]:
+        thing.free()
+    return said
 
 
 func _test_other_scenery_is_silent() -> void:

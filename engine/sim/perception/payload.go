@@ -910,6 +910,10 @@ type Payload struct {
 	// LLM-665 added the floor.
 	EstateRateCollector *EstateRateCollectorView
 
+	// HouseLots is set for the constable in talk with a player who has a house lot from the
+	// town: the facts of it, so that he does not deny it. LLM-1725.
+	HouseLots *HouseLotView
+
 	// Court is set for a constable: how the magistrates in Salem Town hear the
 	// matters he cannot settle himself, how many more he may bring today, and what
 	// he has before the court now. It is the bring_before_magistrates gate

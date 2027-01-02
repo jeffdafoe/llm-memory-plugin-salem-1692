@@ -717,3 +717,41 @@ func TestStrikeTent_FromBesideTheTent(t *testing.T) {
 		t.Fatalf("strike from four tiles past the tent err = %v, want ErrCampNotAtTent", err)
 	}
 }
+
+// LLM-1725: on a house lot only its owner pitches, on the bare earth and on the grass in its
+// corners. Cleared ground that is no lot's stays closed to everybody.
+func TestPitchTent_OnAHouseLot(t *testing.T) {
+	// The earth reaches from two tiles left of the camp to four right of it. The corner at the
+	// fire's side is grass.
+	lot := func(tr *sim.Terrain) {
+		for y := campStand.Y - 4; y <= campStand.Y+3; y++ {
+			for x := campStand.X - 2; x <= campStand.X+4; x++ {
+				tr.Data[sim.StartArea().Index(x, y)] = sim.TerrainCleared
+			}
+		}
+		tr.Data[sim.StartArea().Index(campStand.X+4, campStand.Y+3)] = sim.TerrainLightGrass
+	}
+	post := func(owner sim.ActorID) map[sim.VillageObjectID]*sim.VillageObject {
+		return map[sim.VillageObjectID]*sim.VillageObject{"post": {ID: "post", AssetID: sim.SurveyPostAssetID, OwnerActorID: owner,
+			Pos: sim.TilePos{X: campStand.X + 5, Y: campStand.Y + 4}.Center()}}
+	}
+	for name, tc := range map[string]struct {
+		extra map[sim.VillageObjectID]*sim.VillageObject
+		stand sim.TilePos
+		want  error
+	}{
+		"the owner":               {post("pc"), campStand, nil},
+		"nobody's lot":            {post(""), campStand, sim.ErrCampOnLot},
+		"somebody else's":         {post("wendy"), campStand, sim.ErrCampOnLot},
+		"cleared, but no lot":     {nil, campStand, sim.ErrCampNotGrass},
+		"grass with a foot on it": {post(""), sim.TilePos{X: campStand.X - 4, Y: campStand.Y}, sim.ErrCampOnLot},
+		"the owner, half on it":   {post("pc"), sim.TilePos{X: campStand.X - 4, Y: campStand.Y}, nil},
+		"grass beside it":         {post(""), sim.TilePos{X: campStand.X - 8, Y: campStand.Y}, nil},
+	} {
+		w := buildCampWorld(t, tc.extra, lot)
+		mustSend(t, w, func(world *sim.World) { world.Actors["pc"].Pos = tc.stand })
+		if _, err := w.Send(sim.PitchTent("pc", time.Now().UTC())); !errors.Is(err, tc.want) {
+			t.Errorf("%s: err = %v, want %v", name, err, tc.want)
+		}
+	}
+}
