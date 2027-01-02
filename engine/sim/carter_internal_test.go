@@ -1001,6 +1001,7 @@ func TestCarterBuysFromThePoorestFirst(t *testing.T) {
 		{"John has less", 40, 2, 100, false, []string{"buy 6 iron john", "sell 6 iron ezekiel"}},
 		{"Elizabeth has less", 2, 40, 100, false, []string{"buy 6 iron liz", "sell 6 iron ezekiel"}},
 		{"as much as each other: by id, as before", 9, 9, 100, false, []string{"buy 6 iron john", "sell 6 iron ezekiel"}},
+		{"to carry away, as much as each other: the most valuable", 9, 9, 20 + 6*3 + 4*3, true, []string{"buy 6 iron john", "sell 6 iron ezekiel", "buy 4 iron liz"}},
 		// 20 of the purse are for his bed and board. John's last 3 bars go before Elizabeth's
 		// 8, though hers are worth more; of hers the iron before the wheat.
 		{"to carry away", 40, 2, 20 + 6*3 + 3*3 + 4*3, true, []string{"buy 6 iron john", "sell 6 iron ezekiel", "buy 3 iron john", "buy 4 iron liz"}},

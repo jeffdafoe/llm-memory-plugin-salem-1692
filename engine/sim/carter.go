@@ -394,9 +394,10 @@ func carterLegsByBuyer(matched []carterMatch) []CarterLeg {
 // room, what the buyer can pay in coin (unless his shortage stands), and the
 // purse; the matched legs are then ordered so he calls on each buyer once
 // (carterLegsByBuyer); then, while the band is open, buy legs for whatever
-// residue is left, as pure export. Who has the fewest coins sells first, to a
-// buyer and for export alike; of one holder's goods for export, the lot that is
-// worth most. Empty when nothing is worth the
+// residue is left, as pure export. Within one want, and again within the export,
+// the holder with the fewest coins sells first; of export lots whose holders have
+// as much as each other, the one that is worth most. The wants keep their own order,
+// so a richer holder can still come first on the route. Empty when nothing is worth the
 // trip. Pure over the world.
 func planCarterRoute(w *World, purse int, floor int, bandOpen bool, now time.Time) []CarterLeg {
 	lots := residueLots(w, floor, now)
