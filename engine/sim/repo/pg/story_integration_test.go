@@ -124,8 +124,8 @@ func TestIntegration_Story_ProgressRoundTripAndSweep(t *testing.T) {
 	if got := loaded.Actors[pcID].Standing; got != 10 {
 		t.Errorf("Standing = %d, want 10", got)
 	}
-	if len(loaded.StoryMissions) != 14 {
-		t.Errorf("loaded %d missions, want the 14 seeded (three chapters)", len(loaded.StoryMissions))
+	if len(loaded.StoryMissions) != 16 {
+		t.Errorf("loaded %d missions, want the 16 seeded (four chapters)", len(loaded.StoryMissions))
 	}
 	rows := loaded.StoryProgress[pcID]
 	if len(rows) != 2 {
