@@ -26,19 +26,31 @@ type houseLot struct {
 }
 
 // houseLots lists the lots that have ground, by the id of their post. A post with no cleared
-// earth near it is no lot: nothing says where it lies.
+// earth near it is no lot: nothing says where it lies. Nor is the second of two posts at the same
+// patch, as when somebody paints two patches into one: ground has one owner. A post that has an
+// owner comes first there.
 func houseLots(w *World) []houseLot {
-	var out []houseLot
+	var found []houseLot
 	for _, id := range slices.Sorted(maps.Keys(w.VillageObjects)) {
 		post := w.VillageObjects[id]
 		if post == nil || post.AssetID != SurveyPostAssetID {
 			continue
 		}
 		if ground, ok := lotGround(w.Terrain, post.Pos.Tile()); ok {
-			out = append(out, houseLot{Post: post, Ground: ground})
+			found = append(found, houseLot{Post: post, Ground: ground})
 		}
 	}
-	return out
+	return slices.DeleteFunc(slices.Clone(found), func(lot houseLot) bool {
+		return slices.ContainsFunc(found, func(other houseLot) bool {
+			if other.Post == lot.Post || other.Ground != lot.Ground {
+				return false
+			}
+			if owned := other.Post.OwnerActorID != ""; owned != (lot.Post.OwnerActorID != "") {
+				return owned
+			}
+			return other.Post.ID < lot.Post.ID
+		})
+	})
 }
 
 // lotGround finds the patch of cleared earth that lies nearest to a post, and the rectangle

@@ -103,6 +103,74 @@ func TestHouseLots_WhereTheyLie(t *testing.T) {
 	}
 }
 
+// Two patches painted into one have one owner: the post that has one already, else the first.
+func TestHouseLots_TwoPostsAtOnePatch(t *testing.T) {
+	w, _, _ := lotsWorld(t)
+	for x := 75; x <= 80; x++ { // across the lane, between the two front lots
+		w.Terrain.Data[w.Terrain.Index(x, 28)] = TerrainCleared
+	}
+	ids := func() (out []VillageObjectID) {
+		for _, lot := range houseLots(w) {
+			out = append(out, lot.Post.ID)
+		}
+		return out
+	}
+	if got := ids(); !slices.Equal(got, []VillageObjectID{"lot-1", "lot-3", "lot-4"}) {
+		t.Errorf("the lots are %v", got)
+	}
+	w.VillageObjects["lot-2"].OwnerActorID = "somebody"
+	if got := ids(); !slices.Equal(got, []VillageObjectID{"lot-2", "lot-3", "lot-4"}) {
+		t.Errorf("with an owner on the second the lots are %v", got)
+	}
+}
+
+// Every lot of the village has room for its owner's camp, with its post in the way, and for
+// nobody else's.
+func TestHouseLots_RoomForACamp(t *testing.T) {
+	w, pc, _ := lotsWorld(t)
+	zero := 0
+	w.Assets[TentAssetID] = &Asset{ID: TentAssetID, IsObstacle: true, FootprintLeft: 1, FootprintRight: 1, FootprintTop: 2, DoorOffsetX: &zero, DoorOffsetY: &zero}
+	for _, id := range []AssetID{CampFireAssetID, CampStoolAssetID, CampWoodpileAssetID} {
+		w.Assets[id] = &Asset{ID: id, IsObstacle: true}
+	}
+	w.Assets[SurveyPostAssetID].IsObstacle = true
+	// The village goes on round the lots, or they would count as a pen.
+	land := &Terrain{Area: Area{X: 40, Y: 0, W: 80, H: 80}}
+	for y := land.Y; y < land.Y+land.H; y++ {
+		for x := land.X; x < land.X+land.W; x++ {
+			tile, ok := w.Terrain.At(x, y)
+			if !ok {
+				tile = TerrainLightGrass
+			}
+			land.Data = append(land.Data, tile)
+		}
+	}
+	w.Terrain = land
+	for _, lot := range houseLots(w) {
+		room := func() (spots int) {
+			for y := lot.Ground.Y; y < lot.Ground.Y+lot.Ground.H; y++ {
+				for x := lot.Ground.X; x < lot.Ground.X+lot.Ground.W; x++ {
+					// The tent's door is one tile north of where the player stands.
+					if checkCampGround(w, pc, TilePos{X: x, Y: y + 1}) == nil {
+						spots++
+					}
+				}
+			}
+			return spots
+		}
+		if n := room(); n != 0 {
+			t.Errorf("%s: %d spots for somebody who does not have it", lot.Post.ID, n)
+		}
+		lot.Post.OwnerActorID = pc.ID
+		n := room()
+		lot.Post.OwnerActorID = ""
+		t.Logf("%s: %d spots", lot.Post.ID, n)
+		if n < 10 {
+			t.Errorf("%s has %d spots for its owner's tent", lot.Post.ID, n)
+		}
+	}
+}
+
 // The player asks the constable, and the lot with their letter is theirs. Then the tent.
 func TestHouseLots_TheChapter(t *testing.T) {
 	w, pc, _ := lotsWorld(t)
