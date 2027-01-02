@@ -1,6 +1,7 @@
 package sim
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -222,7 +223,8 @@ func TestPlanCarterRoute(t *testing.T) {
 		t.Error("carterRouteHasShortage = false on a route that serves the shortage")
 	}
 
-	// The band open: what no buyer wants still goes, by value, within the purse.
+	// The band open: what no buyer wants still goes, within the purse. Elizabeth has less coin
+	// than John, and her wheat is worth more than her iron.
 	w = carterWorld()
 	w.Actors["joseph"].Coins = 0
 	w.Actors["ezekiel"].Coins = 0
@@ -240,8 +242,8 @@ func TestPlanCarterRoute(t *testing.T) {
 	if buyTotal > 60-visitorBoardCoins {
 		t.Errorf("export legs come to %d, over the %d the purse allows", buyTotal, 60-visitorBoardCoins)
 	}
-	if legs[0].Good != "ale" || legs[0].Qty != 30 || legs[0].Keeper != "john" {
-		t.Errorf("the first export leg = %+v, want John's 30 spare ale, the most valuable lot", legs[0])
+	if legs[0].Good != "wheat" || legs[0].Qty != 25 || legs[0].Keeper != "liz" {
+		t.Errorf("the first export leg = %+v, want Elizabeth's 25 wheat", legs[0])
 	}
 	// The purse bounds the route: a small purse buys less.
 	legs = planCarterRoute(w, 30, 4, true, carterNow)
@@ -967,6 +969,46 @@ func TestSettleCarterBuyLeg_LeavesHisBedAndBoard(t *testing.T) {
 		if !tr.Legs[0].Done || carter.Goods.Count("wheat") != tc.wheat || carter.Coins != tc.purse-tc.wheat || carter.VisitorState.KeptForBoard != 20 {
 			t.Errorf("purse %d: done=%v, %d wheat, %d coins, %d kept; want the leg done with %d wheat and 20 kept",
 				tc.purse, tr.Legs[0].Done, carter.Goods.Count("wheat"), carter.Coins, carter.VisitorState.KeptForBoard, tc.wheat)
+		}
+	}
+}
+
+// LLM-1727: the carter's purse does not reach for everybody's goods, so the holder with the
+// fewest coins sells first, both to a buyer and for what he carries away.
+func TestCarterBuysFromThePoorestFirst(t *testing.T) {
+	// Ezekiel wants 6 iron. Elizabeth has 8 and John has 9, and neither has a use for it.
+	route := func(liz, john, purse int, band bool) (out []string) {
+		w := carterWorld()
+		w.Actors["liz"].Coins, w.Actors["john"].Coins = liz, john
+		w.Actors["liz"].Goods = GoodsOf(map[ItemKind]int{"iron": 8, "wheat": 5})
+		w.Actors["john"].Goods = GoodsOf(map[ItemKind]int{"iron": 9})
+		w.Actors["joseph"].Goods.Set("wheat", 50) // he wants none
+		for _, l := range planCarterRoute(w, purse, 4, band, carterNow) {
+			what := "sell"
+			if l.Buy {
+				what = "buy"
+			}
+			out = append(out, fmt.Sprintf("%s %d %s %s", what, l.Qty, l.Good, l.Keeper))
+		}
+		return out
+	}
+	for _, c := range []struct {
+		name             string
+		liz, john, purse int
+		band             bool
+		want             []string
+	}{
+		{"John has less", 40, 2, 100, false, []string{"buy 6 iron john", "sell 6 iron ezekiel"}},
+		{"Elizabeth has less", 2, 40, 100, false, []string{"buy 6 iron liz", "sell 6 iron ezekiel"}},
+		{"as much as each other: by id, as before", 9, 9, 100, false, []string{"buy 6 iron john", "sell 6 iron ezekiel"}},
+		// 20 of the purse are for his bed and board. John's last 3 bars go before Elizabeth's
+		// 8, though hers are worth more; of hers the iron before the wheat.
+		{"to carry away", 40, 2, 20 + 6*3 + 3*3 + 4*3, true, []string{"buy 6 iron john", "sell 6 iron ezekiel", "buy 3 iron john", "buy 4 iron liz"}},
+		{"to carry away, all of it", 40, 2, 100, true, []string{"buy 6 iron john", "sell 6 iron ezekiel", "buy 3 iron john", "buy 8 iron liz", "buy 5 wheat liz"}},
+		{"to carry away, Elizabeth has less", 2, 40, 20 + 6*3 + 2*3 + 5, true, []string{"buy 6 iron liz", "sell 6 iron ezekiel", "buy 2 iron liz", "buy 5 wheat liz"}},
+	} {
+		if got := route(c.liz, c.john, c.purse, c.band); !slices.Equal(got, c.want) {
+			t.Errorf("%s:\n got %q\nwant %q", c.name, got, c.want)
 		}
 	}
 }
