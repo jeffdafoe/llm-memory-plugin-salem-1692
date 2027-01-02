@@ -606,6 +606,18 @@ type VillageObjectDisplayNameChanged struct {
 
 func (VillageObjectDisplayNameChanged) isSimEvent() {}
 
+// VillageObjectOwnerChanged says whose an object is now: a house lot that the town gave to a
+// player, or took back (LLM-1725). An empty OwnerActorID is nobody's. The editor's own change
+// (SetVillageObjectOwner) does not send it.
+type VillageObjectOwnerChanged struct {
+	EventBase
+	ObjectID     VillageObjectID
+	OwnerActorID ActorID
+	At           time.Time
+}
+
+func (VillageObjectOwnerChanged) isSimEvent() {}
+
 // VillageObjectTagsUpdated is emitted by AddVillageObjectTag /
 // RemoveVillageObjectTag when the tag set actually changes (an add of a tag
 // already present, or a remove of an absent tag, is a no-op and emits nothing).

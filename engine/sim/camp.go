@@ -118,6 +118,7 @@ var (
 	ErrCampBlocked        = errors.New("something is in the way here — find a clear patch of grass.")
 	ErrCampNearDoor       = errors.New("that is too close to a doorway — pitch a little way off.")
 	ErrCampInPen          = errors.New("you can't pitch a tent inside a pen.")
+	ErrCampOnLot          = errors.New("this ground is marked out for a house — pitch your tent somewhere else.")
 	ErrCampNotAtTent      = errors.New("walk up to your tent first.")
 	ErrCampOccupied       = errors.New("someone is inside your tent.")
 	ErrCampNoFire         = errors.New("there is no fire ring at your camp.")
@@ -561,13 +562,24 @@ func checkCampGround(w *World, actor *Actor, stand TilePos) error {
 	if !w.Terrain.Whole() {
 		return ErrCampNotGrass
 	}
+	// A house lot is for whoever has it: on his own the bare earth is as good as grass, and
+	// nobody else pitches there, not on the grass in its corners either (LLM-1725).
+	lots := houseLots(w)
 	for _, t := range tiles {
 		tile, ok := w.Terrain.At(t.X, t.Y)
 		if !ok {
 			return ErrCampBlocked
 		}
+		lot := lotAt(lots, t)
+		if lot != nil && lot.Post.OwnerActorID != actor.ID {
+			return ErrCampOnLot
+		}
 		switch tile {
 		case TerrainLightGrass, TerrainDarkGrass:
+		case TerrainCleared:
+			if lot == nil {
+				return ErrCampNotGrass
+			}
 		default:
 			return ErrCampNotGrass
 		}

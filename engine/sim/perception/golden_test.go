@@ -5378,6 +5378,14 @@ var perceptionScenarios = []perceptionScenario{
 		build: constableAtAKeepersShopEstateRateLine,
 	},
 	{
+		name: "constable_asked_by_a_player_who_has_a_house_lot",
+		summary: "LLM-1725: a player has just asked the constable about the lot that the town has for them, which is what " +
+			"gives it to them. The golden pins '## The town's house lots': the lot is theirs, it is on paper, and nothing " +
+			"is owed for it. Without the section he knew of no lot and could deny it. Facts only, no imperative: he has no " +
+			"tool for it.",
+		build: constableAskedAboutAHouseLot,
+	},
+	{
 		name: "keeper_with_constable_present_hears_no_rate_cue",
 		summary: "LLM-655 keeper's side: Josiah Thorne keeps the General Store and the constable is standing in the shop " +
 			"with him. The golden pins TOTAL SILENCE on any rate: the LLM-557 day's rate that used to cue him to hand " +
@@ -5600,6 +5608,19 @@ func estateRateSnapshot(constablePresent bool) (*sim.Snapshot, sim.ActorID, sim.
 // constableAtAKeepersShopEstateRateLine — the collector's side, keeper present.
 func constableAtAKeepersShopEstateRateLine() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
 	snap, _, constableID := estateRateSnapshot(true)
+	return snap, constableID, nil
+}
+
+// constableAskedAboutAHouseLot — the same shop, and a player with a house lot talks with him.
+func constableAskedAboutAHouseLot() (*sim.Snapshot, sim.ActorID, []sim.WarrantMeta) {
+	snap, _, constableID := estateRateSnapshot(true)
+	constable := snap.Actors[constableID]
+	constable.Acquaintances = map[string]sim.Acquaintance{"Jefferey": {}}
+	snap.Actors["jeff"] = &sim.ActorSnapshot{Kind: sim.KindPC, DisplayName: "Jefferey", State: sim.StateIdle,
+		InsideStructureID: constable.InsideStructureID, CurrentHuddleID: constable.CurrentHuddleID}
+	snap.Huddles = map[sim.HuddleID]*sim.Huddle{constable.CurrentHuddleID: {ID: constable.CurrentHuddleID,
+		Members: map[sim.ActorID]struct{}{constableID: {}, "josiah": {}, "jeff": {}}}}
+	snap.VillageObjects["lot"] = &sim.VillageObject{ID: "lot", AssetID: sim.SurveyPostAssetID, OwnerActorID: "jeff"}
 	return snap, constableID, nil
 }
 

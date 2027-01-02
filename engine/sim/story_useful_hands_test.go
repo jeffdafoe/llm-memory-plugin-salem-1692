@@ -236,7 +236,7 @@ func TestUsefulHands_TheOnlyBreakIsBeingMended(t *testing.T) {
 	if brokenForStory(w) != nil {
 		t.Fatal("nobody is at it")
 	}
-	if !storyBeatPossible(w, w.StoryMissions["useful-2"]) {
+	if !storyBeatPossible(w, w.Actors["pc"], w.StoryMissions["useful-2"]) {
 		t.Error("passed over")
 	}
 }

@@ -444,6 +444,7 @@ func Render(p Payload, cfg RenderConfig) RenderedPrompt {
 	renderFarmUpkeep(&ephemeral, p.FarmUpkeep)
 	renderWorkClothes(&ephemeral, p.WorkClothes)
 	renderEstateRateCollector(&ephemeral, p.EstateRateCollector)
+	renderHouseLots(&ephemeral, p.HouseLots)
 	renderCourt(&ephemeral, p.Court)
 	renderCourtMatters(&ephemeral, p.CourtMatters)
 	renderCourtRulings(&ephemeral, p.CourtRulings)

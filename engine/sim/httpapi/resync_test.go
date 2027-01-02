@@ -78,6 +78,7 @@ var frameResync = map[string]string{
 	"object_display_name_changed":       "objects.display_name",
 	"object_loiter_offset_changed":      "objects.loiter_offset_x",
 	"object_sign_changed":               "objects.sign",
+	"object_owner_changed":              "objects.owner",
 	"object_moved":                      "objects.x",
 	"object_promoted_to_structure":      "objects.has_interior",
 	"object_state_changed":              "objects.current_state",

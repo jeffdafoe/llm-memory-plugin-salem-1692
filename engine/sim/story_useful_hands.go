@@ -68,12 +68,15 @@ func hutOwnerName(w *World) string {
 	return "The farmer"
 }
 
-// withPlaces fills in what the village knows and the text does not: what is broken, and whose
-// hut it is. The world is asked only when a text has such a place.
+// withPlaces fills in what the village knows and the text does not: what is broken, whose hut
+// it is, and who the constable is. The world is asked only when a text has such a place.
 func (v StoryView) withPlaces(w *World) StoryView {
 	fill := func(text string) string {
 		if strings.Contains(text, hutOwnerPlaceholder) {
 			text = strings.ReplaceAll(text, hutOwnerPlaceholder, hutOwnerName(w))
+		}
+		if strings.Contains(text, constablePlaceholder) {
+			text = strings.ReplaceAll(text, constablePlaceholder, constableName(w))
 		}
 		if !strings.Contains(text, brokenPlaceholder) {
 			return text
@@ -96,7 +99,7 @@ func (v StoryView) withPlaces(w *World) StoryView {
 // storyBeatPossible reports whether this village has what a beat needs. A village can be without
 // house lots, a watch hut or a cow, and a player is not to wait there for ever: such a beat is
 // passed over.
-func storyBeatPossible(w *World, m *StoryMission) bool {
+func storyBeatPossible(w *World, actor *Actor, m *StoryMission) bool {
 	anyObject := func(is func(*VillageObject) bool) bool {
 		for _, obj := range w.VillageObjects {
 			if is(obj) {
@@ -110,6 +113,10 @@ func storyBeatPossible(w *World, m *StoryMission) bool {
 		return anyObject(func(obj *VillageObject) bool { return obj.HasTag(TagWatchHut) })
 	case StoryTriggerLotsVisited:
 		return anyObject(func(obj *VillageObject) bool { return obj.AssetID == SurveyPostAssetID })
+	case StoryTriggerLotAsked:
+		return villageConstable(w) != nil && lotToGive(w, actor.ID)
+	case StoryTriggerCampOnLot:
+		return ownLot(houseLots(w), actor.ID) != nil
 	case StoryTriggerThingMended:
 		// Also what somebody is mending at this moment: it shows that things break here.
 		if anyObject(func(obj *VillageObject) bool { return PublicWorksKind(obj) != "" }) {

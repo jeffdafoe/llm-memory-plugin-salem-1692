@@ -286,6 +286,11 @@ func TranslateEvent(evt sim.Event) (WireFrame, bool) {
 			ID:          string(e.ObjectID),
 			DisplayName: e.DisplayName,
 		}}, true
+	case *sim.VillageObjectOwnerChanged:
+		return WireFrame{Type: "object_owner_changed", Data: objectOwnerChangedWireDTO{
+			ID:    string(e.ObjectID),
+			Owner: string(e.OwnerActorID),
+		}}, true
 	case *sim.RoadSignChanged:
 		dto := objectSignChangedWireDTO{ID: string(e.ObjectID)}
 		if e.Words != "" {
@@ -1281,6 +1286,13 @@ type objectPromotedToStructureWireDTO struct {
 type objectDisplayNameChangedWireDTO struct {
 	ID          string `json:"id"`
 	DisplayName string `json:"display_name"`
+}
+
+// objectOwnerChangedWireDTO is the object_owner_changed payload: whose the object is now, by
+// actor id, or "" for nobody's (LLM-1725).
+type objectOwnerChangedWireDTO struct {
+	ID    string `json:"id"`
+	Owner string `json:"owner"`
 }
 
 // zoomSettingsChangedWireDTO is the zoom_settings_changed payload — the

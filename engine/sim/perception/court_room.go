@@ -84,6 +84,7 @@ func quietForCourt(p *Payload) {
 	p.BusinessRepairService = nil
 	p.WrightRounds = nil
 	p.EstateRateCollector = nil
+	p.HouseLots = nil
 	// A room for the night, and a traveler's dealings.
 	p.KeeperLodging = nil
 	p.LodgingOffer = nil
