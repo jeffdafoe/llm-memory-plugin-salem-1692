@@ -231,7 +231,19 @@ func TestStoreGuestAtClosing(t *testing.T) {
 	if _, err := w.Send(sim.ForceVisitorSpawn(sim.ForceVisitorStore, visitorSpawnNight, nil)); err != nil {
 		t.Fatal(err)
 	}
-	walkUntilArrived(t, w, sim.StoreGuestID, visitorSpawnNight)
+	// The road he comes by is drawn by lot and can be long, so he starts beside the shut door.
+	besideTheDoor := func(world *sim.World, guest *sim.Actor) {
+		pin, ok := sim.ObjectLoiterPin(world.VillageObjects, world.Assets, sim.VillageObjectID(tavernID))
+		if !ok {
+			t.Error("the tavern has no door to wait at")
+		}
+		guest.Pos = pin
+		guest.Pos.X++
+		guest.MoveIntent = nil
+	}
+	do(func(world *sim.World) { besideTheDoor(world, world.Actors[sim.StoreGuestID]) })
+	tick(visitorSpawnNight.Add(time.Minute))
+	walkUntilArrived(t, w, sim.StoreGuestID, visitorSpawnNight.Add(time.Minute))
 	do(func(world *sim.World) {
 		guest := world.Actors[sim.StoreGuestID]
 		if guest.InsideStructureID != tavernID || guest.InsideRoomID != 2 {
@@ -267,13 +279,7 @@ func TestStoreGuestAtClosing(t *testing.T) {
 		// Nobody at all gets in now, and he is at the door.
 		world.VillageObjects[sim.VillageObjectID(tavernID)].EntryPolicy = sim.EntryPolicyClosed
 		world.SetActorInsideForTest(guest, "")
-		pin, ok := sim.ObjectLoiterPin(world.VillageObjects, world.Assets, sim.VillageObjectID(tavernID))
-		if !ok {
-			t.Error("the tavern has no door to wait at")
-			return
-		}
-		guest.Pos = pin
-		guest.Pos.X++
+		besideTheDoor(world, guest)
 	})
 	tick(visitorSpawnNight.Add(7 * time.Minute))
 	do(func(world *sim.World) {
