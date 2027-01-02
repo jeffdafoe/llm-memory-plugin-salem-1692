@@ -261,7 +261,9 @@ func residueSpare(w *World, holder *Actor, item ItemKind) int {
 }
 
 // residueLots lists every residue lot in the village worth at least floor coins
-// at the going rate, sorted by (holder, item) so the route is deterministic.
+// at the going rate: those of the holder with the fewest coins first, because the
+// carter's purse does not reach for all of them (LLM-1727), then by (holder, item)
+// so the route is deterministic.
 func residueLots(w *World, floor int, now time.Time) []residueLot {
 	var lots []residueLot
 	for _, a := range w.Actors {
@@ -281,6 +283,9 @@ func residueLots(w *World, floor int, now time.Time) []residueLot {
 		}
 	}
 	sort.Slice(lots, func(i, j int) bool {
+		if lots[i].holder.Coins != lots[j].holder.Coins {
+			return lots[i].holder.Coins < lots[j].holder.Coins
+		}
 		if lots[i].holder.ID != lots[j].holder.ID {
 			return lots[i].holder.ID < lots[j].holder.ID
 		}
@@ -389,7 +394,10 @@ func carterLegsByBuyer(matched []carterMatch) []CarterLeg {
 // room, what the buyer can pay in coin (unless his shortage stands), and the
 // purse; the matched legs are then ordered so he calls on each buyer once
 // (carterLegsByBuyer); then, while the band is open, buy legs for whatever
-// residue is left, by value, as pure export. Empty when nothing is worth the
+// residue is left, as pure export. Within one want, and again within the export,
+// the holder with the fewest coins sells first; of export lots whose holders have
+// as much as each other, the one that is worth most. The wants keep their own order,
+// so a richer holder can still come first on the route. Empty when nothing is worth the
 // trip. Pure over the world.
 func planCarterRoute(w *World, purse int, floor int, bandOpen bool, now time.Time) []CarterLeg {
 	lots := residueLots(w, floor, now)
@@ -464,7 +472,12 @@ func planCarterRoute(w *World, purse int, floor int, bandOpen bool, now time.Tim
 				rest = append(rest, lot)
 			}
 		}
-		sort.SliceStable(rest, func(i, j int) bool { return rest[i].value() > rest[j].value() })
+		sort.SliceStable(rest, func(i, j int) bool {
+			if rest[i].holder.Coins != rest[j].holder.Coins {
+				return rest[i].holder.Coins < rest[j].holder.Coins
+			}
+			return rest[i].value() > rest[j].value()
+		})
 		for _, lot := range rest {
 			if budget <= 0 {
 				break
